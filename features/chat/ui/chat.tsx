@@ -272,6 +272,8 @@ export default function Chat({
             }
             subagentTitle={viewingThread ? subagentDisplayTitle(viewingThread) : null}
             extractedSubagents={extractedSubagents}
+            busy={session.isLoading}
+            subagentBusy={viewingThread?.status === "running" || viewingThread?.status === "pending"}
             onCloseSubagent={() => closeSubagent()}
         />
     );

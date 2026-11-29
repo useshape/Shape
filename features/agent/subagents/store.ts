@@ -40,6 +40,22 @@ export function getActiveSubagent(): SubagentCard | null {
     return cards.find((c) => c.id === activeId) ?? null;
 }
 
+const WORK_FILE = /(?:^|[\s"'`(])([\w./\\-]+\.[a-z0-9]{1,8})(?=$|[\s"'`),:;])/i;
+
+export function subagentFileName(card: {
+    activity?: string;
+    task?: string;
+    transcript?: string;
+    reads?: { path: string }[];
+}): string | null {
+    const path = card.reads?.at(-1)?.path;
+    if (path) return path.split(/[\\/]/).pop() || path;
+    const text = `${card.activity ?? ""}\n${card.task ?? ""}\n${card.transcript ?? ""}`;
+    const match = text.match(WORK_FILE);
+    const name = match?.[1]?.split(/[\\/]/).pop();
+    return name || null;
+}
+
 export function subagentDisplayTitle(card: { title?: string; task?: string }): string {
     const title = (card.title || "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
     if (!title || /^subagent$/i.test(title) || title.length > 40) return "Thread";

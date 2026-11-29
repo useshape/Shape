@@ -284,16 +284,30 @@ export function AgentSidebar({
                                 </Button>
                             ) : null}
                             <div className="flex items-center gap-1">
-                                <Button
-                                    type="button"
-                                    variant="ghost"
-                                    size="sm"
-                                    onClick={newChat}
-                                    className="flex h-10 min-w-0 flex-1 items-center justify-start squircle-full! bg-panel-hover px-3 text-left"
-                                >
-                                    <Icon icon={Compose20Regular} className="shrink-0 text-text-muted" />
-                                    <span className="min-w-0 flex-1 truncate">New chat</span>
-                                </Button>
+                                {macos ? (
+                                    <AccountMenuButton
+                                        side="top"
+                                        align="start"
+                                        chevron={false}
+                                        showName
+                                        avatarSize={22}
+                                        className="h-10 min-w-0 flex-1 justify-start gap-2 px-1.5"
+                                    />
+                                ) : (
+                                    <span className="min-w-0 flex-1" />
+                                )}
+                                <Tooltip content="New chat" side="top" delayDuration={80}>
+                                    <Button
+                                        type="button"
+                                        variant="ghost"
+                                        size="icon"
+                                        aria-label="New chat"
+                                        onClick={newChat}
+                                        className="size-10 shrink-0 squircle-full! bg-panel-hover"
+                                    >
+                                        <Icon icon={Compose20Regular} className="text-text-muted" />
+                                    </Button>
+                                </Tooltip>
                                 <Tooltip content="Settings" side="top" delayDuration={80}>
                                     <Button
                                         type="button"

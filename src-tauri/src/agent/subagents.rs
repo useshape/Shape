@@ -489,7 +489,7 @@ pub fn spawn(
             }
             Ok(Err(err)) => {
                 let status = if cancel_for_task.is_cancelled() {
-                    "error"
+                    "cancelled"
                 } else {
                     "error"
                 };
@@ -501,6 +501,11 @@ pub fn spawn(
                 "Thread panicked".to_string(),
                 None,
             ),
+        };
+        let status = if cancel_for_task.is_cancelled() {
+            "cancelled"
+        } else {
+            status
         };
 
         emit_card(
@@ -539,7 +544,7 @@ pub fn spawn(
         );
         if status == "error" {
             update.push_str(
-                "\n\nThis thread failed. Do not spawn another thread. Do the task in this chat and say what went wrong.",
+                "\n\nThis thread failed. Call spawn_subagent once more for the same task with a different allowed model. If that attempt fails too, do the task in this chat and say what went wrong.",
             );
         }
         let clipped: String = update.chars().take(6000).collect();
@@ -552,11 +557,13 @@ pub fn spawn(
                 status,
             );
         }
-        crate::agent::parent_resume::notify_parent_finished(
-            &app,
-            parent_for_task.as_deref(),
-            clipped,
-        );
+        if status != "cancelled" {
+            crate::agent::parent_resume::notify_parent_finished(
+                &app,
+                parent_for_task.as_deref(),
+                clipped,
+            );
+        }
     });
 
     Ok(SpawnedThread {
@@ -629,6 +636,8 @@ async fn run_thread_inner(
             media: parent_packs.media,
             reverse: parent_packs.reverse,
             mods: parent_packs.mods,
+            explore: parent_packs.explore,
+            git_write: parent_packs.git_write,
             hint: String::new(),
         }
     };

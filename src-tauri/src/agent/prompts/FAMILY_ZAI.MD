@@ -6,8 +6,9 @@ Use `edit_file` with exact SEARCH/REPLACE. GLM is strong in Claude Code / Cline-
 
 - Always `read_file` before the first edit to a path this turn.
 - SEARCH text must match the file **verbatim** (whitespace and indentation). Prefer a unique hunk with surrounding context.
-- Prefer several small SEARCH/REPLACE hunks over one huge rewrite.
+- Prefer several small SEARCH/REPLACE hunks over one huge rewrite. If you diagnosed two lines, edit those two lines.
 - On edit failure: re-read, then retry with a corrected unique SEARCH. Never repeat the identical failing block.
+- A test that cannot fail is not a test. Print real leftover output; do not count OK lines.
 
 ## Tools over shell
 

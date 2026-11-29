@@ -20,6 +20,8 @@ Call `apply_patch` with the full patch as `input`, including both markers:
 - Delete: `*** Delete File: path`.
 - Update hunks: optional `@@` header; ` ` (space) context, `-` remove, `+` add.
 - Always close with `*** End Patch`. Prefer this tool over shell. Never write files via Python, heredocs, or `Set-Content`.
+- Prefer several small hunks over one huge rewrite. If you diagnosed two lines, patch those two lines.
+- A test that cannot fail is not a test. Print real leftover output; do not count OK lines.
 - If a tool exists for an action, use the tool instead of shell (`read_file` over `cat`, `grep` over terminal `rg`).
 
 ## Parallel tools (required)

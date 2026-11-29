@@ -65,28 +65,38 @@ pub async fn build_context_with_options(
 
     // Slim runtime slice (~200 tokens)
     context_string.push_str("=== RUNTIME ENVIRONMENT ===\n");
-    #[cfg(target_os = "windows")]
-    {
+    if task_container_shell() {
         context_string.push_str(
-            "OS: Windows | Shell: PowerShell\nShell rules: chain commands with `;` — never `&&` (PowerShell treats `&&` as a parse error in many versions). Prefer Shape file/search tools over shell for reading files.\n",
+            "OS: Linux | Shell: bash\nShell rules: this turn's shell is bash in a persistent Linux container. Workspace is /app. `&&` is valid. Use the container's packages and services. Processes you start stay running for later checks. Prefer Shape file/search tools over the shell for reading files.\n",
         );
-    }
-    #[cfg(target_os = "macos")]
-    {
-        context_string.push_str("OS: macOS | Shell: bash/sh\n");
-    }
-    #[cfg(target_os = "linux")]
-    {
-        context_string.push_str("OS: Linux | Shell: bash/sh\n");
-    }
-    #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
-    {
-        context_string.push_str("OS: unknown | Shell: sh\n");
+    } else {
+        #[cfg(target_os = "windows")]
+        {
+            context_string.push_str(
+                "OS: Windows | Shell: PowerShell\nShell rules: chain commands with `;` — never `&&` (PowerShell treats `&&` as a parse error in many versions). Prefer Shape file/search tools over shell for reading files.\n",
+            );
+        }
+        #[cfg(target_os = "macos")]
+        {
+            context_string.push_str("OS: macOS | Shell: bash/sh\n");
+        }
+        #[cfg(target_os = "linux")]
+        {
+            context_string.push_str("OS: Linux | Shell: bash/sh\n");
+        }
+        #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
+        {
+            context_string.push_str("OS: unknown | Shell: sh\n");
+        }
     }
 
     context_string.push_str("\n=== SYSTEM CONTEXT ===\n");
     if let Some(project_path) = &project_path_opt {
-        context_string.push_str(&format!("Workspace: {}\n", project_path));
+        if task_container_shell() {
+            context_string.push_str("Workspace: /app\n");
+        } else {
+            context_string.push_str(&format!("Workspace: {}\n", project_path));
+        }
         if workspace_looks_empty(project_path) {
             context_string.push_str(
                 "Workspace status: empty/greenfield (no package.json, Cargo.toml, app/, or src/). After Design concept selection, scaffold then implement — do not refuse.\n",
@@ -170,6 +180,12 @@ fn workspace_looks_empty(project_path: &str) -> bool {
         "components",
     ];
     !markers.iter().any(|name| root.join(name).exists())
+}
+
+fn task_container_shell() -> bool {
+    std::env::var("SHAPE_AGENT_CONTAINER")
+        .map(|s| !s.trim().is_empty())
+        .unwrap_or(false)
 }
 
 fn get_git_status_short(project_path: &str, max_lines: usize) -> String {

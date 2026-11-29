@@ -45,7 +45,7 @@ async function buildSecret() {
 }
 
 function parseArgs(argv) {
-  const out = { login: false, files: [], prompt: null, ids: null, limit: null };
+  const out = { login: false, files: [], prompt: null, ids: null, limit: null, excludeHoldout: false };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === "--login") out.login = true;
@@ -53,6 +53,7 @@ function parseArgs(argv) {
     else if (arg === "--prompt" || arg === "-p") out.prompt = argv[++i];
     else if (arg === "--ids") out.ids = argv[++i].split(",").map((s) => s.trim()).filter(Boolean);
     else if (arg === "--limit") out.limit = Number(argv[++i]);
+    else if (arg === "--exclude-holdout") out.excludeHoldout = true;
     else if (!arg.startsWith("-")) out.prompt = out.prompt ? `${out.prompt} ${arg}` : arg;
   }
   return out;
@@ -83,6 +84,11 @@ async function selectedPrompts(args) {
   if (args.ids?.length) {
     const want = new Set(args.ids);
     items = index.filter((item) => want.has(item.id));
+  }
+  if (args.excludeHoldout) {
+    const holdout = JSON.parse(await readFile(path.join(HERE, "prompts", "holdout.json"), "utf8"));
+    const skip = new Set(holdout.ids || []);
+    items = items.filter((item) => !skip.has(item.id));
   }
   if (args.limit > 0) items = items.slice(0, args.limit);
     const out = [];
@@ -174,6 +180,7 @@ console.error(`jobs: ${jobs.length} (sequential, one sandbox each)`);
 
 const code = await runCargo({
   ...process.env,
+  CARGO_TARGET_DIR: path.join(TAURI_DIR, "target-validate"),
   NEXT_PUBLIC_SHAPE_WEBSITE_URL: API_BASE,
   SHAPE_ACCESS_TOKEN: session.accessToken,
   SHAPE_CLOUD_BUILD_SECRET: secret,

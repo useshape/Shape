@@ -12,6 +12,8 @@ import { Icon } from "@/components/ui/icon";
 
 import { cn } from "@/lib/utils";
 import { GeneratingIndicator } from "@/features/chat/ui/blocks/generating";
+import { FileIcon } from "@/components/ui/file-icon";
+import { subagentFileName } from "./store";
 import { ReadGroup } from "@/features/chat/ui/blocks/workflow";
 import {
     applySubagentEvent,
@@ -54,6 +56,7 @@ function Card({ card }: { card: SubagentCard }) {
             className="flex cursor-pointer flex-col gap-1 squircle-2xl bg-surface-3 p-2.5 text-left"
         >
             <div className="flex items-center gap-2">
+                <FileIcon name={subagentFileName(card) || "file"} className="size-4 shrink-0" />
                 <span className="min-w-0 flex-1 truncate text-sm font-medium text-text-primary">
                     {card.title.length > 40 ? "Thread" : card.title}
                 </span>

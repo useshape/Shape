@@ -47,6 +47,8 @@ pub fn parse_steer_body(value: &Value) -> Option<SteerReply> {
             media: flag(value, "media"),
             reverse: flag(value, "reverse"),
             mods: flag(value, "mods"),
+            explore: flag(value, "explore"),
+            git_write: flag(value, "git_write"),
         },
         source: source.to_string(),
         hint: value

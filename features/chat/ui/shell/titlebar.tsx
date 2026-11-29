@@ -22,6 +22,7 @@ import {
 import {
     getSubagents,
     openSubagent,
+    subagentDisplayTitle,
     subscribeSubagents,
     upsertSubagent,
     type SubagentCard,
@@ -29,6 +30,7 @@ import {
 import { ThreadReplies } from "@/features/agent/sidebar/chats";
 import { cn } from "@/lib/utils";
 import { RevealName } from "@/components/ui/reveal-name";
+import { ActivityOrb } from "@/features/chat/ui/blocks/activity-orb";
 
 function isGenericChatTitle(title: string | null | undefined): boolean {
     const value = (title || "").trim().toLowerCase();
@@ -87,6 +89,8 @@ export function ChatTitlebar({
     subagentTitle,
     onCloseSubagent,
     extractedSubagents = [],
+    busy = false,
+    subagentBusy = false,
 }: {
     title: string;
     conversationId: string | null;
@@ -96,6 +100,8 @@ export function ChatTitlebar({
     subagentTitle?: string | null;
     onCloseSubagent?: () => void;
     extractedSubagents?: SubagentCard[];
+    busy?: boolean;
+    subagentBusy?: boolean;
 }) {
     const { project_path } = useProjectState();
     const repo = project_path ? getRepoName(project_path) : null;
@@ -105,6 +111,9 @@ export function ChatTitlebar({
     const [threadMenuOpen, setThreadMenuOpen] = useState(false);
     useSyncExternalStore(subscribeSubagents, getSubagents, getSubagents);
     const subagents = chatSubagents(conversationId, extractedSubagents);
+    const runningThread = [...subagents]
+        .filter((card) => card.status === "running" || card.status === "pending")
+        .sort((a, b) => b.updatedAt - a.updatedAt)[0];
 
     useEffect(() => {
         const find = () => {
@@ -193,6 +202,7 @@ export function ChatTitlebar({
                                 : "text-text-secondary",
                         )}
                     >
+                        {busy ? <ActivityOrb label="Working" className="shrink-0" /> : null}
                         <RevealName text={title} className="min-w-0 truncate" />
                     </button>
                 </DropdownMenuTrigger>
@@ -220,11 +230,17 @@ export function ChatTitlebar({
         </li>
     ) : subagentTitle ? (
         <BreadcrumbItem onClick={() => onCloseSubagent?.()} className="min-w-0 truncate">
-            <RevealName text={title} />
+            <span className="flex min-w-0 items-center gap-1.5">
+                {busy ? <ActivityOrb label="Working" className="shrink-0" /> : null}
+                <RevealName text={title} />
+            </span>
         </BreadcrumbItem>
     ) : (
         <BreadcrumbItem current className="min-w-0 truncate">
-            <RevealName text={title} />
+            <span className="flex min-w-0 items-center gap-1.5">
+                {busy ? <ActivityOrb label="Working" className="shrink-0" /> : null}
+                <RevealName text={title} />
+            </span>
         </BreadcrumbItem>
     );
 
@@ -240,7 +256,20 @@ export function ChatTitlebar({
                     {chatCrumb}
                     {subagentTitle ? (
                         <BreadcrumbItem current className="min-w-0 max-w-[24rem]">
-                            <RevealName text={subagentTitle} appear className="min-w-0 truncate" />
+                            <span className="flex min-w-0 items-center gap-1.5">
+                                {subagentBusy ? <ActivityOrb label="Working" className="shrink-0" /> : null}
+                                <RevealName text={subagentTitle} appear className="min-w-0 truncate" />
+                            </span>
+                        </BreadcrumbItem>
+                    ) : runningThread ? (
+                        <BreadcrumbItem
+                            onClick={() => openListedThread(runningThread)}
+                            className="min-w-0 max-w-[24rem]"
+                        >
+                            <span className="flex min-w-0 items-center gap-1.5">
+                                <ActivityOrb label={runningThread.activity || "Working"} className="shrink-0" />
+                                <RevealName text={subagentDisplayTitle(runningThread)} className="min-w-0 truncate" />
+                            </span>
                         </BreadcrumbItem>
                     ) : null}
                 </Breadcrumb>

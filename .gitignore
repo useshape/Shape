@@ -31,6 +31,7 @@
 .DS_Store
 *.pem
 src-tauri/target/
+src-tauri/target-validate/
 
 # debug
 npm-debug.log*

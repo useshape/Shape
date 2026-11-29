@@ -1,0 +1,15 @@
+{
+  "ids": [
+    "05-readme",
+    "10-json-config",
+    "15-powershell",
+    "20-marketplace",
+    "25-off-by-one",
+    "30-kanban",
+    "35-merge-intervals",
+    "40-cors",
+    "45-hn-lite",
+    "50-plan-trap",
+    "55-calendar-dst"
+  ]
+}
