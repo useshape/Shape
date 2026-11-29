@@ -3,13 +3,17 @@
 const SAFE_COMMANDS: &[&str] = &[
     "ls", "dir", "cat", "head", "tail", "echo", "pwd", "whoami",
     "git status", "git log", "git diff", "git branch", "git remote",
-    "git show", "git stash list",
+    "git show", "git stash list", "git reflog", "git fsck",
+    "git merge", "git cherry-pick", "git switch", "git fetch",
+    "git checkout", "git restore", "git add", "git commit", "git stash",
+    "git rev-parse", "git cat-file", "git ls-files", "git describe",
     "npm list", "npm ls", "npm outdated", "npm audit",
     "pnpm list", "pnpm ls", "pnpm audit", "pnpm outdated",
     // cargo check/clippy run build.rs + proc-macros → approval (same as build/test)
     "node --version", "npm --version", "pnpm --version", "cargo --version",
     "python --version", "rustc --version", "go version",
     "which", "where", "type", "tree", "wc",
+    "python", "python3", "openssl", "sqlite3",
 ];
 
 /// Command prefixes that are always blocked (destructive).
@@ -39,11 +43,6 @@ const BLOCKED_PATTERNS: &[&str] = &[
     "git config --local core.hookspath",
 ];
 
-const DESTRUCTIVE_GIT_PATTERNS: &[&str] = &[
-    "git checkout", "git restore", "git reset", "git clean",
-    "git stash drop", "git stash clear", "git push --force", "git push -f",
-];
-
 const WARN_PATTERNS: &[&str] = &[
     "npx create", "npm create", "pnpm create", "yarn create", "bun create",
     "create-next-app", "create-react-app", "create-vite", "create-remix",
@@ -63,16 +62,154 @@ pub enum CommandSafety {
 }
 
 /// True for git commands that can permanently discard uncommitted work.
+///
+/// Restoring a path from another revision (`git checkout <rev> -- path`,
+/// `git restore --source=<rev>`) is how an agent recovers lost work. That is
+/// not the same as `git checkout -- path` / `git reset --hard`, which throw
+/// away the working tree. Treating every checkout as discard forces the model
+/// to reconstruct files by hand.
 pub fn is_destructive_git(command: &str) -> bool {
-    let cmd_lower = command.trim().to_lowercase();
-    DESTRUCTIVE_GIT_PATTERNS.iter().any(|pattern| {
-        if !cmd_lower.contains(pattern) {
-            return false;
+    git_segments(command).iter().any(|seg| segment_discards_work(seg))
+}
+
+fn git_segments(command: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut cur = String::new();
+    let mut quote: Option<char> = None;
+    let chars: Vec<char> = command.chars().collect();
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        if let Some(q) = quote {
+            cur.push(c);
+            if c == q {
+                quote = None;
+            }
+            i += 1;
+            continue;
         }
-        // Creating a branch is not destructive.
-        !(*pattern == "git checkout"
-            && (cmd_lower.contains("git checkout -b") || cmd_lower.contains("git checkout --orphan")))
-    })
+        if c == '\'' || c == '"' {
+            quote = Some(c);
+            cur.push(c);
+            i += 1;
+            continue;
+        }
+        if c == ';' || c == '\n' || c == '|' {
+            if !cur.trim().is_empty() {
+                out.push(cur.trim().to_string());
+            }
+            cur.clear();
+            i += 1;
+            continue;
+        }
+        if c == '&' && chars.get(i + 1) == Some(&'&') {
+            if !cur.trim().is_empty() {
+                out.push(cur.trim().to_string());
+            }
+            cur.clear();
+            i += 2;
+            continue;
+        }
+        cur.push(c);
+        i += 1;
+    }
+    if !cur.trim().is_empty() {
+        out.push(cur.trim().to_string());
+    }
+    if out.is_empty() {
+        vec![command.trim().to_string()]
+    } else {
+        out
+    }
+}
+
+fn git_argv(segment: &str) -> Option<Vec<String>> {
+    let lower = segment.trim().to_ascii_lowercase();
+    let rest = lower.strip_prefix("git ")?;
+    let mut args = Vec::new();
+    let mut cur = String::new();
+    let mut quote: Option<char> = None;
+    for c in rest.chars() {
+        if let Some(q) = quote {
+            if c == q {
+                quote = None;
+            } else {
+                cur.push(c);
+            }
+            continue;
+        }
+        if c == '\'' || c == '"' {
+            quote = Some(c);
+            continue;
+        }
+        if c.is_whitespace() {
+            if !cur.is_empty() {
+                args.push(std::mem::take(&mut cur));
+            }
+            continue;
+        }
+        cur.push(c);
+    }
+    if !cur.is_empty() {
+        args.push(cur);
+    }
+    if args.is_empty() {
+        None
+    } else {
+        Some(args)
+    }
+}
+
+fn is_head_rev(rev: &str) -> bool {
+    matches!(rev, "head" | "@" | "--" | ".")
+}
+
+fn looks_like_worktree_path(arg: &str) -> bool {
+    arg.contains('/')
+        || arg.contains('\\')
+        || std::path::Path::new(arg).extension().is_some()
+}
+
+fn segment_discards_work(segment: &str) -> bool {
+    let Some(args) = git_argv(segment) else {
+        return false;
+    };
+    let Some(verb) = args.first().map(|s| s.as_str()) else {
+        return false;
+    };
+    match verb {
+        "push" => args.iter().any(|a| a == "-f" || a == "--force" || a.starts_with("--force=")),
+        "stash" => matches!(args.get(1).map(|s| s.as_str()), Some("drop" | "clear")),
+        "clean" => true,
+        "reset" => args.iter().any(|a| a == "--hard" || a == "--keep" || a == "--merge"),
+        "checkout" | "switch" => {
+            if args.iter().any(|a| a == "-b" || a == "-c" || a == "--orphan" || a == "--detach") {
+                return false;
+            }
+            if args.iter().any(|a| a == "-f" || a == "--force") {
+                return true;
+            }
+            if args.iter().any(|a| a == "--ours" || a == "--theirs") {
+                return false;
+            }
+            if let Some(dash) = args.iter().position(|a| a == "--") {
+                let rev = args.get(dash.saturating_sub(1)).map(|s| s.as_str()).unwrap_or("");
+                // `git checkout -- path` and `git checkout HEAD -- path` throw away
+                // uncommitted edits. `git checkout <other-rev> -- path` copies history.
+                return dash == 1 || is_head_rev(rev);
+            }
+            // `git checkout src/file.rs` restores that path from the index.
+            args.iter()
+                .skip(1)
+                .filter(|a| !a.starts_with('-'))
+                .any(|a| looks_like_worktree_path(a))
+        }
+        "restore" => {
+            let from_source = args.iter().any(|a| a == "--source" || a.starts_with("--source="));
+            !from_source
+        }
+        _ => false,
+    }
 }
 
 /// Apply the user's auto-run mode on top of the base safety analysis.
@@ -102,6 +239,10 @@ pub fn apply_auto_run_mode(
                     reason: "This git command can permanently discard uncommitted changes. \
                              Approval is required even in run-everything mode."
                         .to_string(),
+                }
+            } else if is_skill_install(command) {
+                CommandSafety::NeedsApproval {
+                    reason: SKILL_INSTALL_REASON.to_string(),
                 }
             } else {
                 CommandSafety::Safe
@@ -149,19 +290,10 @@ pub fn check_command_safety(command: &str) -> CommandSafety {
         };
     }
 
-    for pattern in DESTRUCTIVE_GIT_PATTERNS {
-        if cmd_lower.contains(pattern) {
-            let is_new_branch = *pattern == "git checkout"
-                && (cmd_lower.contains("git checkout -b") || cmd_lower.contains("git checkout --orphan"));
-            if !is_new_branch {
-                return CommandSafety::NeedsApproval {
-                    reason: format!(
-                        "'{}' can permanently discard uncommitted changes. Only approve if you asked for this.",
-                        pattern
-                    ),
-                };
-            }
-        }
+    if is_destructive_git(&cmd_lower) {
+        return CommandSafety::NeedsApproval {
+            reason: "This git command can permanently discard uncommitted changes. Only approve if you asked for this.".to_string(),
+        };
     }
 
     // Exact prefix match against the whole (unchained) command, longest first.
@@ -234,6 +366,24 @@ pub fn obfuscated_execution(cmd_lower: &str) -> Option<&'static str> {
         return Some("bitsadmin is blocked.");
     }
     None
+}
+
+pub const SKILL_INSTALL_REASON: &str = "Installing or updating a skill needs your approval. Run-everything does not skip this.";
+
+/// `npx skills add` and the other Vercel skills installers. Run-everything must not skip these.
+pub fn is_skill_install(command: &str) -> bool {
+    let lower = command.to_lowercase();
+    let tokens: Vec<&str> = lower
+        .split(|c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.'))
+        .filter(|t| !t.is_empty())
+        .collect();
+    if tokens.iter().any(|tok| *tok == "add-skill") {
+        return true;
+    }
+    tokens.windows(2).any(|pair| {
+        let bin = pair[0] == "skills" || pair[0] == "skills.cmd" || pair[0] == "skills.exe";
+        bin && (pair[1] == "add" || pair[1] == "update")
+    })
 }
 
 /// Interpreters, shell redirects, and command wrappers can write outside the project
@@ -383,6 +533,20 @@ fn is_network_command(command: &str) -> bool {
     MARKERS.iter().any(|m| cmd.contains(m))
 }
 
+fn token_is_task_workspace(token: &str) -> bool {
+    let lower = token.replace('\\', "/").to_ascii_lowercase();
+    lower == "/app"
+        || lower.starts_with("/app/")
+        || lower == "/workspace"
+        || lower.starts_with("/workspace/")
+}
+
+fn linux_task_sandbox() -> bool {
+    std::env::var("SHAPE_AGENT_CONTAINER")
+        .map(|s| !s.trim().is_empty())
+        .unwrap_or(false)
+}
+
 fn escapes_workspace(command: &str, workspace: &str) -> Option<String> {
     let lower = command.to_lowercase();
     const SECRET: &[&str] = &[
@@ -407,7 +571,7 @@ fn escapes_workspace(command: &str, workspace: &str) -> Option<String> {
         || lower.contains("move-item")
         || lower.contains("mv ")
         || lower.contains("ri ");
-    if mutating && SYSTEM.iter().any(|s| lower.contains(s)) {
+    if mutating && SYSTEM.iter().any(|s| lower.contains(s)) && !linux_task_sandbox() {
         return Some("Commands that change system directories are blocked.".to_string());
     }
     if mutating && (lower.contains("rm -rf /") || lower.contains("remove-item") && (lower.contains(" -recurse") || lower.contains(" -r"))) {
@@ -442,6 +606,12 @@ fn escapes_workspace(command: &str, workspace: &str) -> Option<String> {
             if !looks_abs {
                 continue;
             }
+            if token_is_task_workspace(&norm) {
+                continue;
+            }
+            if linux_task_sandbox() {
+                continue;
+            }
             let token_lower = norm.to_lowercase();
             let inside = allowed.iter().any(|root| token_lower.contains(root));
             if !inside && token_lower.len() > 2 {
@@ -462,6 +632,8 @@ mod tests {
     fn test_safe_commands() {
         assert_eq!(check_command_safety("ls"), CommandSafety::Safe);
         assert_eq!(check_command_safety("git status"), CommandSafety::Safe);
+        assert_eq!(check_command_safety("python filter.py"), CommandSafety::Safe);
+        assert_eq!(check_command_safety("openssl version"), CommandSafety::Safe);
         assert!(matches!(
             check_command_safety("cargo build"),
             CommandSafety::NeedsApproval { .. }
@@ -578,11 +750,23 @@ mod tests {
                 other => panic!("expected NeedsApproval for '{}', got {:?}", cmd, other),
             }
         }
-        if let CommandSafety::NeedsApproval { reason } = check_command_safety("git checkout -b feature/x") {
-            assert!(!reason.contains("discard uncommitted changes"));
-        }
+        assert_eq!(check_command_safety("git checkout -b feature/x"), CommandSafety::Safe);
         assert_eq!(check_command_safety("git status"), CommandSafety::Safe);
         assert_eq!(check_command_safety("git stash list"), CommandSafety::Safe);
+        assert_eq!(
+            check_command_safety("git checkout c499730 -- _layouts/default.html"),
+            CommandSafety::Safe
+        );
+        assert_eq!(
+            check_command_safety("git restore --source=c499730 _includes/about.md"),
+            CommandSafety::Safe
+        );
+        assert_eq!(
+            check_command_safety("git checkout --theirs -- _includes/about.md"),
+            CommandSafety::Safe
+        );
+        assert_eq!(check_command_safety("git merge c499730"), CommandSafety::Safe);
+        assert_eq!(check_command_safety("git reflog"), CommandSafety::Safe);
     }
 
     #[test]
@@ -701,6 +885,15 @@ mod tests {
             CommandSafety::Blocked { .. }
         ));
 
+        let install = "npx --yes skills add vercel-labs/agent-skills --skill vercel-react-best-practices -y";
+        assert!(is_skill_install(install));
+        assert!(matches!(
+            apply_auto_run_mode(check_command_safety(install), install, AutoRunMode::Always, true),
+            CommandSafety::NeedsApproval { .. }
+        ));
+        assert!(!is_skill_install("npx skills list"));
+        assert!(!is_skill_install("skills address book"));
+
         // Always + git protection: destructive git still asks.
         let git = check_command_safety("git reset --hard HEAD");
         assert!(matches!(
@@ -727,10 +920,29 @@ mod tests {
     }
 
     #[test]
+    fn unix_app_paths_are_the_workspace() {
+        let ws = r"C:\Users\me\proj";
+        assert!(escapes_workspace("rm /app/ssl/old.pem", ws).is_none());
+        assert!(escapes_workspace("rm /workspace/foo", ws).is_none());
+        assert!(escapes_workspace("rm /etc/passwd", ws).is_some());
+    }
+
+    #[test]
     fn test_is_destructive_git() {
         assert!(is_destructive_git("git reset --hard"));
         assert!(is_destructive_git("git clean -fd"));
+        assert!(is_destructive_git("git checkout -- file.rs"));
+        assert!(is_destructive_git("git checkout HEAD -- file.rs"));
+        assert!(is_destructive_git("git checkout src/components/ui/button.tsx"));
+        assert!(is_destructive_git("git restore src/file.rs"));
         assert!(!is_destructive_git("git checkout -b feature/x"));
+        assert!(!is_destructive_git("git checkout abcdef1 -- src/file.rs"));
+        assert!(!is_destructive_git(
+            "Set-Location personal-site; git checkout c499730 -- _layouts/default.html"
+        ));
+        assert!(!is_destructive_git("git restore --source=c499730 _includes/about.md"));
+        assert!(!is_destructive_git("git checkout --theirs -- _includes/about.md"));
+        assert!(!is_destructive_git("git merge c499730"));
         assert!(!is_destructive_git("git status"));
     }
 

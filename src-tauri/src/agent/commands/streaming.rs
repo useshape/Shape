@@ -328,8 +328,10 @@ pub struct StreamOutcome {
     /// Accumulated reasoning text (OpenRouter `reasoning` / `reasoning_content`).
     /// Replayed on the next in-turn request so models keep plan continuity.
     pub reasoning: Option<String>,
-    /// Structured reasoning blocks when the provider emits them (must be echoed
-    /// unmodified for Gemini/Anthropic/Codex-style continuity).
+    /// Structured reasoning blocks when the provider emits them. Not echoed into
+    /// later API requests — a 12k-token dump replayed as `reasoning` ballooned
+    /// every subsequent loop.
+    #[allow(dead_code)]
     pub reasoning_details: Option<Value>,
 }
 
@@ -1310,8 +1312,8 @@ fn get_model_max_tokens(model: &str) -> u32 {
         m if m.contains("gpt-5") && !m.contains("nano") => 16384,
         m if m.contains("sonnet") => 16384,
         m if m.contains("gemini-2.5-pro") => 16384,
-        m if m.contains("nano") => 12288,
-        m if m.contains("flash") => 12288,
+        m if m.contains("nano") => 8192,
+        m if m.contains("flash") => 8192,
         _ => 16384,
     }
 }
@@ -1354,6 +1356,10 @@ fn reasoning_config_for_model(model: &str, user_effort: Option<&str>) -> Option<
         Some(json!({ "effort": effort }))
     } else if m.contains("deepseek") || m.contains("r1") {
         Some(json!({ "effort": if effort == "low" { "low" } else { "high" } }))
+    } else if m.contains("flash") || m.contains("z-ai/") || m.contains("nano") {
+        // xhigh + max_tokens=12k lets flash models spend the whole budget thinking
+        // and call zero tools. Cap think tokens so a tool call still fits.
+        Some(json!({ "max_tokens": 3072 }))
     } else {
         // Still request reasoning when user picks high/ultra on other models.
         if matches!(effort, "high" | "xhigh") {
@@ -1385,5 +1391,13 @@ mod tests {
             rewrite_model_for_provider("auto", &or).unwrap(),
             crate::agent::model_router::MODEL_FAST
         );
+    }
+
+    #[test]
+    fn flash_models_cap_think_tokens_so_a_tool_call_still_fits() {
+        assert_eq!(get_model_max_tokens("z-ai/glm-5.3-flash"), 8192);
+        let cfg = reasoning_config_for_model("z-ai/glm-5.3-flash", Some("max")).unwrap();
+        assert_eq!(cfg.get("max_tokens").and_then(|v| v.as_u64()), Some(3072));
+        assert!(cfg.get("effort").is_none());
     }
 }

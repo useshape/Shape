@@ -37,6 +37,8 @@ pub const SKILL_REVIEW: &str = include_str!("skills/review.md");
 pub const SKILL_REVERSE: &str = include_str!("skills/reverse.md");
 pub const SKILL_MODS: &str = include_str!("skills/mods.md");
 
+pub const SKILL_NAMES: &str = "terminal, git, edits, browse, plan, review, reverse, mods";
+
 /// Built-in procedure text. Unknown names return nothing so a model cannot
 /// load an arbitrary file through `load_skill`.
 pub fn skill_body(name: &str) -> Option<&'static str> {
@@ -100,6 +102,8 @@ mod tests {
         assert!(skill_body("edits").unwrap().len() > 200);
         assert!(skill_body("browse").is_some());
         assert!(skill_body("review").is_some());
+        assert!(skill_body("nextjs").is_none());
+        assert!(skill_body("go").is_none());
         eprintln!("SYSTEM.MD bytes={}", SYSTEM_MD.len());
     }
 }

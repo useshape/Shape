@@ -24,6 +24,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Favicon } from "@/components/ui/favicon";
 import { Icon } from "@/components/ui/icon";
+import { WaveIn } from "@/features/chat/ui/blocks/activity-orb";
 
 import { Tooltip } from "@/components/ui/tooltip";
 import {
@@ -1199,7 +1200,12 @@ export function BrowserView({
                 {showAgent && agentFrame ? (
                     <div className="relative z-[1] flex h-full min-h-0 flex-col bg-panel">
                         {agentFrame.image ? (
-                        <BrowseStage frame={agentFrame} interactive className="min-h-0 flex-1" />
+                        <WaveIn
+                            token={agentFrame.url || "page"}
+                            className="flex h-full min-h-0 flex-1 flex-col"
+                        >
+                            <BrowseStage frame={agentFrame} interactive className="min-h-0 flex-1" />
+                        </WaveIn>
                         ) : (
                             <div className="flex flex-1 items-center justify-center text-xs text-text-muted">
                                 {agentFrame.status === "error" ? agentFrame.error : "Opening…"}

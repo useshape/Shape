@@ -927,6 +927,8 @@ export function useChatSession() {
     const sendingInFlightRef = React.useRef(false);
     const skipQueueDrainRef = React.useRef(false);
     const forceSendRef = React.useRef(false);
+    const stoppedChatsRef = React.useRef<Set<string>>(new Set());
+    const followupTimersRef = React.useRef<Map<string, number>>(new Map());
 
     const handleSendMessage = async (overrideContent?: string): Promise<boolean> => {
         if (getWorkspaceMode() === "Code" && !project_path) {
@@ -977,6 +979,12 @@ export function useChatSession() {
         const systemResume =
             fromQueue
             && (messageContent.includes("<subagent_update>") || messageContent.includes("<scheduled_followup>"));
+        const liveChatId = conversationIdRef.current;
+        if (systemResume && liveChatId && stoppedChatsRef.current.has(liveChatId)) {
+            sendingInFlightRef.current = false;
+            return false;
+        }
+        if (!systemResume && liveChatId) stoppedChatsRef.current.delete(liveChatId);
         const clearDraft = () => {
             if (fromQueue || systemResume) return;
             setInputValue("");
@@ -1317,7 +1325,10 @@ export function useChatSession() {
 
     React.useEffect(() => {
         if (isLoading) return;
-        if (skipQueueDrainRef.current) return;
+        if (skipQueueDrainRef.current) {
+            skipQueueDrainRef.current = false;
+            return;
+        }
         const q = messageQueueRef.current;
         if (q.length === 0) return;
         const [next, ...rest] = q;
@@ -1615,7 +1626,7 @@ export function useChatSession() {
             listen<{ conversationId?: string; message?: string }>("parent_resume", (event) => {
                 const cid = event.payload?.conversationId?.trim();
                 const message = event.payload?.message;
-                if (!cid || !message) return;
+                if (!cid || !message || stoppedChatsRef.current.has(cid)) return;
                 pendingResumeRef.current.set(cid, message);
                 if (conversationIdRef.current !== cid) return;
                 if (isLoadingRef.current) return;
@@ -1631,8 +1642,10 @@ export function useChatSession() {
                 const cid = event.payload?.conversationId?.trim();
                 const seconds = Math.max(20, Math.min(900, Number(event.payload?.seconds) || 60));
                 const reason = (event.payload?.reason || "Continue the earlier request.").trim();
-                if (!cid) return;
-                window.setTimeout(() => {
+                if (!cid || stoppedChatsRef.current.has(cid)) return;
+                const previous = followupTimersRef.current.get(cid);
+                if (previous) window.clearTimeout(previous);
+                const timer = window.setTimeout(() => {
                     void (async () => {
                         if (conversationIdRef.current !== cid) {
                             try {
@@ -1645,9 +1658,11 @@ export function useChatSession() {
                             }
                         }
                         if (isLoadingRef.current) return;
+                        if (stoppedChatsRef.current.has(cid)) return;
                         await handleSendMessageRef.current(`<scheduled_followup>${reason}</scheduled_followup>`);
                     })();
                 }, seconds * 1000);
+                followupTimersRef.current.set(cid, timer);
             }),
         );
 
@@ -2008,8 +2023,17 @@ export function useChatSession() {
         if (stoppingRef.current) return;
         stoppingRef.current = true;
         stopLiveTurn();
+        skipQueueDrainRef.current = true;
         try {
             const convId = conversationIdRef.current;
+            if (convId) {
+                stoppedChatsRef.current.add(convId);
+                const timer = followupTimersRef.current.get(convId);
+                if (timer) {
+                    window.clearTimeout(timer);
+                    followupTimersRef.current.delete(convId);
+                }
+            }
             await commands.stopChatMessage(convId);
             if (convId) {
                 const { setChatGenerating } = await import("@/features/chat/lib/generating-chats");

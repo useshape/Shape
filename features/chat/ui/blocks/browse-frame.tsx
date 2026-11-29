@@ -6,7 +6,7 @@ import { WindowConsole20Regular } from "@fluentui/react-icons/headless/svg/windo
 
 
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 
@@ -15,6 +15,7 @@ import { cn } from "@/lib/utils";
 import { commands } from "@/lib/backend";
 import { useBrowseFrame, useControllingBrowseFrame, type BrowseFrame } from "@/features/agent/browser/session";
 import { BorderGlow } from "./border-glow";
+import { WaveIn } from "./activity-orb";
 import {
     AlertDialog,
     AlertDialogAction,
@@ -46,6 +47,13 @@ const INSET = {
     /** Corner radius of the inset window, in px. The glow uses this same value. */
     radius: 25,
 };
+
+function BrowserFrame({ spinning, children }: { spinning: boolean; children: ReactNode }) {
+    if (!spinning) {
+        return <div className="overflow-hidden bg-[#141418]" style={{ borderRadius: INSET.radius }}>{children}</div>;
+    }
+    return <BorderGlow radius={INSET.radius}>{children}</BorderGlow>;
+}
 
 /** Scale the 1280×720 capture to the frame's width so the page fills the sides. */
 function scalePage(width: number, height: number) {
@@ -243,7 +251,7 @@ export function BrowseChatCard({
     }, [mediaId, given]);
     const savedImage = given || stored;
     const driving = Boolean(conversationId) && followLive && !!live && (
-        live.status === "controlling" || live.status === "loading" || !savedImage
+        live.status === "controlling" || live.status === "loading"
     );
     const mirror = driving ? live : null;
     const savedStatus = (status as BrowseFrame["status"]) || "stopped";
@@ -256,13 +264,13 @@ export function BrowseChatCard({
         status: (mirror?.status || (savedStatus === "error" ? "error" : "stopped")) as BrowseFrame["status"],
         error: mirror?.error || "",
     };
-    const controlling = frame.status === "controlling" || frame.status === "loading";
+    const liveBusy = Boolean(mirror) && (mirror?.status === "controlling" || mirror?.status === "loading");
     const lines = (mirror?.console?.length ? mirror.console : consoleLines) || [];
     const [consoleOpen, setConsoleOpen] = useState(false);
     const pageUrl = frame.url.trim();
+    const hasImage = Boolean(frame.image.trim());
 
-    const visible = Boolean(frame.image.trim()) || controlling || Boolean(mediaId);
-    if (!visible || frame.status === "error") return null;
+    if (frame.status === "error" || (!hasImage && !liveBusy)) return null;
     const copyLink = () => {
         if (!pageUrl) return;
         void navigator.clipboard.writeText(pageUrl);
@@ -295,7 +303,7 @@ export function BrowseChatCard({
                                 <Icon icon={Copy20Regular} className="icon-lg" />
                             </button>
                         ) : null}
-                        {controlling ? (
+                        {liveBusy ? (
                             <button
                                 type="button"
                                 aria-label="Stop the agent browser"
@@ -311,15 +319,20 @@ export function BrowseChatCard({
                 </div>
                 <div style={{ padding: `${INSET.padY}px ${INSET.padX}px` }}>
                     <div className="mx-auto" style={{ width: `${INSET.windowPercent}%` }}>
-                        <BorderGlow radius={INSET.radius}>
+                        <BrowserFrame spinning={liveBusy}>
                             <div className="relative aspect-video overflow-hidden">
                                 {frame.image ? (
-                                    <BrowseStage
-                                        frame={frame}
-                                        fill
-                                        showCursor
+                                    <WaveIn
+                                        token={frame.url || "page"}
                                         className="absolute inset-0"
-                                    />
+                                    >
+                                        <BrowseStage
+                                            frame={frame}
+                                            fill
+                                            showCursor
+                                            className="absolute inset-0"
+                                        />
+                                    </WaveIn>
                                 ) : null}
                                 {lines.length ? (
                                     <button
@@ -332,7 +345,7 @@ export function BrowseChatCard({
                                     </button>
                                 ) : null}
                             </div>
-                        </BorderGlow>
+                        </BrowserFrame>
                     </div>
                 </div>
             </div>

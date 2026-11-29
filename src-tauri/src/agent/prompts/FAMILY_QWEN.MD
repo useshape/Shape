@@ -5,7 +5,8 @@ Use `edit_file` with exact SEARCH/REPLACE copied from `read_file`. Qwen coder mo
 ## Edits
 
 - Always `read_file` before the first edit to a path this turn.
-- Prefer several small hunks over one huge rewrite.
+- Prefer several small hunks over one huge rewrite. If you diagnosed two lines, edit those two lines.
+- A test that cannot fail is not a test. Print real leftover output; do not count OK lines.
 - On edit failure: re-read, then retry with a corrected unique SEARCH. Never repeat the identical failing block.
 
 ## Tools over shell

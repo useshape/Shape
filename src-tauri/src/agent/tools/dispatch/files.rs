@@ -167,6 +167,11 @@ pub(super) async fn tool_create_file(args: &Value, ctx: &ToolCtx<'_>) -> ToolOut
             let _ = ctx.app_handle.emit("shape-file-edited", &path);
             record_checkpoint(ctx, &path, None);
             let mut tool_result = format!("Created file {} ({} chars)", path, content.len());
+            if looks_like_vacuous_assert(&content) {
+                tool_result.push_str(
+                    "\n\nA count of OK/pass lines is not verification. This test asserts a sentence starting with \"no \", which cannot fail. Assert the leftover payload substring so a miss fails.",
+                );
+            }
             if approved_edit_id.is_some() {
                 tool_result.push_str(" (approved by user)");
             }
@@ -655,6 +660,11 @@ pub(super) async fn tool_edit_file(args: &Value, ctx: &ToolCtx<'_>) -> ToolOutco
         "Edit applied to {} via {} strategy ({} -> {} lines).",
         target, resolved.strategy, resolved.original_lines, resolved.merged_lines
     );
+    if looks_like_vacuous_assert(&resolved.merged_content) {
+        tool_result.push_str(
+            "\n\nA count of OK/pass lines is not verification. This test asserts a sentence starting with \"no \", which cannot fail. Assert the leftover payload substring so a miss fails.",
+        );
+    }
     if approved_edit_id.is_some() {
         tool_result.push_str(" (approved by user)");
     }
@@ -982,4 +992,9 @@ pub(super) fn tool_rename_file(args: &Value, ctx: &ToolCtx<'_>) -> ToolOutcome {
         }
         Err(e) => error_outcome("rename_file", &e.to_string()),
     }
+}
+
+fn looks_like_vacuous_assert(content: &str) -> bool {
+    let t = content.to_ascii_lowercase();
+    (t.contains("\"no ") || t.contains("'no ")) && t.contains("not in")
 }

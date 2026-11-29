@@ -139,12 +139,14 @@ export function AccountMenuButton({
     side = "bottom",
     align = "start",
     chevron = true,
+    showName = false,
     avatarSize = 20,
 }: {
     className?: string;
     side?: "top" | "bottom";
     align?: "start" | "end";
     chevron?: boolean;
+    showName?: boolean;
     avatarSize?: number;
 }) {
     const shapeAuth = useShapeAuth();
@@ -173,6 +175,9 @@ export function AccountMenuButton({
                     name={displayName}
                     size={avatarSize}
                 />
+                {showName ? (
+                    <span className="min-w-0 flex-1 truncate text-sm text-text-primary">{displayName}</span>
+                ) : null}
                 {chevron ? (
                     <Icon
                         icon={ChevronDown20Regular}

@@ -9,6 +9,7 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { Icon } from "@/components/ui/icon";
 
 import { FileIcon } from "@/components/ui/file-icon";
+import { subagentFileName } from "@/features/agent/subagents/store";
 import { FrameworkMark } from "@/features/chat/ui/shell/brand-marks";
 import { PROJECT_PRESETS } from "@/features/chat/ui/shell/project-catalog";
 import { SearchInput } from "@/components/ui/search";
@@ -352,9 +353,13 @@ export function CommandPalette() {
                     const fromHistory = (conv.history || [])
                         .flatMap((m) => sub.extractSubagentsFromText(typeof m.content === "string" ? m.content : "", conv.id));
                     const fromLive = live.filter((c) => c.parentId === conv.id);
-                    const nested = new Map<string, { id: string; title: string; model?: string }>();
-                    for (const item of fromHistory) nested.set(item.id, { id: item.id, title: item.title, model: item.model });
-                    for (const item of fromLive) nested.set(item.id, { id: item.id, title: item.title, model: item.model });
+                    const nested = new Map<string, { id: string; title: string; model?: string; icon: string }>();
+                    for (const item of fromHistory) {
+                        nested.set(item.id, { id: item.id, title: item.title, model: item.model, icon: subagentFileName(item) || "file" });
+                    }
+                    for (const item of fromLive) {
+                        nested.set(item.id, { id: item.id, title: item.title, model: item.model, icon: subagentFileName(item) || "file" });
+                    }
                     for (const child of nested.values()) {
                         actions.push({
                             id: `agent:${conv.id}:sub:${child.id}`,
@@ -362,6 +367,7 @@ export function CommandPalette() {
                             shortcut: "",
                             section: "Recent Agents",
                             model: child.model || "auto",
+                            icon: child.icon,
                             reply: true,
                             run: () => {
                                 openAgentConversation(conv.id, conv.project_path);
@@ -394,6 +400,7 @@ export function CommandPalette() {
                             shortcut: "",
                             section: "Recent Agents",
                             model: child.model || "auto",
+                            icon: subagentFileName(child) || "file",
                             reply: true,
                             run: () => {
                                 window.setTimeout(() => {
@@ -738,7 +745,9 @@ export function CommandPalette() {
                                             {(browse && (filterTab === "files" || action.id.startsWith("file:"))) || mode === "files" ? (
                                                 <FileIcon name={action.icon || action.label} className="h-4 w-4 shrink-0 opacity-70" />
                                             ) : null}
-                                            {browse && action.id.startsWith("agent:") ? (
+                                            {browse && action.id.includes(":sub:") ? (
+                                                <FileIcon name={action.icon || "file"} className="h-4 w-4 shrink-0" />
+                                            ) : browse && action.id.startsWith("agent:") ? (
                                                 <span className="flex size-4 shrink-0 items-center justify-center">
                                                     {providerIcon(action.model || "auto", 14)}
                                                 </span>

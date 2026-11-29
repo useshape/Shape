@@ -204,6 +204,7 @@ pub fn stable_tools(family: ModelFamily) -> Vec<Value> {
         mcp_search(),
         mcp_call(),
         schedule_followup(),
+        install_skill(),
     ] {
         insert_before_finish(&mut tools, tool);
     }
@@ -221,6 +222,8 @@ pub struct SteerPacks {
     pub media: bool,
     pub reverse: bool,
     pub mods: bool,
+    pub explore: bool,
+    pub git_write: bool,
     pub hint: String,
 }
 
@@ -237,6 +240,8 @@ impl SteerPacks {
             media: true,
             reverse: true,
             mods: true,
+            explore: true,
+            git_write: true,
             hint: String::new(),
         }
     }
@@ -253,6 +258,8 @@ impl SteerPacks {
             media: false,
             reverse: false,
             mods: false,
+            explore: false,
+            git_write: false,
             hint: "Text like a person. Split a longer answer with a line that is only ---. Never paste tool tags. No markdown. Files and shell stay in the chat folder. Do not touch the open code project. Call load_tools for media, browse, reverse, or mods packs if you need them.".to_string(),
         }
     }
@@ -280,20 +287,19 @@ pub fn listed_tool_names(tools: &[Value]) -> Vec<String> {
 fn steer_pack_for(name: &str) -> Option<&'static str> {
     match name {
         "create_directory" | "create_file" | "apply_patch" | "edit_file" | "delete_file"
-        | "rename_file" | "read_lints" | "codebase_overview" | "map_module"
-        | "search_codebase" | "spawn_subagent" | "schedule_followup"
-        | "adversarial_review" | "send_file" => Some("workspace"),
+        | "rename_file" | "read_lints" => Some("workspace"),
+        "codebase_overview" | "map_module" | "search_codebase" | "schedule_followup"
+        | "adversarial_review" | "send_file" | "spawn_subagent" | "update_todos" | "check_done"
+        | "decide" | "list_terminals" | "read_terminal" | "write_to_terminal" | "show_map"
+        | "http_request" | "analyze_trace" => Some("explore"),
         "plugin_list" | "plugin_tools" | "plugin_search" | "plugin_run" | "plugin_connect"
         | "mcp_search" | "mcp_call" => Some("plugins"),
-        "web_search" | "visit_url" | "show_map" | "http_request" | "analyze_trace" => Some("web"),
+        "web_search" | "visit_url" => Some("web"),
         "browse" | "screenshot_page" | "inspect_runtime" => Some("browse"),
-        "git_status" | "git_fetch" | "git_log" | "git_stage" | "git_commit" | "git_diff"
-        | "git_branches" | "git_create_branch" | "git_switch" | "git_sync" | "git_worktree" => {
-            Some("git")
-        }
-        "run_terminal" | "list_terminals" | "read_terminal" | "write_to_terminal" | "wait" => {
-            Some("terminal")
-        }
+        "git_status" | "git_log" | "git_diff" | "git_branches" => Some("git"),
+        "git_fetch" | "git_stage" | "git_commit" | "git_create_branch" | "git_switch" | "git_sync"
+        | "git_worktree" => Some("git_write"),
+        "run_terminal" | "wait" => Some("terminal"),
         "generate_svg" | "generate_image" | "generate_audio" | "edit_image" | "save_media"
         | "inspect_computer" | "show_images" | "screenshot_desktop" | "system_diagnostics"
         | "profile_processes" | "inspect_ports" | "inspect_sqlite" | "inspect_archive"
@@ -317,6 +323,8 @@ pub fn apply_steer_packs(tools: Vec<Value>, packs: &SteerPacks) -> Vec<Value> {
         && packs.media
         && packs.reverse
         && packs.mods
+        && packs.explore
+        && packs.git_write
     {
         return tools;
     }
@@ -332,6 +340,8 @@ pub fn apply_steer_packs(tools: Vec<Value>, packs: &SteerPacks) -> Vec<Value> {
             Some("media") => packs.media,
             Some("reverse") => packs.reverse,
             Some("mods") => packs.mods,
+            Some("explore") => packs.explore,
+            Some("git_write") => packs.git_write,
             _ => true,
         })
         .filter(|tool| {
@@ -359,7 +369,7 @@ pub fn tool_pack_catalog() -> String {
             }
         }
     }
-    for name in ["load_tools", "load_skill"] {
+    for name in ["load_tools", "load_skill", "install_skill"] {
         let list = groups.entry("core").or_default();
         if !list.iter().any(|existing| existing == name) {
             list.push((*name).to_string());
@@ -431,6 +441,9 @@ pub fn apply_talk_tools(tools: Vec<Value>) -> Vec<Value> {
         "analyze_trace",
         "inspect_archive",
         "inspect_font",
+        "load_tools",
+        "load_skill",
+        "install_skill",
         "spawn_subagent",
         "update_todos",
         "check_done",
@@ -449,10 +462,14 @@ pub fn apply_talk_tools(tools: Vec<Value>) -> Vec<Value> {
         "finish",
         "decide",
     ];
-    tools
+    let mut tools: Vec<Value> = tools
         .into_iter()
         .filter(|tool| KEEP.contains(&tool_fn_name(tool)))
-        .collect()
+        .collect();
+    if !tools.iter().any(|tool| tool_fn_name(tool) == "install_skill") {
+        insert_before_finish(&mut tools, install_skill());
+    }
+    tools
 }
 
 const MUTATING_TOOLS: &[&str] = &[
@@ -510,6 +527,9 @@ pub fn assemble_tools(
         insert_before_finish(&mut tools, load_tools());
         insert_before_finish(&mut tools, load_skill());
     }
+    if !tools.iter().any(|tool| tool_fn_name(tool) == "install_skill") {
+        insert_before_finish(&mut tools, install_skill());
+    }
     tools
 }
 
@@ -530,14 +550,14 @@ pub fn include_adversarial_review(tools: &mut Vec<Value>) {
 fn load_tools() -> Value {
     tool(
         "load_tools",
-        "Load tool packs that are not on this turn yet. Packs: workspace, terminal, git, browse, web, media, reverse, plugins, mods. Pass catalog to list every tool, including ones left off this turn. Pass all to load every pack this turn is allowed to use. Already-loaded packs stay loaded. Settings can refuse a pack. Call this before using a tool that was not listed.",
+        "Load packs that are not listed yet. git also loads commit and branch. explore loads the codebase map, threads, check_done, and extra host tools. Other packs: workspace, terminal, browse, web, media, reverse, plugins, mods. catalog lists them. all loads every allowed pack.",
         json!({
             "type": "object",
             "properties": {
                 "packs": {
                     "type": "array",
                     "items": {"type": "string"},
-                    "description": "Pack names: workspace, terminal, git, browse, web, media, reverse, plugins, mods, catalog, all."
+                    "description": "workspace, terminal, git, explore, browse, web, media, reverse, plugins, mods, catalog, or all."
                 }
             },
             "required": ["packs"],
@@ -549,13 +569,29 @@ fn load_tools() -> Value {
 fn load_skill() -> Value {
     tool(
         "load_skill",
-        "Load one short procedure: terminal, git, edits, browse, plan, review, reverse, or mods. Use when the turn did not already include it.",
+        "Load a built-in procedure (terminal, git, edits, browse, plan, review, reverse, mods) or a skill installed in .agents/skills. Pass catalog to list installed skills. A rule file is skill-name/rule-id.",
         json!({
             "type": "object",
             "properties": {
-                "name": {"type": "string", "description": "terminal, git, edits, browse, plan, review, reverse, or mods."}
+                "name": {"type": "string", "description": "Built-in name, installed skill name, skill-name/rule-id, or catalog."}
             },
             "required": ["name"],
+            "additionalProperties": false
+        }),
+    )
+}
+
+fn install_skill() -> Value {
+    tool(
+        "install_skill",
+        "Install a skill with the Vercel skills CLI into .agents/skills. source is owner/repo or an https URL on github.com, gitlab.com, or skills.sh. skill is the skill name, or * for every skill in that source. This always asks the user, including when run-everything is on. After it is approved, call load_skill with the skill name. Do not run npx skills add yourself.",
+        json!({
+            "type": "object",
+            "properties": {
+                "source": {"type": "string", "description": "owner/repo, owner/repo@ref, or https://github.com/..., https://gitlab.com/..., https://skills.sh/..."},
+                "skill": {"type": "string", "description": "Skill name, or * for every skill in the source."}
+            },
+            "required": ["source", "skill"],
             "additionalProperties": false
         }),
     )
@@ -683,7 +719,7 @@ fn map_module() -> Value {
 fn grep() -> Value {
     tool(
         "grep",
-        "Search file contents with ripgrep. Prefer a narrow path or glob so results stay small (cost). Query is a case-insensitive regex; invalid regex falls back to literal. For finding files by name, use search_files instead.",
+        "Search file contents. query is a case-insensitive regex. Narrow it with path or glob. Use search_files to find files by name.",
         json!({
             "type": "object",
             "properties": {
@@ -845,7 +881,7 @@ fn rename_file() -> Value {
 fn run_terminal() -> Value {
     tool(
         "run_terminal",
-        "Run a shell command with the project as the working directory. On Windows uses PowerShell; on macOS uses bash/sh. Use it for builds, tests, installs, scripts, and any installed program (`python script.py`, `ffmpeg`, `program --help`). Prefer file tools for reading and editing project source. Interpreters and programs need approval unless auto-run allows them. Commands that finish quickly return output and an exit code. Commands still running after ~25s return a background session_id — then call `wait`. A rejected command must NOT be retried. Do not use cat/type/ls/dir for file inspection.",
+        "Run a shell command in the project. Follow CURRENT CONTEXT for OS and shell. Prefer file tools for reading source. A command that is still running after 90s returns session_id — then call wait. Do not retry a rejected command. Do not use cat/ls/dir.",
         json!({
             "type": "object",
             "properties": {
@@ -1083,7 +1119,7 @@ fn schedule_followup() -> Value {
 fn wait() -> Value {
     tool(
         "wait",
-        "Wait for a background terminal session to finish. With session_id, returns IMMEDIATELY when the session exits (with exit code and output) — one call rides until completion, no repeated polling needed. Give `seconds` as the max you are willing to wait (e.g. 120–180 for installs/builds). If it returns with the session still running, call wait again or continue other work. Without session_id, plain sleep. Respects user stop.",
+        "Wait until a terminal session exits, or sleep if session_id is omitted. seconds is the maximum (1–180). Returns as soon as the command finishes. Stop cancels the wait.",
         json!({
             "type": "object",
             "properties": {
@@ -1137,7 +1173,7 @@ fn save_plan() -> Value {
 fn spawn_subagent() -> Value {
     tool(
         "spawn_subagent",
-        "Start one background thread under this chat and return immediately. It is not a separate chat tab. You can finish this turn. A hidden <subagent_update> resumes you when the thread finishes — then use the result and reply. Call this once per user request unless they explicitly asked for more than one thread. Never split one request into extra threads, and never call this again after a thread has already started. Default isolation is `shared` (same checkout; concurrent file edits can overwrite each other). Use `worktree` for true parallel coding (separate directory + branch). Never merge their branch yourself. Do not spawn a thread for the whole user request.",
+        "Start one background thread and return immediately. Call it once per request. shared uses this checkout. worktree uses a separate directory and branch; do not merge it. Do not hand the whole request to a thread.",
         json!({
             "type": "object",
             "properties": {
@@ -1162,10 +1198,7 @@ fn spawn_subagent() -> Value {
 fn update_todos() -> Value {
     tool(
         "update_todos",
-        "Optional live checklist for LONG multi-step implementation only (e.g. building from a saved plan with 5+ phases). \
-Skip for ordinary Code/Visual work — including slightly long prompts, single features, UI polish, installs, and small refactors. Just do the work. \
-When used: 3–5 high-level items (never 8+ granular file-by-file steps). Labels like \"Rebuild homepage\" not \"Add Inter font import to index.css\". \
-Exactly one in_progress (auto-healed if missing), pass the full merged list every call.",
+        "Checklist for a long multi-step job only. Skip it for an ordinary edit. Send 3–5 items, one in_progress, and the full list on every call.",
         json!({
             "type": "object",
             "properties": {
@@ -2081,6 +2114,8 @@ mod tests {
             media: false,
             reverse: false,
             mods: false,
+            explore: false,
+            git_write: false,
             hint: String::new(),
         };
         let names = tool_names(&apply_steer_packs(tools, &packs));
@@ -2090,7 +2125,7 @@ mod tests {
         assert!(!names.contains(&"plugin_tools".to_string()));
         assert!(names.contains(&"finish".to_string()));
         assert!(!names.contains(&"ask_user".to_string()));
-        assert!(names.contains(&"decide".to_string()));
+        assert!(!names.contains(&"decide".to_string()));
         assert!(names.contains(&"read_file".to_string()));
         assert!(names.contains(&"grep".to_string()));
         assert!(names.contains(&"search_files".to_string()));
@@ -2137,7 +2172,70 @@ mod tests {
     }
 
     #[test]
-    fn assemble_ask_is_smaller_than_the_full_catalog() {
+    fn a_fresh_code_turn_does_not_ship_specialist_schemas() {
+        use crate::agent::decide::{decide, packs_for_user_turn, Locks, Packs};
+        let stored = Packs {
+            browse: true,
+            media: true,
+            plugins: true,
+            reverse: true,
+            mods: true,
+            ..Packs::default()
+        };
+        let decision = decide("hello", None, Locks::default(), None);
+        let packs = packs_for_user_turn(stored, decision.packs, false);
+        let steer = SteerPacks {
+            workspace: packs.workspace,
+            plugins: packs.plugins,
+            browse: packs.browse,
+            web: packs.web,
+            git: packs.git,
+            terminal: packs.terminal,
+            media: packs.media,
+            reverse: packs.reverse,
+            mods: packs.mods,
+            explore: packs.explore,
+            git_write: packs.git_write,
+            hint: String::new(),
+        };
+        let tools = assemble_tools(ModelFamily::OpenAi, &steer, "Code", false);
+        let names = tool_names(&tools);
+        let bytes = serde_json::to_string(&tools).unwrap().len();
+        let full = serde_json::to_string(&stable_tools(ModelFamily::OpenAi)).unwrap().len();
+        assert!(
+            names.len() <= 24,
+            "fresh turn listed {} tools / {bytes} schema bytes (full catalog {full}): {names:?}",
+            names.len()
+        );
+        assert!(
+            bytes <= 14_000,
+            "fresh schema is {bytes} bytes across {} tools (full catalog {full})",
+            names.len()
+        );
+        for banned in [
+            "browse",
+            "generate_image",
+            "generate_svg",
+            "re_disassemble",
+            "inspect_computer",
+            "mod_scan",
+            "check_done",
+            "spawn_subagent",
+            "http_request",
+            "list_terminals",
+            "update_todos",
+            "show_map",
+            "analyze_trace",
+        ] {
+            assert!(
+                !names.iter().any(|name| name == banned),
+                "{banned} is on a fresh turn: {names:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn default_turn_is_smaller_than_the_full_catalog() {
         use crate::agent::decide::{decide, Locks};
         let decision = decide("Why is the button disabled?", None, Locks::default(), Some(crate::agent::decide::Capability::Ask));
         let steer = SteerPacks {
@@ -2150,6 +2248,8 @@ mod tests {
             media: decision.packs.media,
             reverse: decision.packs.reverse,
             mods: decision.packs.mods,
+            explore: decision.packs.explore,
+            git_write: decision.packs.git_write,
             hint: String::new(),
         };
         let full = serde_json::to_string(&stable_tools(ModelFamily::OpenAi)).unwrap();
@@ -2169,24 +2269,26 @@ mod tests {
         let names = tool_names(&assemble_tools(
             ModelFamily::OpenAi,
             &steer,
-            "Ask",
+            decision.capability.as_str(),
             false,
         ));
         assert!(names.contains(&"load_tools".to_string()));
         assert!(names.contains(&"read_file".to_string()));
         assert!(names.contains(&"grep".to_string()));
-        assert!(!names.contains(&"apply_patch".to_string()));
-        assert!(!names.contains(&"run_terminal".to_string()));
-        assert!(!names.contains(&"web_search".to_string()));
-        assert!(!names.contains(&"spawn_subagent".to_string()));
+        assert!(names.contains(&"run_terminal".to_string()));
+        assert!(names.contains(&"web_search".to_string()));
+        assert!(!names.contains(&"browse".to_string()));
+        assert!(!names.contains(&"generate_image".to_string()));
+        assert!(!names.contains(&"re_disassemble".to_string()));
         assert!(!names.contains(&"adversarial_review".to_string()));
     }
 
     #[test]
-    fn identity_ask_omits_web_and_heavy_workspace_tools() {
+    fn identity_question_still_has_edit_and_web() {
         use crate::agent::decide::{decide, Locks};
         let decision = decide("what model are you", None, Locks::default(), Some(crate::agent::decide::Capability::Ask));
-        assert!(!decision.packs.web);
+        assert!(decision.packs.web);
+        assert!(decision.packs.workspace);
         let names = tool_names(&assemble_tools(
             ModelFamily::OpenAi,
             &SteerPacks {
@@ -2199,6 +2301,8 @@ mod tests {
                 media: decision.packs.media,
                 reverse: decision.packs.reverse,
                 mods: decision.packs.mods,
+                explore: decision.packs.explore,
+                git_write: decision.packs.git_write,
                 hint: String::new(),
             },
             decision.capability.as_str(),
@@ -2206,12 +2310,11 @@ mod tests {
         ));
         assert!(names.contains(&"read_file".to_string()));
         assert!(names.contains(&"load_tools".to_string()));
-        assert!(!names.contains(&"web_search".to_string()));
-        assert!(!names.contains(&"visit_url".to_string()));
-        assert!(!names.contains(&"search_codebase".to_string()));
-        assert!(!names.contains(&"spawn_subagent".to_string()));
-        assert!(!names.contains(&"wait".to_string()));
-        assert!(!names.contains(&"apply_patch".to_string()));
+        assert!(names.contains(&"web_search".to_string()));
+        assert!(names.contains(&"apply_patch".to_string()) || names.contains(&"edit_file".to_string()));
+        assert!(!names.contains(&"browse".to_string()));
+        assert!(!names.contains(&"generate_image".to_string()));
+        assert!(!names.contains(&"plugin_run".to_string()));
     }
 
     fn steer_from_packs(p: crate::agent::decide::Packs) -> SteerPacks {
@@ -2225,6 +2328,8 @@ mod tests {
             media: p.media,
             reverse: p.reverse,
             mods: p.mods,
+            explore: p.explore,
+            git_write: p.git_write,
             hint: String::new(),
         }
     }
@@ -2289,36 +2394,34 @@ mod tests {
         );
 
         assert!(code_conf);
-        assert!(!unconf_conf);
+        assert!(unconf_conf);
         assert_eq!(code_cap, Capability::Code);
         assert_ne!(id_cap, Capability::Plan);
         assert_ne!(ask_cap, Capability::Plan);
         assert!(
-            identity * 3 < full,
+            identity * 5 < full * 3,
             "identity {identity} toks vs full {full}"
         );
         assert!(
-            ask * 3 < full,
+            ask * 5 < full * 3,
             "ask {ask} toks vs full {full}"
         );
-        assert!(
-            identity <= ask,
-            "identity {identity} should not exceed a code-question {ask}"
-        );
+        assert_eq!(identity, ask, "every message uses the same tool list");
         assert!(
             code < full,
             "confident code {code} toks vs full {full}"
         );
         assert!(
-            unconf < jev && jev < full,
-            "unconfident {unconf} < jev-workspace {jev} < full {full}"
+            unconf < full && jev < full,
+            "default {unconf} and jev-workspace {jev} stay under full {full}"
         );
         assert!(
             jev * 2 < full || jev + 500 < full,
             "jev workspace fill {jev} should stay well under full {full}"
         );
-        assert!(!id_names.contains(&"web_search".to_string()));
-        assert!(!id_names.contains(&"apply_patch".to_string()));
+        assert!(id_names.contains(&"web_search".to_string()));
+        assert!(id_names.contains(&"apply_patch".to_string()) || id_names.contains(&"edit_file".to_string()));
+        assert!(!id_names.contains(&"generate_image".to_string()));
     }
 
     #[test]
@@ -2426,7 +2529,7 @@ mod tests {
         assert!(!names.contains(&"mcp_call".to_string()));
         assert!(!names.contains(&"inspect_ports".to_string()));
         assert!(!names.contains(&"re_disassemble".to_string()));
-        assert!(!names.contains(&"http_request".to_string()));
+        assert!(names.contains(&"web_search".to_string()));
         assert!(!names.contains(&"plugin_list".to_string()));
         assert!(!names.contains(&"inspect_computer".to_string()));
         assert!(!names.contains(&"browse".to_string()));
@@ -2498,6 +2601,8 @@ mod tests {
                 media: false,
                 reverse: false,
                 mods: false,
+                explore: false,
+                git_write: false,
                 hint: String::new(),
             },
             "Code",
@@ -2519,6 +2624,8 @@ mod tests {
                     media: false,
                     reverse: false,
                     mods: false,
+                    explore: false,
+                    git_write: false,
                     hint: String::new(),
                 }
             },

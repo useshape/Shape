@@ -42,6 +42,9 @@ struct ManifestJob {
     logs: String,
     #[serde(default = "expect_files")]
     expect: String,
+    /// Docker container id for Linux `run_terminal` (Harbor/TB-style). Empty = host shell.
+    #[serde(default)]
+    shell_container: String,
 }
 
 fn expect_files() -> String {
@@ -461,6 +464,15 @@ pub async fn run(app: AppHandle) -> i32 {
             continue;
         }
 
+        if job.shell_container.is_empty() {
+            std::env::remove_var("SHAPE_AGENT_CONTAINER");
+            std::env::remove_var("SHAPE_AGENT_CONTAINER_WORKDIR");
+        } else {
+            std::env::set_var("SHAPE_AGENT_CONTAINER", &job.shell_container);
+            std::env::set_var("SHAPE_AGENT_CONTAINER_WORKDIR", "/app");
+            eprintln!("shell: docker exec {} (Linux /app)", job.shell_container);
+        }
+
         app.state::<WorkspaceTrustState>()
             .set_trusted(&job.project, true);
         if let Err(e) = crate::commands::fs::set_project_path(
@@ -672,6 +684,7 @@ struct Job {
     logs: String,
     expect: String,
     jail: String,
+    shell_container: String,
 }
 
 fn load_jobs() -> Result<Vec<Job>, String> {
@@ -688,6 +701,7 @@ fn load_jobs() -> Result<Vec<Job>, String> {
                 logs: j.logs,
                 expect: j.expect,
                 jail: manifest.jail.clone(),
+                shell_container: j.shell_container,
             })
             .collect());
     }
@@ -719,5 +733,6 @@ fn load_jobs() -> Result<Vec<Job>, String> {
         logs: project.to_string_lossy().into(),
         expect: "files".into(),
         jail: jail.to_string_lossy().into(),
+        shell_container: String::new(),
     }])
 }

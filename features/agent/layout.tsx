@@ -773,7 +773,6 @@ export function AgentLayout({ children }: { children: React.ReactNode }) {
                                         expanded
                                         onExpand={() => persistWorkspace(true)}
                                     />
-                                    {workspaceReveal.blur}
                                 </div>
                             ) : null}
                         </div>

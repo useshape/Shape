@@ -35,17 +35,22 @@ pub(super) async fn tool_run_terminal(args: &Value, ctx: &ToolCtx<'_>) -> ToolOu
         }
     }
 
-    // Models sometimes try `cat file` / `dir folder` via the terminal even though
-    // dedicated tools exist. Running a shell for simple file inspection wastes loops,
-    // bypasses read tracking, and on Windows may prompt/format unexpectedly. Translate
-    // those commands into the proper tools instead of executing them.
-    if let Some(outcome) = intercept_file_inspection_command(&command, ctx).await {
-        return outcome;
+    // In a Linux task container, `ls`/`cat` must see the real filesystem (`/etc`,
+    // `/usr`, bind mounts). On the host, translate those into file tools instead.
+    let command = strip_redundant_sudo(&command);
+    if crate::commands::pty::agent_container().is_none() {
+        if let Some(outcome) = intercept_file_inspection_command(&command, ctx).await {
+            return outcome;
+        }
     }
 
     let policy = ctx.agent_state.turn_policy_for(ctx.conversation_id.as_deref());
     if let Some(outcome) = intercept_file_mutation_command(&command, policy.shell_automation) {
         return outcome;
+    }
+
+    if security::commands::is_skill_install(&command) {
+        return run_with_approval(&command, security::commands::SKILL_INSTALL_REASON, ctx).await;
     }
 
     let safety = security::commands::apply_auto_run_mode(
@@ -75,6 +80,7 @@ pub(super) async fn tool_run_terminal(args: &Value, ctx: &ToolCtx<'_>) -> ToolOu
             // wait for the user. A remote gate must not auto-run them.
             if security::commands::is_destructive_git(&command)
                 || security::commands::requires_explicit_user_approval(&command)
+                || security::commands::is_skill_install(&command)
             {
                 return run_with_approval(&command, &reason, ctx).await;
             }
@@ -146,10 +152,16 @@ pub(super) async fn execute_terminal_session(command: &str, cmd_id: &str, ctx: &
     if result.completed {
         let failed = result.exit_code.map(|c| c != 0).unwrap_or(false);
         let status = if failed { "failed" } else { "completed" };
+        let mut formatted = clip(&terminal::format_command_result(&result), 4_000);
+        if terminal::looks_like_vacuous_verification(command) {
+            formatted.push_str(
+                "\n\nA count of OK/pass lines is not verification. Print the actual leftover output of each case and read it. Do not hide stderr with 2>/dev/null.",
+            );
+        }
         let tool_result = format!(
             "Command: {}\nOutput:\n{}",
             command,
-            clip(&terminal::format_command_result(&result), 10_000)
+            formatted
         );
         ToolOutcome {
             tool_result,
@@ -177,6 +189,19 @@ pub(super) async fn execute_terminal_session(command: &str, cmd_id: &str, ctx: &
             side_effect: None,
         }
     }
+}
+
+/// Harbor/TB containers already run as root. `sudo` is blocked on the host;
+/// inside the task sandbox it is noise — drop it so the real command can run.
+fn strip_redundant_sudo(command: &str) -> String {
+    if crate::commands::pty::agent_container().is_none() {
+        return command.to_string();
+    }
+    let trimmed = command.trim_start();
+    if let Some(rest) = trimmed.strip_prefix("sudo ") {
+        return rest.trim_start().to_string();
+    }
+    command.to_string()
 }
 
 pub(super) fn intercept_file_mutation_command(command: &str, shell_automation: bool) -> Option<ToolOutcome> {
@@ -514,7 +539,6 @@ async fn intercept_one_inspection_segment(segment: &str, ctx: &ToolCtx<'_>) -> O
             }
             Some(redirected(tool_grep(&args, ctx).await, "grep"))
         }
-        "find" => steer("Using `find` is not supported. Use `list_dir`, `search_files`, or `grep` instead."),
         "test-path" => steer("Use `list_dir` to check whether a path exists."),
         _ => None,
     }
@@ -883,6 +907,12 @@ pub(super) fn tool_write_to_terminal(args: &Value, ctx: &ToolCtx<'_>) -> ToolOut
         Ok(s) => s,
         Err(e) => return error_outcome("write_to_terminal", &e.to_string()),
     };
+    if security::commands::is_skill_install(&input) {
+        return blocked_outcome(
+            "write_to_terminal",
+            "Installing a skill uses install_skill, which asks you first. Run-everything does not skip that.",
+        );
+    }
     if snapshot.command.is_none() {
         return blocked_outcome(
             "write_to_terminal",

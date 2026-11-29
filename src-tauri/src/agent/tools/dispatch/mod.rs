@@ -9,6 +9,7 @@ mod files;
 mod git;
 mod host;
 mod meta;
+mod skills;
 mod subagent;
 mod terminal;
 
@@ -52,6 +53,7 @@ const TRUST_GATED_TOOLS: &[&str] = &[
     "re_extract",
     "mod_create",
     "mod_mashup",
+    "install_skill",
 ];
 
 const WORKSPACE_UNTRUSTED_MSG: &str =
@@ -170,11 +172,17 @@ pub async fn execute_tool(name: &str, args_json: &str, ctx: &ToolCtx<'_>) -> Too
     let args: Value = match serde_json::from_str(args_json) {
         Ok(v) => v,
         Err(e) => {
+            let cut_off = args_look_cut_off(args_json);
+            let recover = if cut_off {
+                " Arguments were cut off. Do not resend the whole file. Call edit_file with a small SEARCH/REPLACE for only the broken lines."
+            } else {
+                ""
+            };
             return error_outcome(
                 name,
                 &format!(
-                    "Could not parse tool arguments as JSON: {}. Arguments received: {}",
-                    e, args_json
+                    "Could not parse tool arguments as JSON: {}.{} Arguments received: {}",
+                    e, recover, args_json
                 ),
             );
         }
@@ -267,7 +275,8 @@ pub async fn execute_tool(name: &str, args_json: &str, ctx: &ToolCtx<'_>) -> Too
         "render_design_previews" => meta::tool_render_design_previews(&args, ctx).await,
         "finish" => meta::tool_finish(&args),
         "load_tools" => tool_load_tools(&args, ctx),
-        "load_skill" => tool_load_skill(&args),
+        "load_skill" => tool_load_skill(&args, ctx),
+        "install_skill" => skills::tool_install_skill(&args, ctx).await,
         other => {
             if other.starts_with("mcp_") {
                 let mcp_out = meta::tool_mcp_call(other, args_json, ctx).await;
@@ -331,8 +340,19 @@ fn tool_load_tools(args: &Value, ctx: &ToolCtx<'_>) -> ToolOutcome {
         let before = packs;
         match name.as_str() {
             "workspace" => packs.workspace = true,
-            "terminal" => packs.terminal = true,
-            "git" => packs.git = true,
+            "explore" => packs.explore = true,
+            "terminal" => {
+                if policy.shell_automation {
+                    packs.terminal = true;
+                } else {
+                    refused.push("terminal (turned off in settings)".into());
+                    continue;
+                }
+            }
+            "git" => {
+                packs.git = true;
+                packs.git_write = true;
+            }
             "browse" => {
                 if policy.browse_enabled {
                     packs.browse = true;
@@ -362,6 +382,8 @@ fn tool_load_tools(args: &Value, ctx: &ToolCtx<'_>) -> ToolOutcome {
                 packs.plugins = true;
                 packs.web = true;
                 packs.git = true;
+                packs.git_write = true;
+                packs.explore = true;
                 packs.media = true;
                 packs.mods = true;
                 if policy.browse_enabled {
@@ -370,7 +392,9 @@ fn tool_load_tools(args: &Value, ctx: &ToolCtx<'_>) -> ToolOutcome {
                 if policy.reverse_enabled {
                     packs.reverse = true;
                 }
-                packs.terminal = true;
+                if policy.shell_automation {
+                    packs.terminal = true;
+                }
             }
             _ => {
                 refused.push(name);
@@ -381,7 +405,11 @@ fn tool_load_tools(args: &Value, ctx: &ToolCtx<'_>) -> ToolOutcome {
             added.push(name);
         }
     }
-    packs = packs.clamp(policy.browse_enabled, true, policy.reverse_enabled);
+    packs = packs.clamp(
+        policy.browse_enabled,
+        policy.shell_automation,
+        policy.reverse_enabled,
+    );
     ctx.agent_state.set_session_packs(&id, packs);
     let mut msg = if added.is_empty() && !show_catalog {
         "No new packs were loaded.".to_string()
@@ -451,20 +479,47 @@ pub async fn execute_tool_safe(name: &str, args_json: &str, ctx: &ToolCtx<'_>) -
     }
 }
 
-fn tool_load_skill(args: &Value) -> ToolOutcome {
+fn tool_load_skill(args: &Value, ctx: &ToolCtx<'_>) -> ToolOutcome {
     let name = match args.get("name").and_then(|v| v.as_str()) {
         Some(s) => s,
         None => return error_outcome("load_skill", "Pass name."),
     };
-    match crate::agent::prompts::skill_body(name) {
-        Some(body) => ToolOutcome {
+    if let Some(body) = crate::agent::prompts::skill_body(name) {
+        return ToolOutcome {
             tool_result: body.to_string(),
             ui_chunk: String::new(),
             side_effect: None,
-        },
-        None => error_outcome(
-            "load_skill",
-            "Unknown skill. Use terminal, git, edits, browse, plan, review, reverse, or mods.",
+        };
+    }
+    if let Some(body) = skills::tool_load_installed(ctx.project_path, name) {
+        return ToolOutcome {
+            tool_result: body,
+            ui_chunk: String::new(),
+            side_effect: None,
+        };
+    }
+    error_outcome(
+        "load_skill",
+        &format!(
+            "Unknown skill. Built-ins: {}. Installed skills are listed with load_skill name=catalog. Add one with install_skill.",
+            crate::agent::prompts::SKILL_NAMES
         ),
+    )
+}
+
+fn args_look_cut_off(args_json: &str) -> bool {
+    let t = args_json.trim_end();
+    !t.ends_with('}') && !t.ends_with(']')
+}
+
+#[cfg(test)]
+mod tests {
+    use super::args_look_cut_off;
+
+    #[test]
+    fn truncated_tool_json_looks_cut_off() {
+        assert!(args_look_cut_off(r#"{"target_file":"/app/filter.py","code_edit":"BLOCKED_CSS_IMPORT"#));
+        assert!(!args_look_cut_off(r#"{"target_file":"/app/filter.py"}"#));
+        assert!(!args_look_cut_off(r#"["a","b"]"#));
     }
 }

@@ -16,7 +16,7 @@
  * own verifier in Docker.
  */
 import { spawn } from "node:child_process";
-import { mkdir, readFile, writeFile, stat } from "node:fs/promises";
+import { mkdir, readFile, writeFile, stat, readdir } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { resolveToken } from "../auth.mjs";
@@ -154,6 +154,19 @@ async function ensureImage(taskDir, name) {
   return tag;
 }
 
+async function ensureVerifierImage(taskDir, name) {
+  const testsDir = path.join(taskDir, "tests");
+  try {
+    await stat(path.join(testsDir, "Dockerfile"));
+  } catch {
+    return null;
+  }
+  const tag = `${imageTag(name)}-verifier`;
+  const code = await run("docker", ["build", "-t", tag, testsDir], { cwd: testsDir });
+  if (code !== 0) throw new Error(`docker build verifier ${name} exited ${code}`);
+  return tag;
+}
+
 function capture(cmd, args) {
   return new Promise((resolve, reject) => {
     const child = spawn(cmd, args, { stdio: ["ignore", "pipe", "pipe"] });
@@ -191,6 +204,57 @@ async function seedFromImage(tag, workspace) {
   }
 }
 
+async function gitRepos(root, depth = 0) {
+  if (depth > 4) return [];
+  const found = [];
+  let entries = [];
+  try {
+    entries = await readdir(root, { withFileTypes: true });
+  } catch {
+    return found;
+  }
+  if (entries.some((e) => e.isDirectory() && e.name === ".git")) {
+    found.push(root);
+  }
+  for (const entry of entries) {
+    if (!entry.isDirectory() || entry.name === ".git" || entry.name === "node_modules") continue;
+    found.push(...(await gitRepos(path.join(root, entry.name), depth + 1)));
+  }
+  return found;
+}
+
+async function disableGitAutocrlf(workspace) {
+  for (const repo of await gitRepos(workspace)) {
+    await run("git", ["-C", repo, "config", "core.autocrlf", "false"]);
+    await run("git", ["-C", repo, "config", "core.eol", "lf"]);
+  }
+}
+
+async function crlfToLfFiles(root, depth = 0) {
+  if (depth > 8) return;
+  let entries = [];
+  try {
+    entries = await readdir(root, { withFileTypes: true });
+  } catch {
+    return;
+  }
+  for (const entry of entries) {
+    const full = path.join(root, entry.name);
+    if (entry.isDirectory()) {
+      if (entry.name === ".git" || entry.name === "node_modules") continue;
+      await crlfToLfFiles(full, depth + 1);
+      continue;
+    }
+    if (!entry.isFile()) continue;
+    const buf = await readFile(full);
+    if (buf.includes(0) || !buf.includes(0x0d)) continue;
+    const text = buf.toString("utf8");
+    if (text.includes("\r\n")) {
+      await writeFile(full, text.replace(/\r\n/g, "\n"));
+    }
+  }
+}
+
 function agentTimeoutSec(taskToml) {
   const match = taskToml.match(/\[agent\][\s\S]*?timeout_sec\s*=\s*([0-9.]+)/);
   const sec = match ? Math.ceil(Number(match[1])) : 12 * 60;
@@ -208,29 +272,54 @@ function run(cmd, args, opts = {}) {
   });
 }
 
-async function verify(tag, taskDir, workspace, logDir) {
-  const tests = path.join(taskDir, "tests");
-  const verifierLogs = path.join(logDir, "verifier");
+async function startTaskContainer(tag, workspace, tests, logs, name) {
+  const safe = String(name).replace(/[^a-zA-Z0-9_.-]/g, "-");
+  const cid = `shape-fh-${safe}-${Date.now()}`;
+  const code = await run("docker", [
+    "run",
+    "-d",
+    "--name",
+    cid,
+    "-v",
+    `${workspace}:/app`,
+    "-v",
+    `${tests}:/tests`,
+    "-v",
+    `${logs}:/logs`,
+    "-w",
+    "/app",
+    tag,
+    "sleep",
+    "7200",
+  ]);
+  if (code !== 0) throw new Error(`docker run ${cid} failed`);
+  return cid;
+}
+
+async function verify(job) {
+  await crlfToLfFiles(job.project);
+  const tests = path.join(job.taskDir, "tests");
+  const verifierLogs = path.join(job.logs, "verifier");
   await mkdir(verifierLogs, { recursive: true });
-  const code = await run(
-    "docker",
-    [
-      "run",
-      "--rm",
-      "-v",
-      `${workspace}:/app`,
-      "-v",
-      `${tests}:/tests`,
-      "-v",
-      `${verifierLogs}:/logs`,
-      "-w",
-      "/app",
-      tag,
-      "bash",
-      "/tests/test.sh",
-    ],
-    { cwd: workspace },
-  );
+  const mounts = [
+    "-v",
+    `${job.project}:/app`,
+    "-v",
+    `${tests}:/tests`,
+    "-v",
+    `${verifierLogs}:/logs`,
+    "-w",
+    "/app",
+  ];
+  const code = job.verifierTag
+    ? await run("docker", ["run", "--rm", ...mounts, job.verifierTag, "bash", "/tests/test.sh"], {
+        cwd: job.project,
+      })
+    : job.shell
+      ? await run("docker", ["exec", "-w", "/app", job.shell, "bash", "/tests/test.sh"])
+      : await run("docker", ["run", "--rm", ...mounts, job.tag, "bash", "/tests/test.sh"], {
+          cwd: job.project,
+        });
   let reward = null;
   try {
     reward = (await readFile(path.join(verifierLogs, "verifier", "reward.txt"), "utf8")).trim();
@@ -271,16 +360,25 @@ if (args.untilSec > 0) {
 const stamp = new Date().toISOString().replace(/[:.]/g, "-");
 const versionDir = path.join(EVAL_ROOT, "runs", stamp);
 await mkdir(versionDir, { recursive: true });
+const startedShells = [];
+
+async function cleanupShells() {
+  for (const id of startedShells.splice(0)) {
+    await run("docker", ["rm", "-f", id]).catch(() => {});
+  }
+}
 
 async function prepareJob(task) {
   const jobRoot = path.join(versionDir, "jobs", task.name);
   const project = path.join(jobRoot, "workspace");
   const logs = path.join(jobRoot, "logs");
+  const verifierLogs = path.join(logs, "verifier");
   await mkdir(project, { recursive: true });
-  await mkdir(logs, { recursive: true });
+  await mkdir(verifierLogs, { recursive: true });
   process.stderr.write(`image: ${task.name}\n`);
   const tag = await ensureImage(task.taskDir, task.name);
   await seedFromImage(tag, project);
+  await disableGitAutocrlf(project);
   const instruction = await readFile(path.join(task.taskDir, "instruction.md"), "utf8");
   const promptFile = path.join(jobRoot, "prompt.txt");
   await writeFile(
@@ -288,6 +386,15 @@ async function prepareJob(task) {
     `The workspace folder is /app from the task. A path that starts with /app/ is a file in this workspace.\n\n${instruction}`,
     "utf8",
   );
+  const tests = path.join(task.taskDir, "tests");
+  const verifierTag = await ensureVerifierImage(task.taskDir, task.name);
+  if (verifierTag) process.stderr.write(`verifier-image: ${verifierTag}\n`);
+  let shell = null;
+  if (!args.skipAgent) {
+    shell = await startTaskContainer(tag, project, tests, verifierLogs, task.name);
+    startedShells.push(shell);
+    process.stderr.write(`shell: ${shell}\n`);
+  }
   const toml = await readFile(path.join(task.taskDir, "task.toml"), "utf8").catch(() => "");
   return {
     id: task.name,
@@ -297,6 +404,8 @@ async function prepareJob(task) {
     expect: "files",
     taskDir: task.taskDir,
     tag,
+    verifierTag,
+    shell,
     timeoutSec: agentTimeoutSec(toml),
   };
 }
@@ -310,12 +419,13 @@ async function writeManifest(slice) {
     JSON.stringify(
       {
         jail: versionDir,
-        jobs: slice.map(({ id, prompt_file, project, logs, expect }) => ({
+        jobs: slice.map(({ id, prompt_file, project, logs, expect, shell }) => ({
           id,
           prompt_file,
           project,
           logs,
           expect,
+          shell_container: shell || "",
         })),
       },
       null,
@@ -341,6 +451,7 @@ async function runAgent(slice, perTaskTimeout) {
     cwd: TAURI_DIR,
     env: {
       ...process.env,
+      CARGO_TARGET_DIR: path.join(TAURI_DIR, "target-validate"),
       NEXT_PUBLIC_SHAPE_WEBSITE_URL: apiBase,
       SHAPE_ACCESS_TOKEN: session.accessToken,
       SHAPE_CLOUD_BUILD_SECRET: secret,
@@ -358,6 +469,7 @@ async function runAgent(slice, perTaskTimeout) {
 
 let agentExit = 0;
 let ranJobs = [];
+try {
 if (!args.skipAgent) {
   process.stderr.write(
     `model: ${config.model}\ndataset: ${config.dataset}\ncandidates: ${prepared.length}\n`,
@@ -414,7 +526,7 @@ const jobsToScore = ranJobs;
 const results = [];
 for (const job of jobsToScore) {
   process.stderr.write(`verifier: ${job.id}\n`);
-  const verdict = await verify(job.tag, job.taskDir, job.project, job.logs);
+  const verdict = await verify(job);
   const agent = (suite.jobs || []).find((row) => row.id === job.id) || null;
   results.push({ id: job.id, agent, verifier: verdict });
 }
@@ -435,4 +547,7 @@ const report = {
 const reportPath = path.join(versionDir, "report.json");
 await writeFile(reportPath, JSON.stringify(report, null, 2), "utf8");
 process.stderr.write(`report: ${reportPath}\npasses: ${passed}/${results.length}\n`);
-process.exit(passed === results.length && agentExit === 0 ? 0 : 1);
+process.exitCode = passed === results.length && agentExit === 0 ? 0 : 1;
+} finally {
+  await cleanupShells();
+}
