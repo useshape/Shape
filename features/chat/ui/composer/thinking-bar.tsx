@@ -20,31 +20,21 @@ function clamp(n: number, max: number) {
     return Math.max(0, Math.min(max, n));
 }
 
-/** Blue until High. Particles fade in at High. Rainbow finishes only at Super. */
+/** Blue until High. Particles fade in at High and finish at Extra High. */
 function barLook(pos: number, options: { value: ReasoningEffort }[]) {
     const high = options.findIndex((stop) => stop.value === "ultra");
-    const extra = options.findIndex((stop) => stop.value === "max");
-    const superIdx = options.findIndex((stop) => stop.value === "super");
     const last = Math.max(0, options.length - 1);
 
     let particles = 0;
     if (high >= 0) {
-        const particleEnd = superIdx >= 0 ? superIdx : last;
         if (pos <= high - 1) particles = 0;
         else if (pos < high) particles = (pos - (high - 1)) * 0.28;
-        else particles = 0.28 + ((pos - high) / Math.max(1, particleEnd - high)) * 0.72;
-    }
-
-    let rainbow = 0;
-    if (superIdx > 0) {
-        const start = extra >= 0 ? extra : superIdx - 1;
-        if (pos <= start) rainbow = 0;
-        else rainbow = (pos - start) / Math.max(0.001, superIdx - start);
+        else particles = 0.28 + ((pos - high) / Math.max(1, last - high)) * 0.72;
     }
 
     return {
         particles: clamp(particles, 1),
-        rainbow: clamp(rainbow, 1),
+        rainbow: 0,
     };
 }
 

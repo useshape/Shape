@@ -1,7 +1,7 @@
 ﻿"use client";
 
 import { Add20Regular } from "@fluentui/react-icons/headless/svg/add";
-import { ArrowUp20Regular } from "@fluentui/react-icons/headless/svg/arrow-up";
+import { ChevronUp24Regular } from "@fluentui/react-icons/headless/svg/chevron-up";
 import { Calendar20Regular } from "@fluentui/react-icons/headless/svg/calendar";
 import { Chat20Filled } from "@fluentui/react-icons/headless/svg/chat";
 import { Checkmark20Regular } from "@fluentui/react-icons/headless/svg/checkmark";
@@ -85,7 +85,7 @@ import { useShapeAuth } from "@/lib/cloud/store";
 import { SearchInput } from "@/components/ui/search";
 import { SplitSpinner } from "@/components/ui/split-spinner";
 import { estimateSendCredits } from "@/lib/chat/estimate-tokens";
-import { effortDisplayLabel, effortsForModel, modelSupportsSuperThinking, type ReasoningEffort } from "./reasoning-effort";
+import { effortDisplayLabel, effortsForModel, type ReasoningEffort } from "./reasoning-effort";
 import { ShapeAutoIcon } from "@/lib/ui/provider-icon";
 import { WorkerMark } from "@/features/agent/sidebar/worker-mark";
 import { Add20Filled } from "@fluentui/react-icons";
@@ -260,7 +260,7 @@ const ModelTooltip = ({ model }: { model: ModelInfo }) => {
                 <p className="text-xs text-text-muted">{ctx} context</p>
             ) : null}
             {cost ? (
-                <div className="mt-0.5 border-t border-border-subtle pt-2">
+                <div className="mt-0.5 pt-2">
                     <div className="flex items-baseline justify-between gap-3">
                         <span className="text-xs text-text-muted">Average</span>
                         <span className="text-xs tabular-nums text-text-primary">{cost}% Usage</span>
@@ -392,7 +392,7 @@ function ComposerContextHighlight({ text }: { text: string }) {
 const COMPOSER_HINTS = [
     "Ask a task. @ for files. / for a workflow.",
     "Escape stops the current turn.",
-    "Queue a follow-up while Shape is working.",
+    "Queue a follow-up while the agent is working.",
     "Drop a screenshot to redesign",
     "Paste a stack trace to debug",
 ] as const;
@@ -698,12 +698,6 @@ export function ChatInput({
         setCaret(el.selectionStart ?? inputValue.length);
         onKeyDown(e);
     }, [mentionOpen, slashOpen, onKeyDown, ghost, spell, inputValue, onInputChange, rememberPrompt]);
-
-    React.useEffect(() => {
-        if (reasoningEffort === "super" && !modelSupportsSuperThinking(selectedModel)) {
-            setReasoningEffort("max");
-        }
-    }, [reasoningEffort, selectedModel, setReasoningEffort]);
 
     React.useEffect(() => {
         const textarea = textareaRef.current;
@@ -1018,7 +1012,7 @@ export function ChatInput({
                 <div
                     ref={composerBoxRef}
                     className={cn(
-                        "relative flex w-full flex-col transition-colors p-1.5",
+                        "relative flex w-full flex-col transition-colors p-1.5 border border-border",
                         "bg-surface-4",
                         !composerTall && uploadedFiles.length === 0 ? "rounded-full" : "rounded-[22px]",
                         dragOver && "bg-surface-3/80",
@@ -1063,7 +1057,7 @@ export function ChatInput({
                             setUploadedFiles((prev) => prev.filter((a) => a.id !== id))
                         }
                     />
-                    <div className="relative flex flex-col gap-0.5 px-1.5 pb-0.5">
+                    <div className="relative flex flex-col gap-0.5 px-0.5 pb-0.5">
                         <div className={cn("flex min-w-0 gap-1", composerTall ? "items-end" : "h-9 items-center")}>
                         <input
                             type="file"
@@ -1397,7 +1391,7 @@ export function ChatInput({
                                     <span />
                                 </span>
                             ) : (
-                                <Icon icon={ArrowUp20Regular} />
+                                <Icon icon={ChevronUp24Regular} />
                             )}
                         </button>
                             );
@@ -1579,7 +1573,7 @@ export function ChatInput({
                                     className="group/effort h-8 px-2 font-normal text-text-muted hover:bg-transparent hover:text-text-primary"
                                     aria-label="Reasoning"
                                 >
-                                    <span className="text-sm">{reasoningEffort === "super" ? "Ultrabrowse" : effortDisplayLabel(reasoningEffort)}</span>
+                                    <span className="text-sm">{effortDisplayLabel(reasoningEffort)}</span>
                                     <SlideChevron group="effort" />
                                 </Button>
                             </DropdownMenuTrigger>
@@ -1591,7 +1585,7 @@ export function ChatInput({
                                         onClick={() => setReasoningEffort(stop.value)}
                                         className={reasoningEffort === stop.value ? "bg-panel-hover" : undefined}
                                     >
-                                        <span className="min-w-0 flex-1">{stop.value === "super" ? "Ultrabrowse" : stop.label}</span>
+                                        <span className="min-w-0 flex-1">{stop.label}</span>
                                     </DropdownMenuItem>
                                 ))}
                             </DropdownMenuContent>
