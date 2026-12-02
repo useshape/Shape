@@ -1,6 +1,6 @@
 [package]
 name = "app"
-version = "1.0.4"
+version = "1.0.5-nightly"
 description = "Shape — agentic IDE"
 authors = ["Shape"]
 license = "BUSL-1.1"
