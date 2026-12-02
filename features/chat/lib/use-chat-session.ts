@@ -122,12 +122,12 @@ function readComposerPrefs(): ComposerPrefs {
     try {
         const raw = localStorage.getItem(COMPOSER_PREFS_KEY);
         if (!raw) return {};
-        const parsed = JSON.parse(raw) as ComposerPrefs;
-        const effort = parsed.effort;
-        const known = effort === "low" || effort === "high" || effort === "ultra" || effort === "max" || effort === "super";
+        const parsed = JSON.parse(raw) as { model?: string; effort?: string; fast?: boolean };
+        const stored = parsed.effort === "super" ? "max" : parsed.effort;
+        const known = stored === "low" || stored === "high" || stored === "ultra" || stored === "max";
         return {
             model: typeof parsed.model === "string" ? parsed.model : undefined,
-            effort: known ? effort : undefined,
+            effort: known ? stored : undefined,
             fast: typeof parsed.fast === "boolean" ? parsed.fast : undefined,
         };
     } catch {
