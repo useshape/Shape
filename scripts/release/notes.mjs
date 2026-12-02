@@ -148,6 +148,12 @@ function gitLog(from, to) {
     }
 }
 
+/** Older git author names for https://github.com/almms. */
+const LOGIN_BY_AUTHOR_NAME = {
+    natcale: "almms",
+    nathan: "almms",
+};
+
 /** @returns {string | null} */
 function githubLoginFromEmail(email) {
     if (!email) return null;
@@ -158,7 +164,10 @@ function githubLoginFromEmail(email) {
 /** @returns {string | null} */
 function githubLoginFromName(name) {
     const n = (name || "").trim();
-    if (!n || !GITHUB_LOGIN_RE.test(n)) return null;
+    if (!n) return null;
+    const mapped = LOGIN_BY_AUTHOR_NAME[n.toLowerCase()];
+    if (mapped) return mapped;
+    if (!GITHUB_LOGIN_RE.test(n)) return null;
     return n;
 }
 
@@ -183,7 +192,8 @@ function collectContributors(commits) {
         const login =
             githubLoginFromEmail(email) || githubLoginFromName(name);
         if (isBotContributor(login, name, email)) return;
-        const display = (name || "").trim() || login;
+        const aliased = LOGIN_BY_AUTHOR_NAME[(name || "").trim().toLowerCase()];
+        const display = aliased || (name || "").trim() || login;
         if (!display) return;
         const key = (login || email || display).toLowerCase();
         if (!key) return;
