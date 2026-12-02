@@ -215,8 +215,9 @@ async fn generate_media(kind: &str, args: &Value, ctx: &ToolCtx<'_>) -> ToolOutc
                             )
                         })
                         .unwrap_or_default();
+                    let body = if url.starts_with("data:") { String::new() } else { url.clone() };
                     ui_chunk.push_str(&format!(
-                        "\n<{tag} credits=\"{credits:.2}\"{id_attr}>{url}</{tag}>\n"
+                        "\n<{tag} credits=\"{credits:.2}\"{id_attr}>{body}</{tag}>\n"
                     ));
                     results.push((url, media_id, credits, ordinal + 1));
                 }

@@ -2,7 +2,7 @@
 
 import { ArrowDownload20Regular } from "@fluentui/react-icons/headless/svg/arrow-download";
 import { ArrowMaximize20Regular } from "@fluentui/react-icons/headless/svg/arrow-maximize";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
@@ -17,6 +17,7 @@ import { commands } from "@/lib/backend/commands";
 import { saveDownloadBytesOrNotify, saveDownloadOrNotify } from "@/lib/ui/save-download";
 import { MediaLightbox } from "./lightbox";
 import { GeneratingMediaFrame } from "./border-glow";
+import { WaveIn } from "./activity-orb";
 
 export type GeneratedMediaKind = "svg" | "image" | "audio";
 
@@ -33,6 +34,21 @@ function mimeFor(kind: GeneratedMediaKind, mime?: string): string {
     if (kind === "svg") return "image/svg+xml";
     if (kind === "audio") return "audio/mpeg";
     return "image/png";
+}
+
+function usableSrc(value?: string): string {
+    const given = (value || "").trim();
+    if (
+        given.startsWith("data:")
+        || given.startsWith("blob:")
+        || given.startsWith("http://")
+        || given.startsWith("https://")
+        || given.startsWith("asset:")
+        || given.startsWith("/")
+    ) {
+        return given;
+    }
+    return "";
 }
 
 function bytesToUrl(bytes: Uint8Array, mime: string): string {
@@ -56,23 +72,27 @@ export function GeneratedMediaCard({
     mediaId?: string;
     name?: string;
 }) {
-    const [resolvedSrc, setResolvedSrc] = useState((src || "").trim());
+    const [resolvedSrc, setResolvedSrc] = useState(usableSrc(src));
     const [bytes, setBytes] = useState<Uint8Array | null>(null);
     const [mime, setMime] = useState(mimeFor(kind));
     const [fileName, setFileName] = useState(defaultName(kind, prompt, name));
-    const [loading, setLoading] = useState(Boolean(mediaId) && !(src || "").trim());
+    const [loading, setLoading] = useState(Boolean(mediaId) || !usableSrc(src));
     const [missing, setMissing] = useState(false);
     const [open, setOpen] = useState(false);
+    const hasMedia = useRef(Boolean(mediaId));
+    hasMedia.current = Boolean(mediaId);
 
     useEffect(() => {
-        const given = (src || "").trim();
-        if (given) {
+        const given = usableSrc(src);
+        if (!mediaId) {
             setResolvedSrc(given);
+            setMissing(!given);
             setLoading(false);
+            return;
         }
-        if (!mediaId) return;
         let cancelled = false;
         setLoading(true);
+        setMissing(false);
         void commands
             .readMedia(mediaId)
             .then((payload) => {
@@ -82,12 +102,17 @@ export function GeneratedMediaCard({
                 setBytes(next);
                 setMime(nextMime);
                 setFileName(defaultName(kind, prompt || payload.prompt || undefined, name || payload.name || undefined));
-                if (!given) setResolvedSrc(bytesToUrl(next, nextMime));
+                setResolvedSrc(bytesToUrl(next, nextMime));
                 setLoading(false);
             })
             .catch(() => {
                 if (cancelled) return;
-                setMissing(true);
+                if (given) {
+                    setResolvedSrc(given);
+                    setMissing(false);
+                } else {
+                    setMissing(true);
+                }
                 setLoading(false);
             });
         return () => {
@@ -138,7 +163,9 @@ export function GeneratedMediaCard({
                 className="w-full max-w-[360px]"
                 preload="metadata"
                 aria-label={prompt || "Generated audio"}
-                onError={() => setMissing(true)}
+                onError={() => {
+                    if (!hasMedia.current) setMissing(true);
+                }}
             />
         ) : (
             // eslint-disable-next-line @next/next/no-img-element
@@ -150,11 +177,13 @@ export function GeneratedMediaCard({
                     kind === "svg" ? "max-h-[420px] object-contain" : "max-h-[420px] object-cover",
                 )}
                 onClick={() => setOpen(true)}
-                onError={() => setMissing(true)}
+                onError={() => {
+                    if (!hasMedia.current) setMissing(true);
+                }}
             />
         );
 
-    return (
+    const frame = (
         <div className="group/media relative my-2 w-fit max-w-[360px] overflow-hidden rounded-[18px]">
             {preview}
             {kind === "image" || kind === "svg" ? (
@@ -199,5 +228,10 @@ export function GeneratedMediaCard({
                 kind="image"
             />
         </div>
+    );
+    return (
+        <WaveIn token={mediaId || "shown"}>
+            {frame}
+        </WaveIn>
     );
 }

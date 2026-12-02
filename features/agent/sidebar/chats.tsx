@@ -6,6 +6,7 @@ import { Copy20Regular } from "@fluentui/react-icons/headless/svg/copy";
 import { Delete20Filled } from "@fluentui/react-icons/headless/svg/delete";
 import { Edit20Regular } from "@fluentui/react-icons/headless/svg/edit";
 import { Filter20Regular } from "@fluentui/react-icons/headless/svg/filter";
+import { Document20Regular } from "@fluentui/react-icons/headless/svg/document";
 import { FolderOpen20Regular } from "@fluentui/react-icons/headless/svg/folder-open";
 import { MailInbox20Regular } from "@fluentui/react-icons/headless/svg/mail-inbox";
 import { MoreHorizontal20Regular } from "@fluentui/react-icons/headless/svg/more-horizontal";
@@ -63,10 +64,12 @@ import {
     hydrateSubagentsFromConversations,
     resetSubagentsForParent,
     subagentDisplayTitle,
+    subagentFileName,
     subscribeSubagents,
     type SubagentCard,
 } from "@/features/agent/subagents/store";
 import { listen } from "@tauri-apps/api/event";
+import { FileIcon } from "@/components/ui/file-icon";
 import { ScrollArea } from "@/components/ui/scroll";
 import { isMockChatId, mockChatIsUnread, mockConversations, useMockChats } from "@/lib/dev/mock-chats";
 type ChatSort = "recent" | "oldest" | "name-asc" | "name-desc";
@@ -137,6 +140,31 @@ function nestedDot(status: string, phase?: string): string {
     return "bg-accent";
 }
 
+const CODE_FILE = /\.(py|pyi|rs|go|ts|tsx|js|jsx|mjs|cjs|css|scss|html|json|toml|md|sql|vue|svelte|java|kt|cs|cpp|c|h|rb|php|swift|sh|yml|yaml|xml)$/i;
+
+function ThreadMark({ card }: { card: SubagentCard }) {
+    const file = subagentFileName(card);
+    const code = Boolean(file && CODE_FILE.test(file));
+    const about = `${card.activity ?? ""} ${card.task ?? ""} ${card.title ?? ""}`.toLowerCase();
+    const plain = /search|research|web|browse|look/.test(about) ? Search20Regular : Document20Regular;
+    return (
+        <span className="relative z-[2] inline-flex size-4 shrink-0 items-center justify-center">
+            {code && file ? (
+                <FileIcon name={file} className="size-4" />
+            ) : (
+                <Icon icon={plain} className="size-4 text-text-muted" />
+            )}
+            <span
+                className={cn(
+                    "absolute -right-0.5 -bottom-0.5 size-1.5 rounded-full ring-2 ring-sidebar",
+                    nestedDot(card.status, card.phase),
+                )}
+                aria-hidden
+            />
+        </span>
+    );
+}
+
 export function ThreadReplies({
     cards,
     color,
@@ -160,11 +188,7 @@ export function ThreadReplies({
                             : "hover:bg-panel-hover hover:text-text-primary",
                     )}
                 >
-                    <span
-                        data-thread-dot=""
-                        className={cn("relative z-[2] size-2.5 shrink-0 squircle-md", nestedDot(card.status, card.phase))}
-                        aria-hidden
-                    />
+                    <ThreadMark card={card} />
                     <span className="block min-w-0 flex-1 truncate text-sm">
                         <RevealName text={subagentDisplayTitle(card)} appear={sidebarNamesReady} />
                     </span>

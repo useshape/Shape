@@ -1073,6 +1073,9 @@ pub async fn spawn_agent_pty_command(
         command,
         command.as_bytes()
     );
+    if agent_container().is_some() {
+        return spawn_piped_session(state, &command, cwd, callbacks);
+    }
     let cmd = if cfg!(target_os = "windows") {
         let mut c = CommandBuilder::new("cmd.exe");
         // /D = skip AutoRun, /S = strip quotes around /C string predictably
@@ -1371,6 +1374,22 @@ async fn spawn_pty_with_command(
     Ok(id)
 }
 
+/// When set, `run_terminal` execs inside this container (Harbor/TB-style Linux
+/// shell) instead of the host. Workdir defaults to `/app`.
+pub fn agent_container() -> Option<(String, String)> {
+    let id = std::env::var("SHAPE_AGENT_CONTAINER").ok()?;
+    let id = id.trim();
+    if id.is_empty() {
+        return None;
+    }
+    let workdir = std::env::var("SHAPE_AGENT_CONTAINER_WORKDIR")
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "/app".to_string());
+    Some((id.to_string(), workdir))
+}
+
 /// Spawn an agent command as a piped subprocess registered as a terminal session.
 /// This is the default engine for one-shot commands: clean non-TTY output for the
 /// model, deterministic exit codes, and the same session tools (read/wait/kill)
@@ -1383,7 +1402,30 @@ pub fn spawn_piped_session(
 ) -> Result<u32, AppError> {
     use std::process::{Command as StdCommand, Stdio};
 
-    let mut cmd = if cfg!(target_os = "windows") {
+    let container = agent_container();
+    let mut cmd = if let Some((ref id, ref workdir)) = container {
+        // Persistent task container: same Linux environment the verifier uses.
+        let mut c = StdCommand::new("docker");
+        c.args([
+            "exec",
+            "-i",
+            "-w",
+            workdir.as_str(),
+            "-e",
+            "GIT_CONFIG_COUNT=1",
+            "-e",
+            "GIT_CONFIG_KEY_0=core.autocrlf",
+            "-e",
+            "GIT_CONFIG_VALUE_0=false",
+            "-e",
+            "DEBIAN_FRONTEND=noninteractive",
+            id.as_str(),
+            "bash",
+            "-lc",
+            command,
+        ]);
+        c
+    } else if cfg!(target_os = "windows") {
         let mut c = StdCommand::new("powershell");
         c.args(["-NoProfile", "-NonInteractive", "-Command", command]);
         c
@@ -1396,9 +1438,16 @@ pub fn spawn_piped_session(
     #[cfg(windows)]
     crate::core::process::hide_console(&mut cmd);
     crate::core::process::apply_trusted_binary_env(&mut cmd);
+    // Linux task verifiers hash LF files. Windows git with autocrlf=true rewrites
+    // checkouts to CRLF and fails those hashes (fix-git default.html).
+    if container.is_none() {
+        cmd.env("GIT_CONFIG_COUNT", "1");
+        cmd.env("GIT_CONFIG_KEY_0", "core.autocrlf");
+        cmd.env("GIT_CONFIG_VALUE_0", "false");
+        cmd.current_dir(cwd);
+    }
 
     let mut child = cmd
-        .current_dir(cwd)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())

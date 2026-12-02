@@ -106,6 +106,7 @@ pub async fn stop_chat_message(
     }
     if !target_generating {
         if let Some(id) = target_id.as_deref() {
+            crate::agent::parent_resume::silence_parent(id);
             if let Some(token) = state.conversation_cancel_token(id) {
                 token.cancel();
             }
@@ -122,10 +123,16 @@ pub async fn stop_chat_message(
         .map(|token| token.is_cancelled())
         .unwrap_or(false);
     if already_cancelled {
+        if let Some(id) = target_id.as_deref() {
+            crate::agent::parent_resume::silence_parent(id);
+        }
         logging::debug("chat", "Stop ignored — generation already stopping");
         return Ok(());
     }
 
+    if let Some(id) = target_id.as_deref() {
+        crate::agent::parent_resume::silence_parent(id);
+    }
     logging::info("chat", "Stop requested by user");
     let _ = crate::agent::tools::browse::finish_browse_markup(String::new()).await;
     crate::agent::tools::browse::stop_session();

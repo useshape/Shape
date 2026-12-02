@@ -811,6 +811,13 @@ pub(super) async fn tool_inspect_runtime(args: &Value, ctx: &ToolCtx<'_>) -> Too
 }
 
 pub(super) fn tool_schedule_followup(args: &Value, ctx: &ToolCtx<'_>) -> ToolOutcome {
+    if ctx.cancel.is_cancelled() {
+        return ToolOutcome {
+            tool_result: "Follow-up was not scheduled because the turn was stopped.".to_string(),
+            ui_chunk: String::new(),
+            side_effect: None,
+        };
+    }
     let seconds = args
         .get("seconds")
         .and_then(|v| v.as_i64())

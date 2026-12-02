@@ -14,8 +14,6 @@ import { dashboardUrl } from "@/lib/cloud/api";
 import { commands } from "@/lib/backend/commands";
 import { WindowControlsSpacer } from "@/features/agent/workbench/titlebar/ui/window-controls";
 import { useChromeKind } from "@/lib/ui/chrome-platform";
-import { AccountMenuButton } from "@/features/agent/sidebar/menu";
-
 export const AGENT_TABS_SLOT = "shape-agent-tabs";
 export const AGENT_CHROME_ACTIONS_SLOT = "shape-agent-chrome-actions";
 export const AGENT_SIDEBAR_BACK_SLOT = "shape-agent-sidebar-back";
@@ -136,7 +134,6 @@ export function AgentChrome({
                     </Btn>
                 ) : null}
                 {padWindowControls && !macos ? <WindowControlsSpacer /> : null}
-                {macos ? <AccountMenuButton align="end" chevron={false} avatarSize={16} /> : null}
             </div>
         </div>
     );

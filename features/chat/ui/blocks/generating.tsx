@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { cn } from "@/lib/utils";
+import { ActivityOrb } from "./activity-orb";
 
 /** Phrases for the live tail. Waiting states stay literal; everything else rotates. */
 const PHRASES = [
@@ -154,11 +155,7 @@ export function AgentStatus({ label, browsing }: { label?: string | null; browsi
 
     return (
         <div className="flex h-5 items-center gap-1.5 text-sm text-text-muted" aria-live="polite">
-            <span className="imsg-typing imsg-typing-sm shrink-0" aria-hidden>
-                <span />
-                <span />
-                <span />
-            </span>
+            <ActivityOrb label={label} browsing={browsing} className="shrink-0" />
             <span className="relative inline-flex h-5 items-center">
                 <span className="invisible whitespace-nowrap" aria-hidden>
                     {fixed ?? (browsing ? browsePhrases(browsing).reduce((a, b) => (a.length >= b.length ? a : b)) : LONGEST)}

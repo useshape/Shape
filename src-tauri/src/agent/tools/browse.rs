@@ -1150,7 +1150,7 @@ pub fn strip_data_urls(content: &str) -> String {
         out.push_str(&rest[..idx]);
         out.push_str("[image]");
         rest = &rest[idx + "data:image".len()..];
-        if let Some(end) = rest.find(|c: char| c == '"' || c == ')' || c.is_whitespace()) {
+        if let Some(end) = rest.find(|c: char| c == '"' || c == ')' || c == '<' || c.is_whitespace()) {
             rest = &rest[end..];
         } else {
             rest = "";

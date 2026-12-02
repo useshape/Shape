@@ -11,10 +11,6 @@ const SENSITIVE_PATTERNS: &[&str] = &[
     "id_rsa",
     "id_ed25519",
     "id_ecdsa",
-    ".pem",
-    ".key",
-    ".p12",
-    ".pfx",
     "credentials.json",
     "service-account.json",
     "secrets.json",
@@ -34,7 +30,7 @@ const SENSITIVE_PATTERNS: &[&str] = &[
 ];
 
 /// Filename suffixes matched case-insensitively.
-const SENSITIVE_SUFFIXES: &[&str] = &[".pem", ".key", ".p12", ".pfx", ".code-workspace"];
+const SENSITIVE_SUFFIXES: &[&str] = &[".code-workspace"];
 
 /// Globs for ripgrep / walkers — keep in sync with `is_sensitive_path`.
 pub const SENSITIVE_RG_GLOBS: &[&str] = &[
@@ -44,10 +40,6 @@ pub const SENSITIVE_RG_GLOBS: &[&str] = &[
     "!id_rsa",
     "!id_ed25519",
     "!id_ecdsa",
-    "!*.pem",
-    "!*.key",
-    "!*.p12",
-    "!*.pfx",
     "!credentials.json",
     "!service-account.json",
     "!secrets.json",
@@ -477,6 +469,9 @@ mod tests {
         assert!(!is_sensitive_path(Path::new("/project/.env.example")));
         assert!(!is_sensitive_path(Path::new("/project/.env.sample")));
         assert!(!is_sensitive_path(Path::new("/project/.env.template")));
+        // Workspace TLS material is a normal coding artifact (certs, jwt keys).
+        assert!(!is_sensitive_path(Path::new("/project/ssl/cert.pem")));
+        assert!(!is_sensitive_path(Path::new("/project/ssl/key.key")));
     }
 
     #[test]

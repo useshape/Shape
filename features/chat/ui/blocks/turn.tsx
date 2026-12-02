@@ -29,7 +29,6 @@ import {
     parseGitStagePath,
     GeneratedMediaStep,
 } from "./workflow";
-import { providerIcon } from "@/lib/ui/provider-icon";
 import { humanizePluginActionName } from "@/lib/plugins/logos";
 import { PluginActivityCard } from "./plugin-card";
 import { parseWebSearchHits, WebSearchBlock, WebSearchTrail } from "./search";
@@ -84,12 +83,6 @@ function groupDetail(names: string[]): string | null {
     return `${unique[0]} and more`;
 }
 
-function modelChipLabel(model?: string): string {
-    const bare = (model || "").split("/").pop()?.trim() || "";
-    if (!bare || bare === "auto") return bare === "auto" ? "Free" : "";
-    return bare.replace(/[-_]/g, " ");
-}
-
 function openSpawnedAgent(block: Chunk) {
     const name = block.query || "Thread";
     const id = block.file || name;
@@ -109,21 +102,11 @@ function openSpawnedAgent(block: Chunk) {
 function SubagentRow({ block }: { block: Chunk }) {
     const name = block.query || "agent";
     const task = (block.type === "subagent_ref" ? block.content : "")?.trim();
-    const model = modelChipLabel(block.command);
     return (
         <ActionLine
             action="Thread"
             detail={task || name}
-            icon={providerIcon(block.command || "auto", 14)}
             onClick={() => openSpawnedAgent(block)}
-            extra={
-                model ? (
-                    <span className="inline-flex shrink-0 items-center gap-1 text-text-muted">
-                        {providerIcon(block.command || "auto", 12)}
-                        {model}
-                    </span>
-                ) : null
-            }
         />
     );
 }
@@ -512,7 +495,7 @@ function StepRow({ block, conversationId }: { block: Chunk; conversationId?: str
                         x={x}
                         y={y}
                         consoleLines={consoleLines}
-                        followLive={Boolean(block.isGenerating) || !image.trim()}
+                        followLive={Boolean(block.isGenerating)}
                         conversationId={conversationId}
                     />
                 </div>

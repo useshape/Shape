@@ -25,9 +25,6 @@ pub fn max_loops_for_mode(mode: &str) -> usize {
         _ => MAX_TOOL_LOOPS,
     }
 }
-/// Soft cap per file; a successful read_file on that path resets the counter so
-/// iterative fix-ups can continue instead of dead-ending after three edits.
-const MAX_EDITS_PER_FILE_PER_TURN: usize = 6;
 /// Drop the largest cached file contents once this turn's cache exceeds the cap.
 pub(crate) const MAX_FILE_CACHE_BYTES: usize = 32 * 1024 * 1024;
 
@@ -63,6 +60,8 @@ const SYNTHESIS_MAX_TOKENS: u32 = 900;
 const NUDGE_CONCISE_USER_REPLY: &str = "Stop calling tools. Give the user a short, concrete answer. \
 Plain prose; bullets only if listing distinct items. No section headers, no soft closes.";
 
+const VACUOUS_VERIFY_MARKER: &str = "A count of OK/pass lines is not verification";
+const NUDGE_FALSE_GREEN: &str = "Do not stop. Those checks did not prove the bugs are gone. Print the actual leftover output of each case (raw markup, return value, or stderr — not a count of OK). Then edit only the lines that still fail, with a small SEARCH/REPLACE. Do not rewrite the whole file.";
 const NUDGE_CONTINUE_OR_FINISH: &str = "Continue the task. If you still need to read or edit files, \
 call the appropriate tools now. If the work is done, reply to the user in plain prose (finish is optional).";
 
@@ -76,6 +75,10 @@ Call the tools you need now (read/search/etc), or give a short answer. Do not on
 
 const NUDGE_ASK_REASONING_ONLY: &str = "You thought but did not call tools or answer. \
 Read or search what you need, then answer the user. Do not only think again.";
+
+fn empty_length_needs_tool(finish_reason: Option<&str>, already: bool, cancelled: bool) -> bool {
+    !already && !cancelled && finish_reason == Some("length")
+}
 
 const NUDGE_START_EDITING: &str = "You've done a lot of read-only exploration. Prefer making progress now: \
 edit/create the files the user asked for, call render_design_previews if they want a preview, \
@@ -119,6 +122,14 @@ const DEDUPED_READONLY_TOOLS: &[&str] = &[
     "screenshot_page",
     "mod_scan",
     "mod_verify",
+    "git_status",
+    "git_diff",
+    "git_log",
+    "git_branches",
+    "decide",
+    "check_done",
+    "codebase_overview",
+    "map_module",
 ];
 
 /// Tools that can change files on disk, so earlier reads may be stale afterwards.
@@ -136,6 +147,13 @@ const READ_INVALIDATING_TOOLS: &[&str] = &[
     "write_to_terminal",
     "mod_create",
     "mod_mashup",
+    "git_fetch",
+    "git_stage",
+    "git_commit",
+    "git_create_branch",
+    "git_switch",
+    "git_sync",
+    "git_worktree",
 ];
 
 fn tool_invalidates_reads(name: &str, tool_result: &str) -> bool {
@@ -230,6 +248,16 @@ fn denied_path_retry_message(path: &str) -> String {
 Continue with other files or answer from what you already have.",
         path
     )
+}
+
+#[cfg(test)]
+fn looks_like_premature_success(content: &str) -> bool {
+    let t = content.to_ascii_lowercase();
+    t.contains("all tests pass")
+        || t.contains("every test")
+        || t.contains("complete and tested")
+        || (t.contains("is complete") && t.contains("test"))
+        || (t.contains("verified") && (t.contains("payload") || t.contains("behaviors")))
 }
 
 /// Model often narrates the next step ("Let me try the edit again") as plain text
@@ -558,7 +586,6 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
     let mut total_input_tokens = 0usize;
     let mut total_output_tokens = 0usize;
     let mut read_paths: HashSet<String> = HashSet::new();
-    let mut edit_counts: HashMap<String, usize> = HashMap::new();
     let mut edit_fail_counts: HashMap<String, usize> = HashMap::new();
     let mut needs_reread: HashSet<String> = HashSet::new();
     let mut file_cache: HashMap<String, String> = HashMap::new();
@@ -576,10 +603,20 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
     let mut wrote_files = false;
     let mut empty_response_retried = false;
     let mut incomplete_text_nudged = false;
+    let mut false_green_nudged = false;
+    let mut saw_vacuous_verification = false;
     let mut reasoning_only_nudged = false;
     let mut consecutive_readonly_rounds = 0usize;
     let mut explore_nudge_sent = false;
+    let mut length_retried = false;
+    let mut repeat_key = String::new();
+    let mut repeat_n = 0usize;
+    let mut error_key = String::new();
+    let mut error_n = 0usize;
+    let mut shell_fail_n = 0usize;
+    let mut stuck = false;
     let mut last_round_failed = false;
+    let mut truncated_retries = 0usize;
     let mut denied_paths: HashSet<String> = HashSet::new();
 
     let turn_id = config.proxy_ctx.turn_id.clone();
@@ -679,7 +716,7 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
             json!({ "phase": "model", "conversationId": conversation_id }),
         );
 
-        if !config.mode.eq_ignore_ascii_case("agent") {
+        {
             let conv = conversation_id.clone().unwrap_or_default();
             let packs = config.agent_state.session_packs(&conv);
             let sig = packs.signature();
@@ -694,14 +731,26 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
                     media: packs.media,
                     reverse: packs.reverse,
                     mods: packs.mods,
+                    explore: packs.explore,
+                    git_write: packs.git_write,
                     hint: String::new(),
                 };
-                live_tools = crate::agent::tools::schema::assemble_tools(
-                    model_router::model_family(config.model),
-                    &steer,
-                    config.mode,
-                    config.agent_state.chat_memory_enabled(),
-                );
+                let family = model_router::model_family(config.model);
+                live_tools = if config.mode.eq_ignore_ascii_case("agent") {
+                    crate::agent::tools::schema::apply_talk_tools(
+                        crate::agent::tools::schema::apply_steer_packs(
+                            crate::agent::tools::schema::stable_tools(family),
+                            &steer,
+                        ),
+                    )
+                } else {
+                    crate::agent::tools::schema::assemble_tools(
+                        family,
+                        &steer,
+                        config.mode,
+                        config.agent_state.chat_memory_enabled(),
+                    )
+                };
                 if config.agent_state.review_adversarial_enabled() {
                     crate::agent::tools::schema::include_adversarial_review(&mut live_tools);
                 }
@@ -822,9 +871,26 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
             break;
         }
 
-        // Reasoning-only stop (think tokens, no content, no tools). Common in Plan/Ask
-        // when the model "thinks" then exits — nudge once so the turn continues.
+        // Empty content and no tools: a length-limited think dump used to `break`
+        // here, so the later length retry never ran and the turn died with 0 tools.
         if outcome.content.trim().is_empty() && outcome.tool_calls.is_empty() {
+            if empty_length_needs_tool(
+                outcome.finish_reason.as_deref(),
+                length_retried,
+                config.cancel.is_cancelled(),
+            ) {
+                length_retried = true;
+                logging::info("chat", "Length limit with no tool call — dropping the dump and requiring a tool");
+                config.api_messages.push(json!({
+                    "role": "user",
+                    "content": "The last reply used the whole output budget on thinking and called no tools. Do not continue that text. Call one tool now.",
+                }));
+                streaming::emit_chat_status(
+                    &config.app_handle,
+                    json!({ "phase": "model", "label": "Hit output limit — retrying", "conversationId": conversation_id }),
+                );
+                continue;
+            }
             if outcome.had_reasoning
                 && !reasoning_only_nudged
                 && !config.cancel.is_cancelled()
@@ -856,20 +922,25 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
             break;
         }
 
+        // OpenCode/Claude send tool_calls with empty content. Storing a Flash plan
+        // essay here re-bills tens of thousands of tokens on every later loop.
+        let stored_content = if !outcome.tool_calls.is_empty() {
+            if streaming::is_brief_checkpoint(&outcome.content) {
+                Value::String(outcome.content.clone())
+            } else {
+                Value::Null
+            }
+        } else if outcome.content.is_empty() {
+            Value::Null
+        } else {
+            Value::String(outcome.content.clone())
+        };
         let mut assistant_msg = json!({
             "role": "assistant",
-            "content": if outcome.content.is_empty() { Value::Null } else { Value::String(outcome.content.clone()) },
+            "content": stored_content,
         });
-        if let Some(reasoning) = &outcome.reasoning {
-            if !reasoning.is_empty() {
-                assistant_msg["reasoning"] = Value::String(reasoning.clone());
-                // DeepSeek-compatible routes expect reasoning_content on tool-call turns.
-                assistant_msg["reasoning_content"] = Value::String(reasoning.clone());
-            }
-        }
-        if let Some(details) = &outcome.reasoning_details {
-            assistant_msg["reasoning_details"] = details.clone();
-        }
+        // Do not echo think tokens into the next request. A 12k-token dump stored as
+        // `reasoning` becomes ~150k characters on every later loop (regex-log: 164k in).
         if !outcome.tool_calls.is_empty() {
             let calls: Vec<Value> = outcome
                 .tool_calls
@@ -893,14 +964,50 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
         config.api_messages.push(assistant_msg);
 
         if outcome.tool_calls.is_empty() {
+            if outcome.finish_reason.as_deref() == Some("length")
+                && !length_retried
+                && !config.cancel.is_cancelled()
+            {
+                length_retried = true;
+                // A cut-off essay is not progress. Drop it so the next call is a tool call.
+                config.api_messages.pop();
+                config.api_messages.push(json!({
+                    "role": "user",
+                    "content": "The last reply was cut off before it did anything. Do not continue it. Call one tool now.",
+                }));
+                continue;
+            }
             let content = outcome.content.trim();
             // Models often narrate the next tool step as prose ("Let me try the edit
             // again") and stop. Nudge once so the turn does not die mid-task.
+            if saw_vacuous_verification
+                && !false_green_nudged
+                && !config.cancel.is_cancelled()
+            {
+                false_green_nudged = true;
+                logging::info("chat", "Victory lap after vacuous tests — demanding real output");
+                config.api_messages.push(json!({
+                    "role": "user",
+                    "content": NUDGE_FALSE_GREEN,
+                }));
+                continue;
+            }
+            if last_round_failed
+                && !incomplete_text_nudged
+                && !config.cancel.is_cancelled()
+            {
+                incomplete_text_nudged = true;
+                logging::info("chat", "Text-only reply after a failed tool — nudging to recover");
+                config.api_messages.push(json!({
+                    "role": "user",
+                    "content": "The last command or edit failed. Do not stop and do not rewrite the whole file. Fix the lines that failed, or explain the blocker.",
+                }));
+                continue;
+            }
             if !incomplete_text_nudged
                 && !config.cancel.is_cancelled()
                 && (
                     (loop_count > 1 && looks_like_incomplete_work(content))
-                    || (last_round_failed && content.chars().count() < 280)
                     || (!wrote_files && looks_like_patch_plan_stall(content))
                 )
             {
@@ -927,6 +1034,36 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
 
         let tool_calls = outcome.tool_calls;
         let mut round_failed = false;
+
+        // OpenCode: a length-capped step must not run truncated tool JSON.
+        if outcome.finish_reason.as_deref() == Some("length") {
+            let any_truncated = tool_calls.iter().any(|c| {
+                serde_json::from_str::<Value>(&c.arguments).is_err()
+            });
+            if any_truncated {
+                truncated_retries += 1;
+                logging::info("chat", "Output limit cut off a tool call — not executing truncated arguments");
+                for call in &tool_calls {
+                    let truncated = serde_json::from_str::<Value>(&call.arguments).is_err();
+                    let msg = if truncated {
+                        "ERROR: Tool arguments were cut off by the output limit. Do not resend the whole file. Call edit_file with a small SEARCH/REPLACE for only the broken lines."
+                    } else {
+                        "ERROR: A sibling tool call was truncated, so this call was not run. Retry with a smaller edit."
+                    };
+                    push_tool_result(config.api_messages, &call.id, &call.name, msg);
+                }
+                last_round_failed = true;
+                // OpenCode caps truncated-arg recovery; a fourth giant rewrite is a doom loop.
+                if truncated_retries >= 4 {
+                    config.api_messages.push(json!({
+                        "role": "user",
+                        "content": "Stop repeating that call. Reply with what you have, or name the blocker.",
+                    }));
+                    break 'outer;
+                }
+                continue;
+            }
+        }
 
         // A multi-call batch of read-only tools has no ordering dependencies, so
         // execute it concurrently instead of one call at a time. This is where
@@ -1065,7 +1202,9 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
                     let abs = resolve_abs(path, config.project_path);
                     read_paths.insert(abs.clone());
                     file_cache_insert(&mut file_cache, abs.clone(), content.clone());
-                    edit_counts.remove(&abs);
+                    if let Some(range) = parse_read_result_range(&tool_outcome.tool_result) {
+                        read_coverage.entry(abs.clone()).or_default().push(range);
+                    }
                     edit_fail_counts.remove(&abs);
                     needs_reread.remove(&abs);
                 }
@@ -1078,7 +1217,12 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
 
             // Prune only as overflow protection. Rewriting earlier tool results
             // busts the cached prompt prefix (Claude Code uses cache_edits instead).
-            prune_turn_api_history(config.api_messages, &mut read_coverage);
+            prune_turn_api_history(
+                config.api_messages,
+                &mut read_coverage,
+                &mut executed_readonly_calls,
+                loop_count,
+            );
 
             // Skip explore counting when every call was a duplicate or denied retry.
             if !round_had_real_explore {
@@ -1238,8 +1382,6 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
                         }
                     }
                 }
-            } else {
-                round_had_write = true;
             }
 
             if call.name == "wait" {
@@ -1255,36 +1397,19 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
             }
 
             let mut tool_hint: Option<String> = None;
-            if call.name == "edit_file" {
-                if let Ok(args_val) = serde_json::from_str::<Value>(&call.arguments) {
-                    let target = args_val
-                        .get("target_file")
-                        .and_then(|v| v.as_str())
-                        .unwrap_or("")
-                        .to_string();
+            if call.name == "edit_file" || call.name == "apply_patch" {
+                let target = primary_edit_target(&call.name, &call.arguments).unwrap_or_default();
                     if !target.is_empty() {
                         let abs = resolve_abs(&target, config.project_path);
                         if needs_reread.contains(&abs) {
                             let fails = edit_fail_counts.get(&abs).copied().unwrap_or(0);
+                            if fails >= MAX_CONSECUTIVE_EDIT_FAILURES {
+                                stuck = true;
+                            }
                             let hint_msg = format!(
                                 "BLOCKED: edit_file on '{}' failed {} time(s) this turn. \
                                  Call read_file on it now (required), then retry with a unique SEARCH block from the latest content.",
                                 target, fails.max(1)
-                            );
-                            push_tool_result(config.api_messages, &call.id, &call.name, &hint_msg);
-                            let ui = format!("\n<tool_result>\n[edit_file] {}\n</tool_result>\n", hint_msg);
-                            emit_turn_chat_token(&config, ui.clone());
-                            final_full_response.push_str(&ui);
-                            continue;
-                        }
-                        let count = edit_counts.entry(abs.clone()).or_insert(0);
-                        *count += 1;
-                        if *count > MAX_EDITS_PER_FILE_PER_TURN {
-                            let hint_msg = format!(
-                                "BLOCKED: You have already edited '{}' {} times this turn without re-reading. \
-                                 Call read_file on it (that resets the edit budget), then edit again — \
-                                 or call finish if the task is done.",
-                                target, MAX_EDITS_PER_FILE_PER_TURN
                             );
                             push_tool_result(config.api_messages, &call.id, &call.name, &hint_msg);
                             let ui = format!("\n<tool_result>\n[edit_file] {}\n</tool_result>\n", hint_msg);
@@ -1299,7 +1424,6 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
                             ));
                         }
                     }
-                }
             }
 
             // Serve unchanged full-file reads from the turn cache when possible.
@@ -1332,7 +1456,6 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
                                     read_coverage.entry(abs.clone()).or_default().push(range);
                                 }
                                 read_paths.insert(abs.clone());
-                                edit_counts.remove(&abs);
                                 edit_fail_counts.remove(&abs);
                                 continue;
                             }
@@ -1365,6 +1488,7 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
             if tool_invalidates_reads(&call.name, &tool_outcome.tool_result) {
                 executed_readonly_calls.clear();
                 read_coverage.clear();
+                round_had_write = true;
             }
 
             if call.name == "read_file" {
@@ -1387,6 +1511,19 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
             if let Some(hint) = tool_hint {
                 content = format!("{}\n\n{}", hint, content);
             }
+            if content.contains(VACUOUS_VERIFY_MARKER) {
+                saw_vacuous_verification = true;
+            }
+            if call.name == "run_terminal" && tool_result_looks_failed(&content) {
+                shell_fail_n += 1;
+                if shell_fail_n >= 4 {
+                    content.push_str(
+                        "\n\nThe shell keeps failing. Do not retry a missing program with small variants. Install it, pick a command that exists in CURRENT CONTEXT, or finish the task with file tools.",
+                    );
+                }
+            } else if call.name == "run_terminal" {
+                shell_fail_n = 0;
+            }
             push_tool_result(config.api_messages, &call.id, &call.name, &content);
 
             if call.name == "read_file" && is_access_denied_result(&content) {
@@ -1401,27 +1538,41 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
             if tool_result_looks_failed(&content) {
                 round_failed = true;
             }
+            let call_key = format!("{}\u{1}{}", call.name, call.arguments.trim());
+            if call_key == repeat_key {
+                repeat_n += 1;
+            } else {
+                repeat_key = call_key;
+                repeat_n = 1;
+            }
+            let raw = tool_outcome.tool_result.as_str();
+            if raw.starts_with("ERROR:") || raw.starts_with("BLOCKED:") {
+                let sig: String = raw.chars().take(160).collect();
+                if sig == error_key {
+                    error_n += 1;
+                } else {
+                    error_key = sig;
+                    error_n = 1;
+                }
+            } else {
+                error_n = 0;
+            }
+            if repeat_n >= 3 || error_n >= 3 || shell_fail_n >= 8 {
+                stuck = true;
+            }
 
             // Track failed edits so we force a re-read before the next attempt.
-            if call.name == "edit_file"
-                && (content.starts_with("ERROR:") || content.starts_with("BLOCKED:"))
+            if (call.name == "edit_file" || call.name == "apply_patch")
+                && (raw.starts_with("ERROR:") || raw.starts_with("BLOCKED:"))
             {
-                if let Ok(args_val) = serde_json::from_str::<Value>(&call.arguments) {
-                    let target = args_val
-                        .get("target_file")
-                        .and_then(|v| v.as_str())
-                        .unwrap_or("");
-                    if !target.is_empty() {
-                        let abs = resolve_abs(target, config.project_path);
-                        let fails = edit_fail_counts.entry(abs.clone()).or_insert(0);
-                        *fails += 1;
-                        file_cache.remove(&abs);
-                        if *fails >= MAX_CONSECUTIVE_EDIT_FAILURES {
-                            needs_reread.insert(abs);
-                        } else {
-                            // Even one failure: require re-read before the next edit.
-                            needs_reread.insert(abs);
-                        }
+                if let Some(target) = primary_edit_target(&call.name, &call.arguments) {
+                    let abs = resolve_abs(&target, config.project_path);
+                    let fails = edit_fail_counts.entry(abs.clone()).or_insert(0);
+                    *fails += 1;
+                    file_cache.remove(&abs);
+                    needs_reread.insert(abs);
+                    if *fails >= MAX_CONSECUTIVE_EDIT_FAILURES {
+                        stuck = true;
                     }
                 }
             }
@@ -1432,8 +1583,6 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
                         let abs = resolve_abs(&path, config.project_path);
                         read_paths.insert(abs.clone());
                         file_cache_insert(&mut file_cache, abs.clone(), file_content);
-                        // Re-reading unlocks another edit budget for this file.
-                        edit_counts.remove(&abs);
                         edit_fail_counts.remove(&abs);
                         needs_reread.remove(&abs);
                     }
@@ -1459,7 +1608,6 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
                         wrote_files = true;
                         let abs = resolve_abs(&path, config.project_path);
                         read_paths.remove(&abs);
-                        edit_counts.remove(&abs);
                         edit_fail_counts.remove(&abs);
                         needs_reread.remove(&abs);
                         file_cache.remove(&abs);
@@ -1477,10 +1625,38 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
 
         last_round_failed = round_failed;
 
+        if stuck && !config.cancel.is_cancelled() {
+            config.api_messages.push(json!({
+                "role": "user",
+                "content": "Stop repeating that call. Reply with what you have, or name the blocker.",
+            }));
+            if !has_substantive_text(&final_full_response) {
+                force_text_response(
+                    &mut config,
+                    &mut final_full_response,
+                    &mut total_input_tokens,
+                    &mut total_output_tokens,
+                    NUDGE_CONCISE_USER_REPLY,
+                )
+                .await;
+            }
+            break;
+        }
+
         if finished_signal.is_some() {
             let stall = finished_signal
                 .as_deref()
                 .is_some_and(looks_like_patch_plan_stall);
+            if saw_vacuous_verification && !false_green_nudged && !config.cancel.is_cancelled() {
+                false_green_nudged = true;
+                finished_signal = None;
+                logging::info("chat", "finish after vacuous tests — demanding real output");
+                config.api_messages.push(json!({
+                    "role": "user",
+                    "content": NUDGE_FALSE_GREEN,
+                }));
+                continue;
+            }
             if last_round_failed && !incomplete_text_nudged && !config.cancel.is_cancelled() {
                 incomplete_text_nudged = true;
                 finished_signal = None;
@@ -1541,7 +1717,12 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
             }
         }
 
-        prune_turn_api_history(config.api_messages, &mut read_coverage);
+        prune_turn_api_history(
+            config.api_messages,
+            &mut read_coverage,
+            &mut executed_readonly_calls,
+            loop_count,
+        );
     }
 
     if let Some(ref summary) = finished_signal {
@@ -1605,11 +1786,45 @@ fn is_web_lookup(name: &str) -> bool {
 fn prune_turn_api_history(
     api_messages: &mut Vec<Value>,
     read_coverage: &mut HashMap<String, Vec<(usize, usize)>>,
+    executed_readonly_calls: &mut HashSet<String>,
+    loop_count: usize,
 ) {
+    // Rewrite old tool results every fourth step so the cached prefix stays
+    // stable between those steps.
+    if loop_count != 1 && loop_count % 4 != 0 {
+        return;
+    }
     if super::messages::clear_old_tool_results(api_messages) {
         read_coverage.clear();
+        executed_readonly_calls.clear();
     }
     super::messages::compact_old_tool_call_args(api_messages);
+}
+
+fn primary_edit_target(name: &str, arguments: &str) -> Option<String> {
+    let args: Value = serde_json::from_str(arguments).ok()?;
+    if name == "edit_file" {
+        return args
+            .get("target_file")
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.is_empty())
+            .map(|s| s.to_string());
+    }
+    if name == "apply_patch" {
+        let input = args.get("input").and_then(|v| v.as_str())?;
+        for line in input.lines() {
+            let line = line.trim();
+            for prefix in ["*** Update File:", "*** Add File:", "*** Delete File:"] {
+                if let Some(rest) = line.strip_prefix(prefix) {
+                    let path = rest.trim();
+                    if !path.is_empty() {
+                        return Some(path.to_string());
+                    }
+                }
+            }
+        }
+    }
+    None
 }
 
 fn push_tool_result(api_messages: &mut Vec<Value>, id: &str, name: &str, content: &str) {
@@ -1870,6 +2085,14 @@ mod file_cache_tests {
         assert!(text.contains("three"));
         assert!(!text.contains(">two<"));
     }
+
+    #[test]
+    fn a_length_dump_with_no_tools_must_retry_instead_of_ending_the_turn() {
+        assert!(empty_length_needs_tool(Some("length"), false, false));
+        assert!(!empty_length_needs_tool(Some("length"), true, false));
+        assert!(!empty_length_needs_tool(Some("stop"), false, false));
+        assert!(!empty_length_needs_tool(Some("length"), false, true));
+    }
 }
 
 #[cfg(test)]
@@ -1914,5 +2137,46 @@ This IDE has a few modes, and design work lives in Visual mode.\n\
         assert!(is_redundant_coda("", coda));
         assert!(is_redundant_coda("", "There's nothing left to do."));
         assert!(!is_redundant_coda("", "The restaurant is open until 10."));
+    }
+}
+
+#[cfg(test)]
+mod loop_guard_tests {
+    use super::{primary_edit_target, tool_invalidates_reads};
+
+    #[test]
+    fn status_calls_do_not_count_as_writes() {
+        assert!(!tool_invalidates_reads("git_status", "ok"));
+        assert!(!tool_invalidates_reads("decide", "ok"));
+        assert!(!tool_invalidates_reads("check_done", "ok"));
+        assert!(!tool_invalidates_reads("load_skill", "ok"));
+        assert!(tool_invalidates_reads("edit_file", "updated"));
+        assert!(tool_invalidates_reads("git_commit", "committed"));
+        assert!(!tool_invalidates_reads("git_status", "clean"));
+        assert!(tool_invalidates_reads("run_terminal", "exit 0"));
+        assert!(!tool_invalidates_reads("run_terminal", "BLOCKED: shell is off"));
+    }
+
+    #[test]
+    fn premature_success_and_incomplete_work_are_distinct() {
+        assert!(super::looks_like_premature_success(
+            "`/app/filter.py` is complete and tested. Verified behaviors across 40+ test cases."
+        ));
+        assert!(super::looks_like_premature_success("All tests pass. Every test is green."));
+        assert!(!super::looks_like_premature_success("The last command failed; I will keep going."));
+    }
+
+    #[test]
+    fn patch_target_comes_from_the_header() {
+        let patch = "*** Begin Patch\\n*** Update File: src/app.rs\\n@@\\n-a\\n+b\\n*** End Patch";
+        let args = format!(r#"{{"input":"{patch}"}}"#);
+        assert_eq!(
+            primary_edit_target("apply_patch", &args).as_deref(),
+            Some("src/app.rs")
+        );
+        assert_eq!(
+            primary_edit_target("edit_file", r#"{"target_file":"src/main.rs"}"#).as_deref(),
+            Some("src/main.rs")
+        );
     }
 }

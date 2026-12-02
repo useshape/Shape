@@ -8,6 +8,9 @@ static ACTIVE: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(|| Mutex::new(Ha
 static PENDING: LazyLock<Mutex<HashMap<String, Vec<String>>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 static WAKING: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(|| Mutex::new(HashSet::new()));
+/// User pressed Stop. Queued thread updates and follow-ups stay dropped until
+/// the next message they actually typed.
+static SILENCED: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(|| Mutex::new(HashSet::new()));
 
 fn is_parent_chat(id: &str) -> bool {
     !id.is_empty()
@@ -38,7 +41,7 @@ pub fn parent_turn_active(conversation_id: &str) -> bool {
 }
 
 pub fn enqueue_parent_message(conversation_id: &str, text: String) {
-    if !is_parent_chat(conversation_id) {
+    if !is_parent_chat(conversation_id) || is_silenced(conversation_id) {
         return;
     }
     if let Ok(mut g) = PENDING.lock() {
@@ -66,12 +69,42 @@ pub fn has_pending(conversation_id: &str) -> bool {
     !peek_pending(conversation_id).is_empty()
 }
 
+pub fn is_silenced(conversation_id: &str) -> bool {
+    SILENCED
+        .lock()
+        .ok()
+        .map(|g| g.contains(conversation_id))
+        .unwrap_or(false)
+}
+
+/// Drop anything waiting to wake this chat. Stop means the agent stays stopped.
+pub fn silence_parent(conversation_id: &str) {
+    if !is_parent_chat(conversation_id) {
+        return;
+    }
+    if let Ok(mut g) = PENDING.lock() {
+        g.remove(conversation_id);
+    }
+    if let Ok(mut g) = SILENCED.lock() {
+        g.insert(conversation_id.to_string());
+    }
+}
+
+pub fn clear_parent_silence(conversation_id: &str) {
+    if let Ok(mut g) = SILENCED.lock() {
+        g.remove(conversation_id);
+    }
+}
+
 /// Queue an update and, if the parent is idle, nudge the UI. The queue stays
 /// until a parent turn claims it.
 pub fn notify_parent_finished(app: &AppHandle, conversation_id: Option<&str>, text: String) {
     let Some(id) = conversation_id.filter(|s| is_parent_chat(s)) else {
         return;
     };
+    if is_silenced(id) {
+        return;
+    }
     enqueue_parent_message(id, text);
     if parent_turn_active(id) {
         return;
@@ -103,13 +136,16 @@ fn schedule_wake(app: AppHandle, id: String) {
     }
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(std::time::Duration::from_millis(80)).await;
-        if parent_turn_active(&id) {
+        if parent_turn_active(&id) || is_silenced(&id) {
             if let Ok(mut waking) = WAKING.lock() {
                 waking.remove(&id);
             }
+            if is_silenced(&id) {
+                let _ = take_pending(&id);
+            }
             return;
         }
-        let updates = peek_pending(&id);
+        let updates = take_pending(&id);
         if let Ok(mut waking) = WAKING.lock() {
             waking.remove(&id);
         }
@@ -120,13 +156,20 @@ fn schedule_wake(app: AppHandle, id: String) {
             "<subagent_update>\n{}\n</subagent_update>\nThe background thread finished. Use this result and reply to the user. Do not stay silent, and do not wait for another thread unless you still need it.",
             updates.join("\n\n")
         );
-        let _ = app.emit(
-            "parent_resume",
-            json!({
-                "conversationId": id,
-                "message": body,
-            }),
-        );
+        if app
+            .emit(
+                "parent_resume",
+                json!({
+                    "conversationId": id,
+                    "message": body,
+                }),
+            )
+            .is_err()
+        {
+            for text in updates {
+                enqueue_parent_message(&id, text);
+            }
+        }
     });
 }
 
@@ -140,6 +183,7 @@ mod tests {
         ACTIVE.lock().unwrap().clear();
         PENDING.lock().unwrap().clear();
         WAKING.lock().unwrap().clear();
+        SILENCED.lock().unwrap().clear();
     }
 
     #[test]
@@ -178,13 +222,27 @@ mod tests {
     }
 
     #[test]
-    fn wake_does_not_claim_the_queue() {
+    fn take_pending_claims_the_queue() {
         let _lock = TEST_LOCK.lock().unwrap();
         reset();
         enqueue_parent_message("boss", "one".into());
-        assert_eq!(peek_pending("boss"), vec!["one".to_string()]);
-        assert!(has_pending("boss"));
         assert_eq!(take_pending("boss"), vec!["one".to_string()]);
+        enqueue_parent_message("boss", "later".into());
+        assert_eq!(take_pending("boss"), vec!["later".to_string()]);
         assert!(!has_pending("boss"));
+    }
+
+    #[test]
+    fn stop_drops_a_queued_thread_update() {
+        let _lock = TEST_LOCK.lock().unwrap();
+        reset();
+        enqueue_parent_message("boss", "done".into());
+        silence_parent("boss");
+        assert!(is_silenced("boss"));
+        assert!(!has_pending("boss"));
+        enqueue_parent_message("boss", "later".into());
+        assert!(!has_pending("boss"));
+        clear_parent_silence("boss");
+        assert!(!is_silenced("boss"));
     }
 }

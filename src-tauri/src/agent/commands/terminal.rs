@@ -28,12 +28,12 @@ use crate::commands::pty::{self, AgentSessionCallbacks, PtyState};
 use super::logging;
 
 /// Foreground window before a still-running command converts to background.
-pub const FOREGROUND_WINDOW_SECS: u64 = 25;
+pub const FOREGROUND_WINDOW_SECS: u64 = 90;
 /// Dev servers return quickly — just long enough to catch instant failures.
 pub const DEV_SERVER_CONFIRM_SECS: u64 = 3;
 
 /// Output returned to the model is clipped to this many characters.
-const MODEL_OUTPUT_CAP: usize = 50_000;
+const MODEL_OUTPUT_CAP: usize = 8_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CommandExecutionMode {
@@ -413,10 +413,50 @@ pub fn format_command_result(result: &AgentCommandResult) -> String {
         }
         Some(code) => {
             out.push_str(&format!("\n[Exit code: {}]", code));
+            if looks_like_missing_binary(&result.output) {
+                out.push_str(
+                    "\n\nThat program is not installed in this shell. Install it here, or use a different command that exists.",
+                );
+            }
         }
         None => {}
     }
+    if looks_like_merge_conflict(&result.output) {
+        out.push_str(
+            "\n\nMerge conflict. Take a recorded revision with `git checkout --theirs -- <path>` \
+             (incoming) or `--ours` (current), or `git restore --source=<commit> <path>`. \
+             Then git add and git commit. Do not rewrite the file from memory.",
+        );
+    }
     out
+}
+
+pub(crate) fn looks_like_vacuous_verification(command: &str) -> bool {
+    let t = command.to_ascii_lowercase();
+    let counts_ok = (t.contains("grep -c") || t.contains("| wc"))
+        && (t.contains("ok") || t.contains("pass") || t.contains(": ok"));
+    let hides_err = t.contains("2>/dev/null") || t.contains("2>$null");
+    let tautology = (t.contains("\"no ") || t.contains("'no ")) && t.contains("not in");
+    counts_ok
+        || tautology
+        || (hides_err && (t.contains("test") || t.contains("python") || t.contains("pytest")))
+}
+
+fn looks_like_missing_binary(output: &str) -> bool {
+    let t = output.to_ascii_lowercase();
+    t.contains("is not recognized")
+        || t.contains("command not found")
+        || t.contains("could not find command")
+        || t.contains("not found in the path")
+        || t.contains("no such file or directory") && t.contains("bin/")
+}
+
+fn looks_like_merge_conflict(output: &str) -> bool {
+    let t = output.to_ascii_lowercase();
+    t.contains("conflict (content)")
+        || t.contains("automatic merge failed")
+        || t.contains("fix conflicts and then commit")
+        || t.contains("unmerged paths")
 }
 
 /// Format a backgrounded command result for the model.
@@ -482,5 +522,29 @@ mod tests {
         assert_eq!(strip_ansi("plain"), "plain");
         assert_eq!(strip_ansi("a\r\nb"), "a\nb");
         assert_eq!(strip_ansi("\u{1b}[2K\u{1b}[1Gnpm install"), "npm install");
+    }
+
+    #[test]
+    fn merge_conflict_output_tells_the_model_to_use_git_not_memory() {
+        assert!(looks_like_merge_conflict(
+            "CONFLICT (content): Merge conflict in _includes/about.md\nAutomatic merge failed; fix conflicts and then commit the result."
+        ));
+        assert!(!looks_like_merge_conflict("On branch master\nnothing to commit"));
+        assert!(looks_like_missing_binary(
+            "openssl : The term 'openssl' is not recognized as the name of a cmdlet"
+        ));
+        assert!(looks_like_missing_binary("bash: nginx: command not found"));
+    }
+
+    #[test]
+    fn vacuous_verification_catches_ok_counts_and_tautology_asserts() {
+        assert!(looks_like_vacuous_verification(
+            "python3 /tmp/test_payloads.py 2>/dev/null | grep -c ': OK'"
+        ));
+        assert!(looks_like_vacuous_verification(
+            r#"python3 -c 'assert "no <script" not in out.lower()'"#
+        ));
+        assert!(!looks_like_vacuous_verification("python3 /app/filter.py /tmp/e.html && cat /tmp/e.html"));
+        assert!(!looks_like_vacuous_verification("pytest -q tests/"));
     }
 }

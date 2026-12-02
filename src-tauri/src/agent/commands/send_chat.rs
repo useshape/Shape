@@ -295,6 +295,20 @@ pub async fn send_chat_message(
         let _ = crate::agent::parent_resume::take_pending(&owned_conversation_id);
     }
 
+    let system_resume = message.contains("<subagent_update>") || message.contains("<scheduled_followup>");
+    if system_resume && crate::agent::parent_resume::is_silenced(&owned_conversation_id) {
+        logging::info("chat", "Ignored a wake because the user stopped this chat");
+        if let Ok(mut hist) = state.history.lock() {
+            if hist.last().map(|m| m.role == "user").unwrap_or(false) {
+                hist.pop();
+            }
+        }
+        return Ok(String::new());
+    }
+    if !system_resume {
+        crate::agent::parent_resume::clear_parent_silence(&owned_conversation_id);
+    }
+
     let turn_id = uuid::Uuid::new_v4().to_string();
     let conversation_id = Some(owned_conversation_id.clone());
     state.reset_turn_meter(&turn_id);
@@ -458,7 +472,7 @@ pub async fn send_chat_message(
             .filter(|cap| matches!(cap, Capability::Code));
         let locks = decide::Locks {
             browse_enabled: policy_now.browse_enabled,
-            shell_enabled: true,
+            shell_enabled: policy_now.shell_automation,
             allow_upgrade: policy_now.allow_capability_upgrade,
             reverse_enabled: policy_now.reverse_enabled,
         };
@@ -467,12 +481,16 @@ pub async fn send_chat_message(
             decision.skills.insert(0, "review");
             decision.skills.truncate(2);
         }
-        // Packs decide which tools are on the turn. Approval settings do not
-        // turn the chat into a mode or hide the write tools.
-        let mut packs = state
-            .session_packs(&owned_conversation_id)
-            .union(decision.packs)
-            .clamp(policy_now.browse_enabled, true, policy_now.reverse_enabled);
+        let mut packs = decide::packs_for_user_turn(
+            state.session_packs(&owned_conversation_id),
+            decision.packs,
+            system_resume,
+        )
+        .clamp(
+                policy_now.browse_enabled,
+                policy_now.shell_automation,
+                policy_now.reverse_enabled,
+            );
         let mut steer_hint = String::new();
         if !decision.confident {
             let reply = if matches!(&llm_provider, streaming::LlmProvider::Shape) {
@@ -509,6 +527,8 @@ pub async fn send_chat_message(
             media: packs.media,
             reverse: packs.reverse,
             mods: packs.mods,
+            explore: packs.explore,
+            git_write: packs.git_write,
             hint: steer_hint,
         };
         let mut notes = String::new();
@@ -1124,7 +1144,11 @@ pub async fn send_chat_message(
 
     state.clear_in_flight_if(&turn_id);
     journals::clear_turn_journal(&owned_conversation_id, &turn_id);
-    crate::agent::parent_resume::schedule_wake_if_idle(&app_handle, Some(&owned_conversation_id));
+    if was_cancelled {
+        crate::agent::parent_resume::silence_parent(&owned_conversation_id);
+    } else {
+        crate::agent::parent_resume::schedule_wake_if_idle(&app_handle, Some(&owned_conversation_id));
+    }
 
     crate::core::ram_debug::snapshot(
         "send_chat_end",

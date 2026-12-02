@@ -578,7 +578,7 @@ export function ChatStreamProvider({ children }: { children: React.ReactNode }) 
                 }
                 if (conversationId) {
                     setChatGenerating(conversationId, false);
-                    ignoredIdsRef.current.delete(conversationId);
+                    if (error !== "Cancelled") ignoredIdsRef.current.delete(conversationId);
                     const live = liveTurnsRef.current.get(conversationId);
                     const base = live?.messages ?? snapshotsRef.current.get(conversationId) ?? [];
                     if (typeof content === "string" && content.length > 0) {
