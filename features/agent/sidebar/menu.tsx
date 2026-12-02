@@ -1,21 +1,14 @@
 "use client";
 
-import { ArrowEnter20Regular } from "@fluentui/react-icons/headless/svg/arrow-enter";
 import { ChevronDown20Regular } from "@fluentui/react-icons/headless/svg/chevron-down";
 import { ArrowExit20Regular } from "@fluentui/react-icons/headless/svg/arrow-exit";
-import { Compose20Regular } from "@fluentui/react-icons/headless/svg/compose";
-import { FolderOpen20Regular } from "@fluentui/react-icons/headless/svg/folder-open";
-import { Open20Regular } from "@fluentui/react-icons/headless/svg/open";
-import { Search20Regular } from "@fluentui/react-icons/headless/svg/search";
-import { Settings20Regular } from "@fluentui/react-icons/headless/svg/settings";
 
-import { useCallback, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Icon } from "@/components/ui/icon";
 import { cn } from "@/lib/utils";
 import { logoutShape, useShapeAuth } from "@/lib/cloud/store";
 import { requestShapeLogin } from "@/features/agent/workbench/ui/login-prompt-dialog";
 import { useGitHubAuth } from "@/lib/github/store";
-import { openSettingsWindow } from "@/lib/window/open-settings";
 import { SHAPE_API_BASE, dashboardUrl } from "@/lib/cloud/api";
 import { commands, useProjectState } from "@/lib/backend";
 import {
@@ -80,11 +73,6 @@ export function AccountMenu({
         ?? (githubAuth.loggedIn && githubAuth.username ? githubAuth.username : null)
         ?? "Sign in";
 
-    const newChat = useCallback(() => {
-        window.dispatchEvent(new Event("shape-chat-new"));
-        window.dispatchEvent(new Event("shape-chat-focus-input"));
-    }, []);
-
     return (
         <DropdownMenu>
             <DropdownMenuTrigger asChild>{children}</DropdownMenuTrigger>
@@ -117,38 +105,16 @@ export function AccountMenu({
                 ) : null}
 
                 <DropdownMenuSeparator />
-                <DropdownMenuItem onClick={() => void openSettingsWindow()}>
-                    <Icon icon={Settings20Regular} />
-                    Settings
-                </DropdownMenuItem>
                 <DropdownMenuItem
                     onClick={() => window.dispatchEvent(new Event("shape-open-project-pick"))}
                 >
-                    <Icon icon={FolderOpen20Regular} />
                     Open folder
                 </DropdownMenuItem>
                 {project_path ? (
                     <DropdownMenuItem onClick={() => void commands.revealPath(project_path)}>
-                        <Icon icon={Open20Regular} />
                         Reveal in Explorer
                     </DropdownMenuItem>
                 ) : null}
-                <DropdownMenuItem
-                    onClick={() =>
-                        window.dispatchEvent(
-                            new CustomEvent("shape-command-palette", {
-                                detail: { placeholder: "Search…" },
-                            }),
-                        )
-                    }
-                >
-                    <Icon icon={Search20Regular} />
-                    Search
-                </DropdownMenuItem>
-                <DropdownMenuItem onClick={newChat}>
-                    <Icon icon={Compose20Regular} />
-                    New chat
-                </DropdownMenuItem>
 
                 {shapeAuth.loggedIn ? (
                     <DropdownMenuItem
@@ -160,7 +126,6 @@ export function AccountMenu({
                     </DropdownMenuItem>
                 ) : (
                     <DropdownMenuItem onClick={() => requestShapeLogin()}>
-                        <Icon icon={ArrowEnter20Regular} />
                         Sign in
                     </DropdownMenuItem>
                 )}
