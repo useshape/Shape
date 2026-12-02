@@ -3,7 +3,7 @@
 import { GithubMark } from "@/components/ui/github-mark";
 import { Compose20Regular } from "@fluentui/react-icons/headless/svg/compose";
 import { Search20Regular } from "@fluentui/react-icons/headless/svg/search";
-import { SlideSettings24Regular } from "@fluentui/react-icons/headless/svg/slide-settings";
+import { Settings24Regular } from "@fluentui/react-icons/headless/svg/settings";
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { type IconGlyph, Icon } from "@/components/ui/icon";
@@ -289,7 +289,7 @@ export function AgentSidebar({
                                     variant="ghost"
                                     size="sm"
                                     onClick={newChat}
-                                    className="flex h-10 min-w-0 flex-1 items-center justify-start squircle-full! bg-panel-hover px-3 text-left"
+                                    className="flex h-10 min-w-0 flex-1 items-center justify-start px-3 text-left"
                                 >
                                     <Icon icon={Compose20Regular} className="shrink-0 text-text-muted" />
                                     <span className="min-w-0 flex-1 truncate">New chat</span>
@@ -301,15 +301,15 @@ export function AgentSidebar({
                                         size="icon"
                                         aria-label="Settings"
                                         onClick={() => void openSettingsWindow()}
-                                        className="size-10 shrink-0 squircle-full! bg-panel-hover"
+                                        className="size-10 shrink-0"
                                     >
-                                        <Icon icon={SlideSettings24Regular} className="text-text-muted" />
+                                        <Icon icon={Settings24Regular} className="text-text-muted" />
                                     </Button>
                                 </Tooltip>
                             </div>
                         </>
                     ) : (
-                        <NavItem label="Settings" icon={SlideSettings24Regular} onClick={() => void openSettingsWindow()} collapsed />
+                        <NavItem label="Settings" icon={Settings24Regular} onClick={() => void openSettingsWindow()} collapsed />
                     )}
                 </div>
             </div>

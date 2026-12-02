@@ -645,7 +645,7 @@ export function AgentLayout({ children }: { children: React.ReactNode }) {
             )}
 
             <div className={cn(
-                "relative mb-1 mr-1 mt-0 flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-panel squircle-l-2xl rounded-r-lg",
+                "relative mb-1 mr-1 mt-0 flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden border border-border-subtle bg-panel squircle-l-2xl rounded-r-md",
                 sidebarOpen ? "ml-1" : "ml-0",
             )}>
                 <AgentChrome
