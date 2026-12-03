@@ -23,7 +23,7 @@ pub(super) fn tool_read_file(args: &Value, ctx: &ToolCtx<'_>) -> ToolOutcome {
     let end = args.get("end_line").and_then(|v| v.as_u64()).map(|v| v as usize);
 
     if let Some(image) = files::read_image_for_model(&path, ctx.project_path) {
-        return image_read_outcome(&path, image);
+        return image_read_outcome(&path, image, ctx.conversation_id.as_deref());
     }
 
     let res = if let (Some(s), Some(e)) = (start, end) {
@@ -59,15 +59,31 @@ pub(super) fn tool_read_file(args: &Value, ctx: &ToolCtx<'_>) -> ToolOutcome {
     }
 }
 
-fn image_read_outcome(path: &str, image: files::ImageRead) -> ToolOutcome {
+fn image_read_outcome(path: &str, image: files::ImageRead, conversation_id: Option<&str>) -> ToolOutcome {
     let tag = crate::agent::tools::page_shot::attached_image_tag(&image.name, &image.mime, &image.data_url);
+    let (card, media_id) = crate::agent::tools::page_shot::share_image_card(
+        &image.raw,
+        &image.mime,
+        conversation_id,
+        path,
+        &image.name,
+    );
     let kb = image.bytes / 1024;
+    let id_note = if media_id.is_empty() {
+        String::new()
+    } else {
+        format!(" media_id={media_id}.")
+    };
     ToolOutcome {
         tool_result: format!(
-            "Image file {path} ({}, {kb} KB). The pixels are attached. Describe what you actually see. This file was in the project; the user did not have to attach it.",
+            "Image file {path} ({}, {kb} KB).{id_note} The chat shows it as a card the user can open or download. Describe what you actually see. This file was in the project; the user did not have to attach it.",
             image.mime
         ),
-        ui_chunk: format!("\n{tag}\n"),
+        ui_chunk: if card.is_empty() {
+            format!("\nRead image {path}. The image could not be saved as a card.\n")
+        } else {
+            card
+        },
         side_effect: Some(super::SideEffect::PageScreenshot { tag }),
     }
 }

@@ -129,12 +129,16 @@ fn attached_image_data_urls(tag_or_content: &str) -> Vec<String> {
 }
 
 pub(crate) fn page_shot_lead(tag: &str) -> &'static str {
-    if tag.contains("name=\"window.png\"") {
-        "A window was captured. Look at the image before claiming what is on screen. If it is the wrong window, list windows and capture again with a tighter title."
+    if tag.contains("name=\"screen.png\"") {
+        "A desktop screenshot was captured. The chat shows it. Say what is on screen in a sentence or two."
+    } else if tag.contains("name=\"window.png\"") {
+        "A window was captured. The chat shows it. Say what is in the window. If it is the wrong one, list windows and capture again with a tighter title."
     } else if tag.contains("name=\"browse.jpg\"") {
         "The in-app browser captured this view. Read the image together with the DOM snapshot. Console errors, broken layout, and missing controls are bugs to fix. Do not request another shot unless the page changes."
+    } else if tag.contains("name=\"page.jpg\"") || tag.contains("name=\"page.png\"") {
+        "screenshot_page captured this page. The chat shows it. Build Error overlays, blank pages, missing layout, or crash screens mean keep fixing."
     } else {
-        "screenshot_page captured this page. Look at the image(s) below before claiming success. Build Error overlays, blank/white pages, missing layout, or crash screens mean keep fixing."
+        "An image was captured. The chat shows it. Say what you see."
     }
 }
 
@@ -142,6 +146,8 @@ pub(crate) fn is_page_shot_text(text: &str) -> bool {
     text.contains("screenshot_page captured")
         || text.contains("The in-app browser captured this view")
         || text.contains("A window was captured")
+        || text.contains("A desktop screenshot was captured")
+        || text.contains("An image was captured")
 }
 
 pub fn push_page_screenshot_followup(api_messages: &mut Vec<Value>, tag: &str, model: &str) {
@@ -857,6 +863,15 @@ mod tests {
         assert!(content.contains("<attached_image"));
         let serialized = serde_json::to_string(&out).unwrap();
         assert!(!serialized.contains("\"type\":\"image_url\""));
+    }
+
+    #[test]
+    fn desktop_screenshot_lead_is_not_a_page_capture() {
+        let tag = "<attached_image name=\"screen.png\" type=\"image/png\">data:image/png;base64,abc</attached_image>";
+        let lead = page_shot_lead(tag);
+        assert!(lead.contains("desktop screenshot"));
+        assert!(!lead.contains("screenshot_page"));
+        assert!(is_page_shot_text(lead));
     }
 
     #[test]

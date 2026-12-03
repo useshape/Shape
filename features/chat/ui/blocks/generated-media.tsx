@@ -174,7 +174,7 @@ export function GeneratedMediaCard({
                 alt={prompt || ""}
                 className={cn(
                     "block h-auto w-full max-w-[360px] cursor-zoom-in rounded-[18px]",
-                    kind === "svg" ? "max-h-[420px] object-contain" : "max-h-[420px] object-cover",
+                    kind === "svg" ? "max-h-[420px] object-contain" : "max-h-[420px] object-contain",
                 )}
                 onClick={() => setOpen(true)}
                 onError={() => {

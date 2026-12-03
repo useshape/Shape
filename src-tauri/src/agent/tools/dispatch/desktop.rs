@@ -52,7 +52,7 @@ pub(super) async fn tool_inspect_computer(args: &Value, ctx: &ToolCtx<'_>) -> To
                 return denied;
             }
             return match desktop::capture_window(&query) {
-                Ok(shot) => captured(shot),
+                Ok(shot) => captured(shot, ctx.conversation_id.as_deref()),
                 Err(e) => error_outcome("inspect_computer", &e),
             };
         }
@@ -119,19 +119,35 @@ async fn approve_capture(query: &str, ctx: &ToolCtx<'_>) -> Option<ToolOutcome> 
     }
 }
 
-fn captured(shot: desktop::WindowShot) -> ToolOutcome {
+fn captured(shot: desktop::WindowShot, conversation_id: Option<&str>) -> ToolOutcome {
     let data_url = format!(
         "data:image/png;base64,{}",
         base64::engine::general_purpose::STANDARD.encode(&shot.png)
     );
     let tag = page_shot::attached_image_tag("window.png", "image/png", &data_url);
+    let (card, media_id) = page_shot::share_image_card(
+        &shot.png,
+        "image/png",
+        conversation_id,
+        &shot.title,
+        "window.png",
+    );
+    let id_note = if media_id.is_empty() {
+        String::new()
+    } else {
+        format!(" media_id={media_id}.")
+    };
     let note = format!(
-        "Captured window \"{}\". The image is attached. If this is the wrong window, call inspect_computer with action windows and a tighter query.",
+        "Captured window \"{}\".{id_note} The chat already shows this image as a card the user can open or download. Do not paste the image or only describe it. If this is the wrong window, call inspect_computer with action windows and a tighter query.",
         shot.title
     );
     ToolOutcome {
-        tool_result: format!("{note}\n{tag}"),
-        ui_chunk: format!("\n{tag}\n"),
+        tool_result: note,
+        ui_chunk: if card.is_empty() {
+            "\nCaptured the window. The image could not be saved as a card.\n".to_string()
+        } else {
+            card
+        },
         side_effect: Some(SideEffect::PageScreenshot { tag }),
     }
 }

@@ -207,6 +207,36 @@ pub fn attached_image_tag(name: &str, mime: &str, data_url: &str) -> String {
     format!("<attached_image name=\"{name}\" type=\"{mime}\">{data_url}</attached_image>")
 }
 
+/// Stash the bytes once and return a chat card plus the id. The transcript
+/// stays small; the card loads the file when the user opens or downloads it.
+pub fn share_image_card(
+    bytes: &[u8],
+    mime: &str,
+    conversation_id: Option<&str>,
+    title: &str,
+    name: &str,
+) -> (String, String) {
+    let safe_name: String = name
+        .chars()
+        .filter(|c| !matches!(c, '"' | '<' | '>' | '&'))
+        .collect();
+    let Ok(entry) = crate::agent::media_stash::stash_bytes(
+        bytes,
+        mime,
+        "image",
+        conversation_id,
+        Some(title),
+        Some(&safe_name),
+    ) else {
+        return (String::new(), String::new());
+    };
+    let ui = format!(
+        "\n<generated_image media_id=\"{}\" name=\"{}\"></generated_image>\n",
+        entry.id, safe_name
+    );
+    (ui, entry.id)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -284,5 +314,32 @@ mod tests {
         let img_at = out.find("<attached_image").unwrap();
         let faq_at = out.find("FAQ").unwrap();
         assert!(img_at < faq_at);
+    }
+
+    #[test]
+    fn a_capture_is_a_chat_card_not_the_bytes() {
+        let _guard = TEST_LOCK.lock().unwrap();
+        let dir = std::env::temp_dir().join(format!("shape-media-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let previous = std::env::var("SHAPE_MEDIA_DIR").ok();
+        std::env::set_var("SHAPE_MEDIA_DIR", &dir);
+        crate::agent::media_stash::reset_index_for_tests();
+        let png = [0x89u8, b'P', b'N', b'G', 1, 2, 3, 4];
+        let (ui, id) = share_image_card(&png, "image/png", Some("conv"), "Desktop", "screen.png");
+        assert!(ui.contains("<generated_image"));
+        assert!(ui.contains(&format!("media_id=\"{id}\"")));
+        assert!(!ui.contains("data:image"));
+        assert!(!id.is_empty());
+        let stored = crate::agent::media_stash::payload(&id).unwrap();
+        assert_eq!(stored.bytes, png);
+        assert_eq!(stored.mime, "image/png");
+        if let Some(prev) = previous {
+            std::env::set_var("SHAPE_MEDIA_DIR", prev);
+        } else {
+            std::env::remove_var("SHAPE_MEDIA_DIR");
+        }
+        crate::agent::media_stash::reset_index_for_tests();
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -1263,7 +1263,7 @@ export function MessageRenderer({
                     className={
                         surface === "talk"
                             ? "mb-0 w-fit max-w-full min-w-0 overflow-visible text-sm font-normal leading-[var(--conversation-line-height)] text-text-primary prose-compact chat-markdown"
-                            : "mb-2 w-full min-w-0 overflow-visible text-sm font-normal leading-[var(--conversation-line-height)] text-text-primary prose-compact chat-markdown"
+                            : "mb-2 w-full max-w-[40rem] min-w-0 overflow-visible text-sm font-normal leading-[var(--conversation-line-height)] text-text-primary prose-compact chat-markdown"
                     }
                 >
                     <ChatMarkdown

@@ -90,6 +90,16 @@ describe("parseMessageContent", () => {
         expect(workflowIsVisible(lookup)).toBe(false);
     });
 
+    it("keeps a captured image as a card id instead of the bytes", () => {
+        const chunks = parseMessageContent(
+            '<generated_image media_id="shot-1" name="screen.png"></generated_image>',
+        );
+        const image = chunks.find((c) => c.type === "generated_image");
+        expect(image?.mediaId).toBe("shot-1");
+        expect(image?.file).toBe("screen.png");
+        expect(image?.content || "").not.toContain("data:image");
+    });
+
     it("dedupes edit_pending chunks for the same id, keeping applied over pending", () => {
         const text = [
             '<edit_pending id="e1" file="src/a.ts" status="pending"><original>a</original><replacement>b</replacement></edit_pending>',

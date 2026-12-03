@@ -751,12 +751,28 @@ pub(super) async fn tool_screenshot_page(args: &Value, ctx: &ToolCtx<'_>) -> Too
                 base64::engine::general_purpose::STANDARD.encode(&bytes)
             );
             let tag = page_shot::attached_image_tag(name, mime, &data_url);
+            let (card, media_id) = page_shot::share_image_card(
+                &bytes,
+                mime,
+                ctx.conversation_id.as_deref(),
+                &resolved,
+                name,
+            );
+            let id_note = if media_id.is_empty() {
+                String::new()
+            } else {
+                format!(" media_id={media_id}.")
+            };
             ToolOutcome {
                 tool_result: format!(
-                    "Captured {resolved} ({mime}, {}x{}). The image is for the user reply and — when this model supports vision — in the next user message for you to inspect. Do not paste the image yourself. Do not take another shot this turn unless you changed a different route. Build Error overlays, blank/white pages, or broken layout mean the work is not done.",
+                    "Captured {resolved} ({mime}, {}x{}).{id_note} The chat shows this image as a card the user can open or download. Do not paste the image or only describe it. Do not take another shot this turn unless you changed a different route. Build Error overlays, blank/white pages, or broken layout mean the work is not done.",
                     shot.width, shot.height
                 ),
-                ui_chunk: String::new(),
+                ui_chunk: if card.is_empty() {
+                    format!("\nCaptured {resolved}. The image could not be saved as a card.\n")
+                } else {
+                    card
+                },
                 side_effect: Some(SideEffect::PageScreenshot { tag }),
             }
         }
