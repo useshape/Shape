@@ -1,12 +1,9 @@
-import { ArrowClockwise20Regular } from "@fluentui/react-icons/headless/svg/arrow-clockwise";
 import { ArrowShuffle24Regular } from "@fluentui/react-icons/headless/svg/arrow-shuffle";
 import { BranchFork20Regular } from "@fluentui/react-icons/headless/svg/branch-fork";
 import { ChevronDown20Regular } from "@fluentui/react-icons/headless/svg/chevron-down";
 import { Clipboard20Regular } from "@fluentui/react-icons/headless/svg/clipboard";
 import { Edit20Regular } from "@fluentui/react-icons/headless/svg/edit";
-import { Flag20Regular } from "@fluentui/react-icons/headless/svg/flag";
 import { Folder20Filled } from "@fluentui/react-icons/headless/svg/folder";
-import { Speaker220Regular } from "@fluentui/react-icons/headless/svg/speaker";
 import { MoreHorizontal20Regular } from "@fluentui/react-icons/headless/svg/more-horizontal";
 
 import React from "react";
@@ -35,6 +32,8 @@ import { Tooltip } from "@/components/ui/tooltip";
 import {
     formatMessageModelLabel,
     formatMessageUsageRows,
+    isAutoModelId,
+    isLegacyAutoId,
     type MessageUsageStats,
 } from "@/lib/chat/usage-display";
 import { parseShapeContinueAction } from "@/lib/chat/continue-action";
@@ -46,9 +45,9 @@ import { Button } from "@/components/ui/button";
 import { UserMessageCard } from "./bubble";
 import { ContextChip, MentionChipIcon, WorkflowChipIcon } from "./context-chip";
 import { AgentStatus, GeneratingIndicator } from "../blocks/generating";
-import { ShapeAutoIcon } from "@/lib/ui/provider-icon";
+import { ShapeAutoIcon, providerIcon } from "@/lib/ui/provider-icon";
+import { dashboardUrl } from "@/lib/cloud/api";
 import { WorkerMark } from "@/features/agent/sidebar/worker-mark";
-import { isAutoModelId } from "@/lib/chat/usage-display";
 import { commands } from "@/lib/backend/commands";
 import { parseUserAttachments } from "../../lib/user-attachments";
 import * as Sentry from "@sentry/react";
@@ -107,6 +106,12 @@ function spokenReply(raw: string): string {
         .replace(/[*_`#]+/g, "")
         .replace(/\s+/g, " ")
         .trim();
+}
+
+function openUsageHistory(turnId?: string | null) {
+    const base = `${dashboardUrl()}/settings/usage`;
+    const url = turnId ? `${base}/${encodeURIComponent(turnId)}` : base;
+    void commands.openUrlExternal(url);
 }
 
 function speakMessage(text: string) {
@@ -348,6 +353,13 @@ function ChatMessageItemInner({
     const bodyRef = React.useRef<HTMLDivElement>(null);
     const shownStats = menuStats ?? stats;
     const shownModel = menuModel ?? model;
+    const hasMenuDetails = Boolean(
+        formatMessageModelLabel(shownModel, shownStats)
+        || formatMessageUsageRows(shownStats, shownModel).length
+        || shownStats
+        || shownModel
+        || hasContextWindowData(shownStats?.contextBreakdown, shownStats?.inputTokens, shownStats?.outputTokens),
+    );
 
     React.useEffect(() => {
         setMenuStats(stats);
@@ -691,37 +703,47 @@ function ChatMessageItemInner({
                                         className="text-md font-medium"
                                         onClick={() => onRedo?.(index)}
                                     >
-                                        <Icon icon={ArrowClockwise20Regular} />
                                         Regenerate
                                     </DropdownMenuItem>
                                     <DropdownMenuItem
                                         className="text-md font-medium"
                                         onClick={() => void navigator.clipboard.writeText(String(timestamp))}
                                     >
-                                        <Icon icon={Clipboard20Regular} />
                                         Copy message ID
+                                    </DropdownMenuItem>
+                                    <DropdownMenuItem
+                                        className="text-md font-medium"
+                                        onClick={() => openUsageHistory(shownStats?.turnId)}
+                                    >
+                                        View in dashboard
                                     </DropdownMenuItem>
                                     <DropdownMenuItem
                                         className="text-md font-medium"
                                         onClick={() => speakMessage(content)}
                                     >
-                                        <Icon icon={Speaker220Regular} />
                                         Read aloud
                                     </DropdownMenuItem>
                                     <DropdownMenuItem
                                         className="text-md font-medium"
                                         onClick={() => setReportOpen(true)}
                                     >
-                                        <Icon icon={Flag20Regular} />
                                         Report message
                                     </DropdownMenuItem>
-                                    <DropdownMenuSeparator />
+                                    {hasMenuDetails ? <DropdownMenuSeparator /> : null}
                                 </>
                             ) : null}
-                            <div className="relative overflow-hidden">
+                            {hasMenuDetails ? <div className="relative overflow-hidden">
                                 <div className="flex flex-col gap-2 px-3 py-2 chat-text">
                                 {formatMessageModelLabel(shownModel, shownStats) ? (
-                                    <DetailRow label="Model" value={formatMessageModelLabel(shownModel, shownStats)} />
+                                    <DetailRow
+                                        label="Model"
+                                        value={formatMessageModelLabel(shownModel, shownStats)}
+                                        icon={
+                                            !shownModel || isLegacyAutoId(shownModel)
+                                                ? <ShapeAutoIcon size={14} />
+                                                : providerIcon(shownModel, 14)
+                                        }
+                                    />
                                 ) : null}
                                 {formatMessageUsageRows(shownStats, shownModel).map((row) => (
                                     <DetailRow key={row.label} label={row.label} value={row.value} />
@@ -794,7 +816,7 @@ function ChatMessageItemInner({
                                         ) : null}
                                     </>
                                 ) : null}
-                            </div>
+                            </div> : null}
                         </DropdownMenuContent>
                     </DropdownMenu>
                     ) : null}
@@ -821,6 +843,11 @@ function ChatMessageItemInner({
             {role === "assistant" && timestamp ? (
                 <ContextMenuItem onClick={() => void navigator.clipboard.writeText(String(timestamp))}>
                     Copy message ID
+                </ContextMenuItem>
+            ) : null}
+            {role === "assistant" ? (
+                <ContextMenuItem onClick={() => openUsageHistory(shownStats?.turnId)}>
+                    View in dashboard
                 </ContextMenuItem>
             ) : null}
             {role === "assistant" ? (
@@ -878,11 +905,14 @@ function ChatMessageItemInner({
     );
 }
 
-function DetailRow({ label, value }: { label: string; value: string }) {
+function DetailRow({ label, value, icon }: { label: string; value: string; icon?: React.ReactNode }) {
     return (
         <div className="flex items-start justify-between gap-4 px-1">
             <span className="shrink-0 text-text-primary">{label}</span>
-            <span className="min-w-0 truncate text-right font-medium text-text-muted">{value}</span>
+            <span className="flex min-w-0 items-center justify-end gap-1.5 text-right font-medium text-text-muted">
+                {icon ? <span className="flex size-3.5 shrink-0 items-center justify-center">{icon}</span> : null}
+                <span className="min-w-0 truncate">{value}</span>
+            </span>
         </div>
     );
 }

@@ -262,6 +262,7 @@ export interface ChatMessage {
         mode?: string;
         latencyMs?: number;
         contextBreakdown?: Record<string, number> | null;
+        turnId?: string;
     };
     feedback?: "up" | "down" | null;
     hidden?: boolean;

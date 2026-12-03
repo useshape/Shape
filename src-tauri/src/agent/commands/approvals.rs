@@ -31,6 +31,7 @@ fn cancel_menu(state: &AgentState, conversation_id: &str) -> Option<(MessageStat
             mode: flight.mode,
             latency_ms: None,
             context_breakdown: flight.context_breakdown,
+            turn_id: Some(flight.turn_id.clone()),
         },
         flight.model,
     ))

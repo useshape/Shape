@@ -552,6 +552,7 @@ export function ChatStreamProvider({ children }: { children: React.ReactNode }) 
                     mode?: string;
                     latencyMs?: number;
                     contextBreakdown?: Record<string, number> | null;
+                    turnId?: string;
                 };
                 model?: string;
                 error?: string;
@@ -581,13 +582,14 @@ export function ChatStreamProvider({ children }: { children: React.ReactNode }) 
                     if (error !== "Cancelled") ignoredIdsRef.current.delete(conversationId);
                     const live = liveTurnsRef.current.get(conversationId);
                     const base = live?.messages ?? snapshotsRef.current.get(conversationId) ?? [];
+                    const stamped = stats ? { ...stats, turnId: stats.turnId ?? turnId ?? undefined } : stats;
                     if (typeof content === "string" && content.length > 0) {
                         snapshotsRef.current.set(
                             conversationId,
-                            withFinalAssistant(base, content, stats, model),
+                            withFinalAssistant(base, content, stamped, model),
                         );
                     } else if (base.length > 0) {
-                        snapshotsRef.current.set(conversationId, stampLastAssistant(base, stats, model));
+                        snapshotsRef.current.set(conversationId, stampLastAssistant(base, stamped, model));
                     }
                     liveTurnsRef.current.delete(conversationId);
                 } else {

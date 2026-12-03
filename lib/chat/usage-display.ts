@@ -16,6 +16,8 @@ export type MessageUsageStats = {
     mode?: string;
     latencyMs?: number;
     contextBreakdown?: Record<string, number> | null;
+    /** Usage turn id. Opens this request in the dashboard history. */
+    turnId?: string;
 };
 
 export function isLegacyAutoId(model?: string | null): boolean {

@@ -159,6 +159,9 @@ pub struct MessageStats {
     pub latency_ms: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub context_breakdown: Option<serde_json::Value>,
+    /// Dashboard usage turn. Opens `/dashboard/settings/usage/{id}`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turn_id: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
