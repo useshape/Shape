@@ -310,7 +310,10 @@ export function useChatSession() {
         const key = chatTabsStorageKey(storePath);
         const switching = seenStoreRef.current !== null && seenStoreRef.current !== key;
         seenStoreRef.current = key;
-        tabsHydratedForRef.current = key;
+        // The write effect still sees the previous tabs on this commit. Leave
+        // the ref empty until this project's tabs are loaded, or those tabs
+        // get saved under the new project.
+        tabsHydratedForRef.current = null;
         if (switching) {
             setMessages([]);
             startDraftChat();
@@ -319,13 +322,34 @@ export function useChatSession() {
         }
 
         void (async () => {
+            if (switching) {
+                try {
+                    await commands.parkChat(storePath ?? undefined);
+                } catch {
+                    /* the view is already a draft; load still proceeds */
+                }
+                if (cancelled) return;
+            }
             const mode = getWorkspaceMode();
             const laneFallback = "Code" as const;
             const persisted = readPersistedChatTabs(storePath);
+            let ownedIds: Set<string> | null = null;
+            try {
+                const convs = isTalkWorkspace(mode)
+                    ? await commands.getConversations(undefined, true)
+                    : await commands.getConversations(storePath ?? undefined);
+                ownedIds = new Set(convs.map((conv) => conv.id));
+            } catch {
+                ownedIds = null;
+            }
+            const belongsHere = (id: string) =>
+                isEphemeralChatTabId(id) || ownedIds === null || ownedIds.has(id);
             const remembered = lastLaneChat(mode);
             let loadedId: string | null = null;
             if (persisted) {
-                const tabs = dropRetiredTabs(persisted.tabs.filter((t) => !isThreadTabId(t.id)));
+                const tabs = dropRetiredTabs(
+                    persisted.tabs.filter((t) => !isThreadTabId(t.id) && belongsHere(t.id)),
+                );
                 if (!tabs.some((t) => t.id === NEW_CHAT_TAB_ID)) {
                     tabs.unshift({ id: NEW_CHAT_TAB_ID, title: "New Chat" });
                 }
@@ -345,7 +369,12 @@ export function useChatSession() {
                 setOpenChatTabs(dropRetiredTabs([{ id: NEW_CHAT_TAB_ID, title: "New Chat" }]));
                 setActiveChatTabId(NEW_CHAT_TAB_ID);
             }
-            if (!loadedId && remembered && laneFor(remembered, laneFallback) === mode) {
+            if (
+                !loadedId
+                && remembered
+                && belongsHere(remembered)
+                && laneFor(remembered, laneFallback) === mode
+            ) {
                 loadedId = remembered;
             }
             if (loadedId) {
@@ -380,7 +409,10 @@ export function useChatSession() {
                     /* draft stays empty */
                 }
             }
-            if (!cancelled) setTabsReady(true);
+            if (!cancelled) {
+                tabsHydratedForRef.current = key;
+                setTabsReady(true);
+            }
         })();
 
         return () => {
@@ -403,7 +435,7 @@ export function useChatSession() {
     }, [project_path]);
 
     React.useEffect(() => {
-        if (!tabsReady) return;
+        if (!tabsReady || tabsHydratedForRef.current !== chatTabsStorageKey(storePath)) return;
         writePersistedChatTabs(storePath, openChatTabs, activeChatTabId);
     }, [tabsReady, storePath, openChatTabs, activeChatTabId]);
 
@@ -726,6 +758,8 @@ export function useChatSession() {
 
     const conversationIdRef = React.useRef(conversationId);
     const pendingResumeRef = React.useRef(new Map<string, string>());
+    const tabsReadyRef = React.useRef(false);
+    tabsReadyRef.current = tabsReady;
 
     const refreshMetadata = React.useCallback(async () => {
         if (isMockChatId(conversationIdRef.current) && mockConversation(conversationIdRef.current)) return;
@@ -931,6 +965,7 @@ export function useChatSession() {
     const followupTimersRef = React.useRef<Map<string, number>>(new Map());
 
     const handleSendMessage = async (overrideContent?: string): Promise<boolean> => {
+        if (!tabsReadyRef.current) return false;
         if (getWorkspaceMode() === "Code" && !project_path) {
             window.dispatchEvent(new Event("shape-open-project-pick"));
             return false;
@@ -1647,19 +1682,14 @@ export function useChatSession() {
                 if (previous) window.clearTimeout(previous);
                 const timer = window.setTimeout(() => {
                     void (async () => {
+                        const followup = `<scheduled_followup>${reason}</scheduled_followup>`;
                         if (conversationIdRef.current !== cid) {
-                            try {
-                                await commands.loadConversation(cid);
-                                setConversationId(cid);
-                                setCurrentConversationId(cid);
-                                setActiveChatTabId(cid);
-                            } catch {
-                                return;
-                            }
+                            pendingResumeRef.current.set(cid, followup);
+                            return;
                         }
                         if (isLoadingRef.current) return;
                         if (stoppedChatsRef.current.has(cid)) return;
-                        await handleSendMessageRef.current(`<scheduled_followup>${reason}</scheduled_followup>`);
+                        await handleSendMessageRef.current(followup);
                     })();
                 }, seconds * 1000);
                 followupTimersRef.current.set(cid, timer);
@@ -1793,16 +1823,33 @@ export function useChatSession() {
         }
         const remaining = openChatTabs.filter((tab) => tab.id !== tabId && !childIds.includes(tab.id));
         if (remaining.length === 0) {
+            conversationIdRef.current = null;
             setOpenChatTabs(dropRetiredTabs([{ id: NEW_CHAT_TAB_ID, title: "New Chat" }]));
             setActiveChatTabId(NEW_CHAT_TAB_ID);
             setMessages([]);
             setConversationId(null);
             setChatTitle("New Chat");
+            startDraftChat();
             window.dispatchEvent(
                 new CustomEvent("shape-layout-toggle", {
                     detail: { id: "secondary-sidebar", value: false },
                 }),
             );
+            try {
+                const store = conversationStorePath(getWorkspaceMode(), project_path);
+                await commands.newChat(store);
+                const id = await commands.getCurrentConversationId();
+                if (id) {
+                    conversationIdRef.current = id;
+                    setConversationId(id);
+                    setCurrentConversationId(id);
+                    setViewingConversation(id);
+                    setOpenChatTabs(dropRetiredTabs([{ id, title: "New Chat" }]));
+                    setActiveChatTabId(id);
+                }
+            } catch {
+                /* the draft stays empty until the next send */
+            }
             return;
         }
         setOpenChatTabs(dropRetiredTabs(remaining));

@@ -752,6 +752,8 @@ export const commands = {
     clearShapeLocalData: () => invokeCommand<string[]>("clear_shape_local_data"),
     newChat: (storePath?: string | null) =>
         invokeCommand<void>("new_chat", { storePath: storePath ?? null }),
+    parkChat: (storePath?: string | null) =>
+        invokeCommand<void>("park_chat", { storePath: storePath ?? null }),
     focusConversation: (id: string, projectPath?: string | null) =>
         invokeCommand<void>("focus_conversation", { id, projectPath: projectPath ?? null }),
     setChatIncognito: (enabled: boolean) =>

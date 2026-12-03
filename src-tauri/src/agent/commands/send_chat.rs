@@ -287,6 +287,15 @@ pub async fn send_chat_message(
         }
         guard.clone().expect("conversation id just ensured")
     };
+    // Keep writing this chat into the project that already has it. Opening a
+    // different folder mid-chat must not relocate the transcript.
+    let turn_store =
+        history::conversation_home(&state, &owned_conversation_id, &turn_store).unwrap_or(turn_store);
+    if let Ok(mut active_proj) = state.current_project.lock() {
+        if active_proj.as_deref() != Some(turn_store.as_str()) {
+            *active_proj = Some(turn_store.clone());
+        }
+    }
 
     let _ = models;
 

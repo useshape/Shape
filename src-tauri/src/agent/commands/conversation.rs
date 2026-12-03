@@ -214,6 +214,53 @@ pub async fn restore_checkpoint(
     Ok(())
 }
 
+/// Stash the open transcript and drop it from the live buffer. Used when the
+/// folder or workspace changes, so a send cannot append to the chat that was
+/// on screen in the previous project. Does not mint a replacement id.
+pub(crate) fn park_current_chat(
+    state: &AgentState,
+    next_store: Option<String>,
+) -> Result<String, AppError> {
+    let persist_path = state
+        .current_project
+        .lock()?
+        .clone()
+        .filter(|p| !p.trim().is_empty())
+        .or_else(|| next_store.clone().filter(|p| !p.trim().is_empty()))
+        .unwrap_or_else(|| history::TALK_STORE.to_string());
+    let _ = history::stash_live_conversation(state, &persist_path);
+    state.history.lock()?.clear();
+    state.title.lock()?.take();
+    state.reset_title_meta();
+    if let Ok(mut summary) = state.history_summary.lock() {
+        *summary = None;
+    }
+    *state.current_conversation_id.lock()? = None;
+    if let Some(store) = next_store.filter(|s| !s.trim().is_empty()) {
+        *state.current_project.lock()? = Some(store);
+    }
+    state.clear_design_preview_state();
+    state.clear_file_checkpoints();
+    Ok(persist_path)
+}
+
+#[tauri::command]
+pub async fn park_chat(
+    store_path: Option<String>,
+    state: tauri::State<'_, AgentState>,
+) -> Result<(), AppError> {
+    let persisted = park_current_chat(&state, store_path)?;
+    let snapshot = state
+        .conversations
+        .lock()
+        .ok()
+        .and_then(|convs| convs.get(&persisted).cloned());
+    if let Some(list) = snapshot {
+        std::thread::spawn(move || history::save_conversations(&persisted, &list));
+    }
+    Ok(())
+}
+
 pub(crate) fn apply_new_chat(
     state: &AgentState,
     store_path: Option<String>,
@@ -873,6 +920,25 @@ mod tests {
         assert!(started.elapsed() < std::time::Duration::from_secs(2));
         assert!(state.in_flight_contains_turn("turn-a"));
         let _ = std::fs::remove_file(history::get_chat_history_path(&proj));
+    }
+
+    #[test]
+    fn parking_for_a_new_project_keeps_the_old_transcript() {
+        let state = AgentState::new();
+        let old = format!("shape-park-old-{}", uuid::Uuid::new_v4());
+        let next = format!("shape-park-new-{}", uuid::Uuid::new_v4());
+        *state.current_project.lock().unwrap() = Some(old.clone());
+        *state.current_conversation_id.lock().unwrap() = Some("a".into());
+        *state.history.lock().unwrap() = vec![user("hello a")];
+        *state.title.lock().unwrap() = Some("a".into());
+        let persisted = park_current_chat(&state, Some(next.clone())).unwrap();
+        assert_eq!(persisted, old);
+        assert!(state.current_conversation_id.lock().unwrap().is_none());
+        assert!(state.history.lock().unwrap().is_empty());
+        assert_eq!(state.current_project.lock().unwrap().as_deref(), Some(next.as_str()));
+        let kept = state.conversations.lock().unwrap();
+        let saved = kept.get(&old).and_then(|list| list.iter().find(|c| c.id == "a"));
+        assert!(saved.is_some_and(|c| c.history.iter().any(|m| m.content.contains("hello a"))));
     }
 }
 

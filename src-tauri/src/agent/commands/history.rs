@@ -172,6 +172,25 @@ fn merge_with_disk(proj_path: &str, incoming: &[Conversation], removed: &[&str])
     merged
 }
 
+/// Project file that already owns this chat. A newly opened folder must not
+/// become the owner just because it is the one on screen.
+pub fn conversation_home(state: &AgentState, id: &str, preferred: &str) -> Option<String> {
+    if let Ok(convs) = state.conversations.lock() {
+        if convs
+            .get(preferred)
+            .is_some_and(|list| list.iter().any(|c| c.id == id))
+        {
+            return Some(preferred.to_string());
+        }
+        if let Some(proj) = convs.iter().find_map(|(proj, list)| {
+            list.iter().any(|c| c.id == id).then(|| proj.clone())
+        }) {
+            return Some(proj);
+        }
+    }
+    find_conversation_by_id(id, Some(preferred)).map(|(path, _)| path)
+}
+
 /// Locate a conversation by id, optionally preferring a project file first.
 pub fn find_conversation_by_id(id: &str, preferred_proj: Option<&str>) -> Option<(String, Conversation)> {
     if let Some(proj) = preferred_proj.filter(|p| !p.is_empty()) {

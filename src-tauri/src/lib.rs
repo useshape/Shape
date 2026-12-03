@@ -340,6 +340,7 @@ pub fn run() {
             agent::commands::conversation::get_chat_generation_state,
             agent::commands::conversation::clear_chat_history,
             agent::commands::conversation::new_chat,
+            agent::commands::conversation::park_chat,
             agent::commands::conversation::set_chat_incognito,
             agent::commands::conversation::get_chat_incognito,
             agent::commands::conversation::load_conversation,
