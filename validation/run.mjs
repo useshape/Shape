@@ -45,7 +45,16 @@ async function buildSecret() {
 }
 
 function parseArgs(argv) {
-  const out = { login: false, files: [], prompt: null, ids: null, limit: null, excludeHoldout: false };
+  const out = {
+    login: false,
+    files: [],
+    prompt: null,
+    ids: null,
+    limit: null,
+    excludeHoldout: false,
+    focus: false,
+    plain: false,
+  };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === "--login") out.login = true;
@@ -54,6 +63,8 @@ function parseArgs(argv) {
     else if (arg === "--ids") out.ids = argv[++i].split(",").map((s) => s.trim()).filter(Boolean);
     else if (arg === "--limit") out.limit = Number(argv[++i]);
     else if (arg === "--exclude-holdout") out.excludeHoldout = true;
+    else if (arg === "--focus") out.focus = true;
+    else if (arg === "--plain") out.plain = true;
     else if (!arg.startsWith("-")) out.prompt = out.prompt ? `${out.prompt} ${arg}` : arg;
   }
   return out;
@@ -79,7 +90,9 @@ async function selectedPrompts(args) {
     }
     return out;
   }
-  const index = await loadIndex();
+  const index = args.focus
+    ? JSON.parse(await readFile(path.join(HERE, "prompts", "focus.json"), "utf8"))
+    : await loadIndex();
   let items = index;
   if (args.ids?.length) {
     const want = new Set(args.ids);
@@ -95,7 +108,7 @@ async function selectedPrompts(args) {
   for (const item of items) {
     out.push({
       id: item.id,
-      text: await readFile(path.join(HERE, "prompts", item.file), "utf8"),
+      text: item.text || (await readFile(path.join(HERE, "prompts", item.file), "utf8")),
       expect: item.expect || "files",
       seed: item.seed || null,
     });
@@ -103,16 +116,96 @@ async function selectedPrompts(args) {
   return out;
 }
 
-function runCargo(env) {
+function runCargo(env, { plain }) {
+  const visual = !plain && process.stderr.isTTY;
   return new Promise((resolve, reject) => {
     const child = spawn("cargo", ["run", "--", "--prompt"], {
       cwd: TAURI_DIR,
       env,
-      stdio: "inherit",
+      stdio: ["ignore", "pipe", "pipe"],
       shell: false,
     });
+    let buf = "";
+    let phase = "compiling";
+    let current = null;
+    let note = "";
+    const done = [];
+    const started = Date.now();
+    let frame = 0;
+
+    const paint = (final = false) => {
+      const total = current?.total || done[0]?.total || 0;
+      const passed = done.filter((row) => row.ok).length;
+      const failed = done.length - passed;
+      const width = 28;
+      const filled = total ? Math.round((done.length / total) * width) : 0;
+      const bar = `${"█".repeat(filled)}${"░".repeat(Math.max(0, width - filled))}`;
+      const secs = Math.round((Date.now() - started) / 1000);
+      const fails = done.filter((row) => !row.ok).slice(-4);
+      const lines = [
+        `  ${phase}   ${done.length}${total ? `/${total}` : ""}   ${bar}   ${passed} ok   ${failed} fail   ${secs}s`,
+        current ? `  now  ${current.id}` : "  now  —",
+        current?.prompt ? `       ${current.prompt.slice(0, 72)}` : "",
+        ...fails.map((row) => `  fail ${row.id}  ${row.note || "did not finish"}`),
+      ].filter((line) => line !== undefined);
+      if (!visual) {
+        if (final) {
+          process.stderr.write(`\n${passed} ok, ${failed} fail, ${secs}s\n`);
+          for (const row of fails) process.stderr.write(`fail ${row.id}  ${row.note || "did not finish"}\n`);
+        }
+        return;
+      }
+      if (frame) process.stderr.write(`\x1b[${frame}A`);
+      for (const line of lines) process.stderr.write(`\x1b[2K${line}\n`);
+      frame = lines.length;
+    };
+
+    const take = (line) => {
+      const head = line.match(/^===\s+(\S+)\s+\((\d+)\/(\d+)\)\s+===$/);
+      if (head) {
+        current = { id: head[1], n: Number(head[2]), total: Number(head[3]), prompt: "" };
+        phase = "running";
+        note = "";
+        if (!visual) process.stderr.write(`\n[${head[2]}/${head[3]}] ${head[1]}\n`);
+        return;
+      }
+      if (current && !current.prompt && line.trim() && !line.startsWith("sandbox:") && !line.startsWith("model:") && !line.startsWith("shell:")) {
+        current.prompt = line.trim();
+        return;
+      }
+      const stats = line.match(/^stats\s.*\s(completed|fail)$/);
+      if (stats && current) {
+        const ok = stats[1] === "completed";
+        done.push({ id: current.id, total: current.total, ok, note });
+        if (!visual) process.stderr.write(`${ok ? "ok  " : "fail"} ${current.id}${note ? `  ${note}` : ""}\n`);
+        current = null;
+        note = "";
+        return;
+      }
+      if (/Timed out|send_chat_message failed|API error|Could not|error\[/.test(line)) {
+        note = line.trim().slice(0, 140);
+        if (!visual && /error\[|could not compile/i.test(line)) process.stderr.write(`${line}\n`);
+      }
+      if (line.startsWith("validation ")) {
+        phase = line.includes("ok") ? "done" : "failed";
+        if (!visual) process.stderr.write(`${line}\n`);
+      }
+    };
+
+    const consume = (chunk) => {
+      buf += chunk.toString();
+      const parts = buf.split(/\r?\n/);
+      buf = parts.pop() ?? "";
+      for (const line of parts) take(line);
+      paint();
+    };
+
+    child.stdout.on("data", consume);
+    child.stderr.on("data", consume);
     child.on("error", reject);
     child.on("exit", (code, signal) => {
+      if (buf) take(buf);
+      paint(true);
       if (signal) reject(new Error(`cargo run killed (${signal})`));
       else resolve(code ?? 1);
     });
@@ -178,14 +271,17 @@ await writeFile(
 console.error(`version: ${path.relative(HERE, versionDir)}`);
 console.error(`jobs: ${jobs.length} (sequential, one sandbox each)`);
 
-const code = await runCargo({
-  ...process.env,
-  CARGO_TARGET_DIR: path.join(TAURI_DIR, "target-validate"),
-  NEXT_PUBLIC_SHAPE_WEBSITE_URL: API_BASE,
-  SHAPE_ACCESS_TOKEN: session.accessToken,
-  SHAPE_CLOUD_BUILD_SECRET: secret,
-  SHAPE_PROMPT_MANIFEST: manifestPath,
-  SHAPE_VALIDATION_JAIL: jail,
-  SHAPE_SUITE_SUMMARY: suitePath,
-});
+const code = await runCargo(
+  {
+    ...process.env,
+    CARGO_TARGET_DIR: path.join(TAURI_DIR, "target-validate"),
+    NEXT_PUBLIC_SHAPE_WEBSITE_URL: API_BASE,
+    SHAPE_ACCESS_TOKEN: session.accessToken,
+    SHAPE_CLOUD_BUILD_SECRET: secret,
+    SHAPE_PROMPT_MANIFEST: manifestPath,
+    SHAPE_VALIDATION_JAIL: jail,
+    SHAPE_SUITE_SUMMARY: suitePath,
+  },
+  { plain: args.plain },
+);
 process.exit(code);

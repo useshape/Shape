@@ -1,0 +1,9 @@
+<!doctype html>
+<html>
+  <body>
+    <script>
+      const name = new URLSearchParams(location.search).get("name") || "";
+      document.write("<p>Hi " + name + "</p>");
+    </script>
+  </body>
+</html>

@@ -2,6 +2,9 @@ pub mod checkout;
 pub mod commands;
 #[path = "../../../validation/harness.rs"]
 pub mod harness;
+#[cfg(test)]
+#[path = "../../../validation/tool_find.rs"]
+mod tool_find;
 pub mod context;
 pub mod decide;
 pub mod steer;
