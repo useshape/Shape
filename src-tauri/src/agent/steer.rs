@@ -1,18 +1,16 @@
-//! Optional Jev pack fill for turns the kernel is not sure about.
+//! Optional Classify-1 pack fill. The kernel keeps the everyday tools and asks
+//! `scaledown/classify-1` which extra packs this turn needs.
 //!
-//! Confident turns stay on the local kernel (microseconds). A Jev round trip is
-//! ~100–200ms and ~600 tokens, which is cheaper than a mistaken `load_tools`
-//! replay on the main model, but slower than doing nothing. Call it only when
-//! `TurnDecision.confident` is false. Fail closed: a timeout, HTTP error, or
-//! `source: fallback` leaves the kernel packs unchanged (writes still stripped).
-//! Jev cannot grant workspace/terminal on Ask/Plan.
+//! Call it when `TurnDecision.confident` is false. Fail closed: a timeout, HTTP
+//! error, or `source: fallback` leaves the kernel packs unchanged. The
+//! classifier cannot grant workspace/terminal on Ask/Plan.
 
 use serde_json::{json, Value};
 use std::time::Duration;
 
 use super::decide::{Capability, Locks, Packs};
 
-const STEER_TIMEOUT_MS: u64 = 800;
+const STEER_TIMEOUT_MS: u64 = 1500;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SteerReply {

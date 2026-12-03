@@ -141,12 +141,15 @@ pub fn packs_for_user_turn(stored: Packs, decision: Packs, resume: bool) -> Pack
 }
 
 pub fn decide(
-    _message: &str,
+    message: &str,
     _sticky: Option<Capability>,
     locks: Locks,
     _hint: Option<Capability>,
 ) -> TurnDecision {
-    let recover_git = wants_git_recovery(_message);
+    // Everyday tools stay listed. Extra packs, including git write, come from
+    // Classify-1 in the steer call, not from words in the message.
+    // `load_tools` is the mid-turn fallback.
+    let _ = message;
     let packs = Packs {
         workspace: true,
         plugins: false,
@@ -158,41 +161,23 @@ pub fn decide(
         reverse: false,
         mods: false,
         explore: false,
-        git_write: recover_git,
+        git_write: false,
     }
     .clamp(locks.browse_enabled, locks.shell_enabled, locks.reverse_enabled);
 
     TurnDecision {
         capability: Capability::Code,
         packs,
-        skills: if recover_git { vec!["git"] } else { Vec::new() },
+        skills: Vec::new(),
         context: ContextNeed {
             repo_map: true,
             diagnostics: true,
             git_status: true,
         },
-        confident: true,
+        // Packs beyond the working set come from Classify-1, not from words
+        // in the message. A failed call leaves this working set in place.
+        confident: false,
     }
-}
-
-/// Lost-checkout / merge-recovery tasks need git write tools and the git skill.
-/// Everyday edits should not pay that schema cost.
-pub fn wants_git_recovery(message: &str) -> bool {
-    let t = message.trim().to_ascii_lowercase();
-    let lost = t.contains("can't find")
-        || t.contains("cannot find")
-        || t.contains("can't find those changes")
-        || t.contains("lost")
-        || t.contains("checked out")
-        || t.contains("checkout")
-        || t.contains("reflog")
-        || t.contains("dangling");
-    let restore = t.contains("merge")
-        || t.contains("recover")
-        || t.contains("restore")
-        || t.contains("find them")
-        || t.contains("find those");
-    lost && restore
 }
 
 /// True only when they asked for a plan instead of the implementation.
@@ -247,21 +232,22 @@ mod tests {
         assert!(!question.packs.plugins);
         assert!(!question.packs.reverse);
         assert!(!question.packs.mods);
-        assert!(question.confident);
+        assert!(!question.confident);
         assert_eq!(question.capability, Capability::Code);
     }
 
     #[test]
-    fn a_lost_checkout_loads_git_write_and_the_git_skill() {
+    fn a_lost_checkout_does_not_pick_tools_from_the_wording() {
         let decision = decide(
             "I just made some changes to my personal site and checked out master, but now I can't find those changes. Please help me find them and merge them into master.",
             None,
             Locks::default(),
             None,
         );
-        assert!(decision.packs.git_write);
-        assert_eq!(decision.skills, vec!["git"]);
-        assert!(!wants_git_recovery("Fix the parser and run the tests"));
+        let ordinary = decide("Fix the parser and run the tests", None, Locks::default(), None);
+        assert_eq!(decision.packs, ordinary.packs);
+        assert!(!decision.packs.git_write);
+        assert!(decision.skills.is_empty());
     }
 
     #[test]
