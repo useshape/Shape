@@ -170,7 +170,7 @@ pub async fn execute_plugin_search(
             }
             if rec.is_empty() {
                 return format!(
-                    "Connected: {connected}. No matching actions. plugin_search again with a shorter phrase like \"list\". Do not say the app is disconnected."
+                    "Connected: {connected}. No action matched that request. Do not say the app is disconnected."
                 );
             }
             let rec_args = data
@@ -185,14 +185,14 @@ pub async fn execute_plugin_search(
             let mut lines = vec![
                 format!("Connected: {connected}."),
                 format!("plugin_run now: slug={rec} arguments={{{rec_args}}}"),
-                "Allowed slugs below. After a list result, plugin_run the FETCH/HISTORY/GET slug with the id from the list. Do not argue. Do not list twice.".to_string(),
+                "Use the arguments listed for that slug. Do not plugin_search again.".to_string(),
             ];
             if let Some(arr) = data.get("tools").and_then(|v| v.as_array()) {
-                let (shown, omitted) = plugin_slug_lines(arr, 40);
+                let (shown, omitted) = plugin_slug_lines(arr, 5);
                 lines.extend(shown);
                 if omitted > 0 {
                     lines.push(format!(
-                        "{omitted} more slugs were not shown. plugin_search again with a narrower phrase."
+                        "{omitted} more slugs were ranked lower. plugin_run {rec}."
                     ));
                 }
             }
