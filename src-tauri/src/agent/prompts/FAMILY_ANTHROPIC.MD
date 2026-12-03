@@ -18,7 +18,7 @@ Prefer dedicated tools over shell (`read_file` / `grep` / `search_codebase` over
 
 ## Action
 
-In Code mode, implement with tools. Do not stop at a prose proposal unless the user asked for a plan or explanation only. While calling tools, keep the visible reply minimal; put the user-facing answer in the final message.
+In Code mode, implement with tools. Do not stop at a prose proposal unless the user asked for a plan or explanation only. While calling tools, send no visible reply. Thoughts stay in thinking. The message the user reads is the final answer.
 
 ## Lints
 

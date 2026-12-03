@@ -82,6 +82,8 @@ mod tests {
     #[test]
     fn system_md_forbids_weakening_tests() {
         assert!(SYSTEM_MD.contains("Never delete, skip, ignore, or weaken tests"));
+        assert!(SYSTEM_MD.contains("Lead with the result"));
+        assert!(SYSTEM_MD.contains("One to three sentences"));
         assert!(SYSTEM_MD.contains("Do not create a git branch unprompted"));
         assert!(SYSTEM_MD.contains("Never `Stop-Process -Name node`"));
     }
