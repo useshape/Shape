@@ -180,48 +180,129 @@ export async function loginWithOAuth() {
   throw new Error("Sign-in timed out.");
 }
 
+async function accessTokenWorks(accessToken) {
+  if (!accessToken) return false;
+  const res = await fetch(`${API_BASE}/api/account`, {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  }).catch(() => null);
+  return Boolean(res?.ok);
+}
+
+function debugPort() {
+  return new Promise((resolve) => {
+    execFile(
+      "powershell",
+      [
+        "-NoProfile",
+        "-Command",
+        "Get-CimInstance Win32_Process -Filter \"Name = 'msedgewebview2.exe'\" | ForEach-Object { if ($_.CommandLine -match 'remote-debugging-port=(\\d+)') { $Matches[1] } }",
+      ],
+      { timeout: 8000 },
+      (err, stdout) => {
+        if (err) return resolve(null);
+        const port = String(stdout)
+          .split(/\s+/)
+          .find((part) => /^\d+$/.test(part));
+        resolve(port || null);
+      },
+    );
+  });
+}
+
+/** Refresh replaces the desktop token. Put the new pair back before the app retries. */
+async function pushSessionToOpenApp(session) {
+  if (!session?.accessToken || !session?.refreshToken) return false;
+  const port = await debugPort();
+  if (!port) return false;
+  try {
+    const pages = await (
+      await fetch(`http://127.0.0.1:${port}/json/list`, {
+        headers: { Origin: `http://127.0.0.1:${port}` },
+      })
+    ).json();
+    const page = pages.find((item) => item.type === "page" && item.webSocketDebuggerUrl);
+    if (!page) return false;
+    const ws = new WebSocket(page.webSocketDebuggerUrl);
+    await new Promise((resolve, reject) => {
+      ws.addEventListener("open", resolve);
+      ws.addEventListener("error", reject);
+    });
+    const expression = `localStorage.setItem("shape-auth-token", ${JSON.stringify(session.accessToken)}); localStorage.setItem("shape-auth-refresh-token", ${JSON.stringify(session.refreshToken)}); location.reload(); true`;
+    await new Promise((resolve) => {
+      const onMsg = (event) => {
+        const data = JSON.parse(event.data);
+        if (data.id !== 1) return;
+        ws.removeEventListener("message", onMsg);
+        resolve();
+      };
+      ws.addEventListener("message", onMsg);
+      ws.send(
+        JSON.stringify({
+          id: 1,
+          method: "Runtime.evaluate",
+          params: { expression, returnByValue: true },
+        }),
+      );
+    });
+    ws.close();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function adopt(refreshToken, source) {
+  const rotated = await refreshAccess(refreshToken);
+  const session = {
+    accessToken: rotated.accessToken,
+    refreshToken: rotated.refreshToken || refreshToken,
+    source,
+  };
+  await saveSession(session);
+  await pushSessionToOpenApp(session);
+  return session;
+}
+
+/** The open app wiped its copy after a stolen refresh. Put the saved pair back. */
+export async function restoreDesktopSession() {
+  const saved = await loadSession();
+  if (!saved?.accessToken || !saved?.refreshToken) return "no-session";
+  if (!(await accessTokenWorks(saved.accessToken))) return "session-rejected";
+  return (await pushSessionToOpenApp(saved)) ? "restored" : "app-not-open";
+}
+
 export async function resolveToken({ forceLogin = false } = {}) {
   if (!forceLogin) {
     const env = process.env.SHAPE_ACCESS_TOKEN?.trim();
     if (env) return { accessToken: env, source: "env" };
 
     const saved = await loadSession();
+    // A working access token must be reused. Refresh rotates the hash and signs the desktop out.
+    if (saved?.accessToken && (await accessTokenWorks(saved.accessToken))) {
+      return { ...saved, source: saved.source || "saved" };
+    }
     if (saved?.refreshToken) {
       try {
-        const rotated = await refreshAccess(saved.refreshToken);
-        const session = {
-          accessToken: rotated.accessToken,
-          refreshToken: rotated.refreshToken || saved.refreshToken,
-          source: "refresh",
-        };
-        await saveSession(session);
-        return session;
+        return await adopt(saved.refreshToken, "refresh");
       } catch {
-        if (saved.accessToken) return saved;
+        // A dead saved token used to win here and the desktop sign-in was never tried.
       }
-    } else if (saved?.accessToken) {
-      return saved;
     }
 
     const webview = await tokenFromWebView();
-    if (webview?.accessToken) {
-      await saveSession(webview);
-      return webview;
+    if (webview?.accessToken && (await accessTokenWorks(webview.accessToken))) {
+      const session = { ...webview, source: "webview" };
+      await saveSession(session);
+      return session;
     }
-    if (webview?.refreshToken) {
+    if (webview?.refreshToken && webview.refreshToken !== saved?.refreshToken) {
       try {
-        const rotated = await refreshAccess(webview.refreshToken);
-        const session = {
-          accessToken: rotated.accessToken,
-          refreshToken: rotated.refreshToken || webview.refreshToken,
-          source: "webview-refresh",
-        };
-        await saveSession(session);
-        return session;
+        return await adopt(webview.refreshToken, "webview-refresh");
       } catch {
-        /* fall through to login */
+        /* try the saved access token below */
       }
     }
+    if (saved?.accessToken) return saved;
   }
   return loginWithOAuth();
 }
