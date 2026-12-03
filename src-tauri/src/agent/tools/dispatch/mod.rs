@@ -50,9 +50,6 @@ const TRUST_GATED_TOOLS: &[&str] = &[
     "generate_image",
     "generate_audio",
     "edit_image",
-    "re_extract",
-    "mod_create",
-    "mod_mashup",
     "install_skill",
 ];
 
@@ -144,10 +141,7 @@ pub async fn execute_tool(name: &str, args_json: &str, ctx: &ToolCtx<'_>) -> Too
         && ((name.starts_with("mcp_") && name != "mcp_search")
             || name == "plugin_run"
             || name == "edit_image"
-            || name == "save_media"
-            || name == "re_extract"
-            || name == "mod_create"
-            || name == "mod_mashup")
+            || name == "save_media")
     {
         return blocked_outcome(name, "That tool is not on this turn.");
     }
@@ -155,9 +149,6 @@ pub async fn execute_tool(name: &str, args_json: &str, ctx: &ToolCtx<'_>) -> Too
     let policy = ctx.agent_state.turn_policy_for(ctx.conversation_id.as_deref());
     if !policy.browse_enabled && matches!(name, "browse" | "screenshot_page" | "inspect_runtime") {
         return blocked_outcome(name, "Browsing is turned off in settings.");
-    }
-    if !policy.reverse_enabled && name.starts_with("re_") {
-        return blocked_outcome(name, "Binary inspection is turned off in settings.");
     }
 
     let talk_store = ctx.project_path.is_empty() || ctx.project_path == "__shape_talk__";
@@ -260,18 +251,6 @@ pub async fn execute_tool(name: &str, args_json: &str, ctx: &ToolCtx<'_>) -> Too
         "generate_image" => crate::agent::tools::generate::tool_generate_image(&args, ctx).await,
         "generate_audio" => crate::agent::tools::generate::tool_generate_audio(&args, ctx).await,
         "edit_image" => crate::agent::tools::generate::tool_edit_image(&args, ctx).await,
-        "re_catalog" => crate::agent::tools::reverse::tool_re_catalog(&args, ctx),
-        "re_identify" => crate::agent::tools::reverse::tool_re_identify(&args, ctx),
-        "re_inspect" => crate::agent::tools::reverse::tool_re_inspect(&args, ctx),
-        "re_strings" => crate::agent::tools::reverse::tool_re_strings(&args, ctx),
-        "re_disassemble" => crate::agent::tools::reverse::tool_re_disassemble(&args, ctx),
-        "re_functions" => crate::agent::tools::reverse::tool_re_functions(&args, ctx),
-        "re_callgraph" => crate::agent::tools::reverse::tool_re_callgraph(&args, ctx),
-        "re_extract" => crate::agent::tools::reverse::tool_re_extract(&args, ctx),
-        "mod_scan" => crate::agent::tools::mods::tool_mod_scan(&args, ctx),
-        "mod_create" => crate::agent::tools::mods::tool_mod_create(&args, ctx),
-        "mod_verify" => crate::agent::tools::mods::tool_mod_verify(&args, ctx),
-        "mod_mashup" => crate::agent::tools::mods::tool_mod_mashup(&args, ctx),
         "render_design_previews" => meta::tool_render_design_previews(&args, ctx).await,
         "finish" => meta::tool_finish(&args),
         "load_tools" => tool_load_tools(&args, ctx),
@@ -363,16 +342,7 @@ fn tool_load_tools(args: &Value, ctx: &ToolCtx<'_>) -> ToolOutcome {
             }
             "web" => packs.web = true,
             "media" => packs.media = true,
-            "reverse" => {
-                if policy.reverse_enabled {
-                    packs.reverse = true;
-                } else {
-                    refused.push("reverse (turned off in settings)".into());
-                    continue;
-                }
-            }
             "plugins" => packs.plugins = true,
-            "mods" => packs.mods = true,
             "catalog" => {
                 show_catalog = true;
                 continue;
@@ -385,12 +355,8 @@ fn tool_load_tools(args: &Value, ctx: &ToolCtx<'_>) -> ToolOutcome {
                 packs.git_write = true;
                 packs.explore = true;
                 packs.media = true;
-                packs.mods = true;
                 if policy.browse_enabled {
                     packs.browse = true;
-                }
-                if policy.reverse_enabled {
-                    packs.reverse = true;
                 }
                 if policy.shell_automation {
                     packs.terminal = true;
@@ -419,7 +385,7 @@ fn tool_load_tools(args: &Value, ctx: &ToolCtx<'_>) -> ToolOutcome {
         let mut names = Vec::new();
         for pack in &added {
             if pack == "all" || pack == "*" {
-                for pack_name in ["workspace", "terminal", "git", "browse", "web", "media", "reverse", "plugins", "mods"] {
+                for pack_name in ["workspace", "terminal", "git", "browse", "web", "media", "plugins"] {
                     names.extend(crate::agent::tools::schema::tool_names_for_pack(pack_name));
                 }
             } else {
@@ -442,7 +408,7 @@ fn tool_load_tools(args: &Value, ctx: &ToolCtx<'_>) -> ToolOutcome {
     }
     if !refused.is_empty() {
         msg.push_str(&format!(
-            " Refused: {}. Known packs: workspace, terminal, git, browse, web, media, reverse, plugins, mods, catalog, all.",
+            " Refused: {}. Known packs: workspace, terminal, git, browse, web, media, plugins, catalog, all.",
             refused.join(", ")
         ));
     }

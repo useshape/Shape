@@ -79,18 +79,6 @@ pub fn all_tools_for_family(family: ModelFamily) -> Vec<Value> {
         edit_image(),
         save_media(),
         send_file(),
-        re_catalog(),
-        re_identify(),
-        re_inspect(),
-        re_strings(),
-        re_disassemble(),
-        re_functions(),
-        re_callgraph(),
-        re_extract(),
-        mod_scan(),
-        mod_create(),
-        mod_verify(),
-        mod_mashup(),
         finish(),
     ]);
     tools
@@ -260,7 +248,7 @@ impl SteerPacks {
             mods: false,
             explore: false,
             git_write: false,
-            hint: "Text like a person. Split a longer answer with a line that is only ---. Never paste tool tags. No markdown. Files and shell stay in the chat folder. Do not touch the open code project. Call load_tools for media, browse, reverse, or mods packs if you need them.".to_string(),
+            hint: "Text like a person. Split a longer answer with a line that is only ---. Never paste tool tags. No markdown. Files and shell stay in the chat folder. Do not touch the open code project. Call load_tools for media or browse if you need them.".to_string(),
         }
     }
 }
@@ -301,12 +289,9 @@ fn steer_pack_for(name: &str) -> Option<&'static str> {
         | "git_worktree" => Some("git_write"),
         "run_terminal" | "wait" => Some("terminal"),
         "generate_svg" | "generate_image" | "generate_audio" | "edit_image" | "save_media"
-        | "inspect_computer" | "show_images" | "screenshot_desktop" | "system_diagnostics"
+        | "inspect_computer" | "show_images" | "system_diagnostics"
         | "profile_processes" | "inspect_ports" | "inspect_sqlite" | "inspect_archive"
         | "inspect_font" | "render_design_previews" => Some("media"),
-        "re_catalog" | "re_identify" | "re_inspect" | "re_strings" | "re_disassemble"
-        | "re_functions" | "re_callgraph" | "re_extract" => Some("reverse"),
-        "mod_scan" | "mod_create" | "mod_verify" | "mod_mashup" => Some("mods"),
         _ => None,
     }
 }
@@ -423,13 +408,6 @@ pub fn apply_talk_tools(tools: Vec<Value>) -> Vec<Value> {
         "generate_audio",
         "save_media",
         "send_file",
-        "re_catalog",
-        "re_identify",
-        "re_inspect",
-        "re_strings",
-        "re_disassemble",
-        "re_functions",
-        "re_callgraph",
         "show_images",
         "inspect_computer",
         "screenshot_desktop",
@@ -493,10 +471,7 @@ const MUTATING_TOOLS: &[&str] = &[
     "plugin_run",
     "edit_image",
     "save_media",
-    "re_extract",
     "mcp_call",
-    "mod_create",
-    "mod_mashup",
 ];
 
 fn is_mutating_tool(name: &str) -> bool {
@@ -547,17 +522,29 @@ pub fn include_adversarial_review(tools: &mut Vec<Value>) {
     insert_before_finish(tools, adversarial_review());
 }
 
+/// What each deferred pack is for. The model matches the request to this.
+/// The router does not.
+pub fn deferred_pack_guide() -> &'static str {
+    "Tools for the common case are already listed. If the request needs something that is not listed, call load_tools with that pack before you say you cannot do it.\n\
+explore: map or search this codebase, check that the work is finished, call an HTTP API, read a trace, or send a file.\n\
+browse: open a site, click through it, screenshot that page, or read its console and network. visit_url only fetches text and is not a browser.\n\
+media: draw or edit a picture, chart, icon, or sound, or inspect this machine (processes, ports, a local database, an archive, a font). screenshot_desktop is already listed. A capture or generated picture is a card in the chat.\n\
+plugins: do something in a connected app, such as chat, email, issues, or docs.\n\
+git: commit, branch, push, or recover commits lost after a checkout or merge. Status, diff, and log are already listed.\n\
+workspace, terminal, and web are already listed. catalog lists every tool name. all loads every pack this turn allows."
+}
+
 fn load_tools() -> Value {
     tool(
         "load_tools",
-        "Load packs that are not listed yet. git also loads commit and branch. explore loads the codebase map, threads, check_done, and extra host tools. Other packs: workspace, terminal, browse, web, media, reverse, plugins, mods. catalog lists them. all loads every allowed pack.",
+        deferred_pack_guide(),
         json!({
             "type": "object",
             "properties": {
                 "packs": {
                     "type": "array",
                     "items": {"type": "string"},
-                    "description": "workspace, terminal, git, explore, browse, web, media, reverse, plugins, mods, catalog, or all."
+                    "description": "workspace, terminal, git, explore, browse, web, media, plugins, catalog, or all."
                 }
             },
             "required": ["packs"],
@@ -569,7 +556,7 @@ fn load_tools() -> Value {
 fn load_skill() -> Value {
     tool(
         "load_skill",
-        "Load a built-in procedure (terminal, git, edits, browse, plan, review, reverse, mods) or a skill installed in .agents/skills. Pass catalog to list installed skills. A rule file is skill-name/rule-id.",
+        "Load a built-in procedure (terminal, git, edits, browse, plan, review) or a skill installed in .agents/skills. Pass catalog to list installed skills. A rule file is skill-name/rule-id.",
         json!({
             "type": "object",
             "properties": {
@@ -1322,7 +1309,7 @@ fn plugin_list() -> Value {
 fn plugin_search() -> Value {
     tool(
         "plugin_search",
-        "Look up a connected app for the user's request and return the data. Pass their ask (e.g. 'whats going on in my shape chat in slack'). If the result is already the data, answer from it. Only plugin_run when the result includes an exact plugin_run slug= line.",
+        "Find the one connected-app action for this request. It returns a recommended slug and that slug's arguments. Then plugin_run that slug once. Do not search again.",
         json!({
             "type": "object",
             "properties": {
@@ -1466,105 +1453,6 @@ fn send_file() -> Value {
     )
 }
 
-fn re_catalog() -> Value {
-    tool(
-        "re_catalog",
-        "List the built-in static analyzer: PE/ELF/Mach-O/WASM parsing, strings, x86/x64 disassembly, a partial lift, and a capped direct call graph. Nothing is executed.",
-        json!({ "type": "object", "properties": {}, "additionalProperties": false }),
-    )
-}
-
-fn re_path_tool(name: &str, description: &str, extra: Value) -> Value {
-    let mut props = extra;
-    if let Some(obj) = props.get_mut("properties") {
-        if let Some(map) = obj.as_object_mut() {
-            map.insert("path".into(), json!({"type": "string", "description": "Project-relative path to the file."}));
-        }
-    }
-    tool(name, description, props)
-}
-
-fn re_identify() -> Value {
-    re_path_tool(
-        "re_identify",
-        "Identify a file: format, SHA-256, size, entropy, magic. Static. Does not run the file.",
-        json!({ "type": "object", "properties": {}, "required": ["path"], "additionalProperties": false }),
-    )
-}
-
-fn re_inspect() -> Value {
-    re_path_tool(
-        "re_inspect",
-        "Parse PE, ELF, Mach-O, or WASM: sections, imports, exports, entry, CLR and certificate markers. Static. Does not run the file.",
-        json!({ "type": "object", "properties": {}, "required": ["path"], "additionalProperties": false }),
-    )
-}
-
-fn re_strings() -> Value {
-    re_path_tool(
-        "re_strings",
-        "Extract printable ASCII strings. Static.",
-        json!({
-            "type": "object",
-            "properties": {
-                "min_length": {"type": "integer", "minimum": 4, "maximum": 32}
-            },
-            "required": ["path"],
-            "additionalProperties": false
-        }),
-    )
-}
-
-fn re_disassemble() -> Value {
-    re_path_tool(
-        "re_disassemble",
-        "Disassemble x86/x64 at an RVA (default: entry) and lift that window. Unmodeled instructions stay as their mnemonic. Default 256 bytes, max 4096. Does not run the file.",
-        json!({
-            "type": "object",
-            "properties": {
-                "rva": {"type": "integer", "description": "Relative virtual address. Default: entry."},
-                "length": {"type": "integer", "description": "Byte window, default 256, max 4096."}
-            },
-            "required": ["path"],
-            "additionalProperties": false
-        }),
-    )
-}
-
-fn re_functions() -> Value {
-    re_path_tool(
-        "re_functions",
-        "List exports and, on x64 PE, functions from the exception directory. Static.",
-        json!({ "type": "object", "properties": {}, "required": ["path"], "additionalProperties": false }),
-    )
-}
-
-fn re_callgraph() -> Value {
-    re_path_tool(
-        "re_callgraph",
-        "Direct call edges decoded from entry, exports, and discovered functions. The scan is capped and says when it stopped. x86/x64 only.",
-        json!({ "type": "object", "properties": {}, "required": ["path"], "additionalProperties": false }),
-    )
-}
-
-fn re_extract() -> Value {
-    re_path_tool(
-        "re_extract",
-        "Copy a byte range or an uncompressed zip member into dest. Writes a file. Does not execute anything.",
-        json!({
-            "type": "object",
-            "properties": {
-                "dest": {"type": "string", "description": "Project-relative destination."},
-                "offset": {"type": "integer"},
-                "length": {"type": "integer"},
-                "member": {"type": "string", "description": "Stored zip member name."}
-            },
-            "required": ["path", "dest"],
-            "additionalProperties": false
-        }),
-    )
-}
-
 fn show_map() -> Value {
     tool(
         "show_map",
@@ -1692,72 +1580,6 @@ Needs a running local preview or debug port. Pass `path` (e.g. /stats) or `url` 
     )
 }
 
-fn mod_scan() -> Value {
-    tool(
-        "mod_scan",
-        "Fingerprint a game folder and name the existing loader to use (BepInEx, UE4SS, tModLoader, SMAPI, FiveM, ScriptHookVDotNet, Minecraft datapacks, and the other layouts this tool knows). Read-only. Call this before mod_create.",
-        json!({
-            "type": "object",
-            "properties": {
-                "path": {"type": "string", "description": "Project-relative game folder."}
-            },
-            "required": ["path"],
-            "additionalProperties": false
-        }),
-    )
-}
-
-fn mod_create() -> Value {
-    tool(
-        "mod_create",
-        "Write and install a mod in the loader mod_scan named. Uses that loader's files (Lua, datapack, fxmanifest, BepInEx plugin project, and so on). Does not inject a DLL or bypass anti-cheat. Refuses a folder that contains anti-cheat.",
-        json!({
-            "type": "object",
-            "properties": {
-                "path": {"type": "string", "description": "Project-relative game folder."},
-                "name": {"type": "string", "description": "Short mod name."},
-                "idea": {"type": "string", "description": "What the mod should do, in one sentence."}
-            },
-            "required": ["path", "name", "idea"],
-            "additionalProperties": false
-        }),
-    )
-}
-
-fn mod_verify() -> Value {
-    tool(
-        "mod_verify",
-        "Check an installed mod against the loader's layout: required files exist and contain the fields that loader reads. Returns one line per file.",
-        json!({
-            "type": "object",
-            "properties": {
-                "path": {"type": "string", "description": "Project-relative game folder."},
-                "name": {"type": "string", "description": "Mod name passed to mod_create."}
-            },
-            "required": ["path", "name"],
-            "additionalProperties": false
-        }),
-    )
-}
-
-fn mod_mashup() -> Value {
-    tool(
-        "mod_mashup",
-        "Install a passthrough mashup: a host mod and a guest mod that share one state file. This is the Universal Modder route for one game reacting to another. It does not embed a second game runtime. Both folders must scan to a known loader.",
-        json!({
-            "type": "object",
-            "properties": {
-                "host": {"type": "string", "description": "Project-relative host game folder."},
-                "guest": {"type": "string", "description": "Project-relative guest game folder."},
-                "name": {"type": "string", "description": "Short mashup name."},
-                "idea": {"type": "string", "description": "What the two mods should exchange."}
-            },
-            "required": ["host", "guest", "name", "idea"],
-            "additionalProperties": false
-        }),
-    )
-}
-
 fn mcp_search() -> Value {
     tool(
         "mcp_search",
@@ -1811,7 +1633,7 @@ fn adversarial_review() -> Value {
 fn screenshot_desktop() -> Value {
     tool(
         "screenshot_desktop",
-        "Capture the screen or one app window and attach the image. Use this to see an error in an app, including a window that is behind other windows. It does not focus, move, click, or restore anything. target window needs query (part of the window title). target screen captures the current display. Password managers are refused. The user must approve the capture.",
+        "Capture the screen or one app window. The chat shows the image as a card the user can open or download. Use this to see an error in an app, including a window that is behind other windows. It does not focus, move, click, or restore anything. target window needs query (part of the window title). target screen captures the current display. Password managers are refused. The user must approve the capture. Do not paste a script or only describe the image.",
         json!({
             "type": "object",
             "properties": {
@@ -2393,8 +2215,8 @@ mod tests {
             "tool schema tokens (chars/4): identity={identity} ask={ask} code={code} unconfident={unconf} jev_workspace={jev} full={full}"
         );
 
-        assert!(code_conf);
-        assert!(unconf_conf);
+        assert!(!code_conf, "extra packs come from classify, not a local guess");
+        assert!(!unconf_conf);
         assert_eq!(code_cap, Capability::Code);
         assert_ne!(id_cap, Capability::Plan);
         assert_ne!(ask_cap, Capability::Plan);
@@ -2409,7 +2231,7 @@ mod tests {
         assert_eq!(identity, ask, "every message uses the same tool list");
         assert!(
             code < full,
-            "confident code {code} toks vs full {full}"
+            "kernel code {code} toks vs full {full}"
         );
         assert!(
             unconf < full && jev < full,
@@ -2583,12 +2405,21 @@ mod tests {
                 );
             }
         }
-        assert!(catalog.contains("mod_scan"));
-        assert!(catalog.contains("mods"));
+        assert!(catalog.contains("screenshot_desktop"));
+        assert!(!catalog.contains("re_disassemble"));
+        assert!(!catalog.contains("mod_scan"));
     }
 
     #[test]
-    fn mods_pack_is_omitted_until_loaded() {
+    fn reverse_and_mod_tools_are_not_offered() {
+        let names = tool_names(&stable_tools(ModelFamily::OpenAi));
+        for name in &names {
+            assert!(!name.starts_with("re_"), "{name}");
+            assert!(!name.starts_with("mod_"), "{name}");
+        }
+        let guide = deferred_pack_guide();
+        assert!(!guide.contains("reverse:"));
+        assert!(!guide.contains("mods:"));
         let off = tool_names(&assemble_tools(
             ModelFamily::OpenAi,
             &SteerPacks {
@@ -2599,8 +2430,8 @@ mod tests {
                 git: false,
                 terminal: true,
                 media: false,
-                reverse: false,
-                mods: false,
+                reverse: true,
+                mods: true,
                 explore: false,
                 git_write: false,
                 hint: String::new(),
@@ -2608,34 +2439,8 @@ mod tests {
             "Code",
             false,
         ));
-        assert!(!off.contains(&"mod_create".to_string()));
-        assert!(off.contains(&"load_tools".to_string()));
-        let on = tool_names(&assemble_tools(
-            ModelFamily::OpenAi,
-            &SteerPacks {
-                mods: true,
-                ..SteerPacks {
-                    workspace: true,
-                    plugins: false,
-                    browse: false,
-                    web: false,
-                    git: false,
-                    terminal: true,
-                    media: false,
-                    reverse: false,
-                    mods: false,
-                    explore: false,
-                    git_write: false,
-                    hint: String::new(),
-                }
-            },
-            "Code",
-            false,
-        ));
-        assert!(on.contains(&"mod_scan".to_string()));
-        assert!(on.contains(&"mod_create".to_string()));
-        assert!(on.contains(&"mod_verify".to_string()));
-        assert!(on.contains(&"mod_mashup".to_string()));
+        assert!(off.contains(&"screenshot_desktop".to_string()));
+        assert!(!off.iter().any(|name| name.starts_with("re_") || name.starts_with("mod_")));
     }
 }
 

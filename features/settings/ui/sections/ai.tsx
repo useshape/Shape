@@ -447,15 +447,6 @@ export function AiSettingsPanel({
                         }}
                     />
                 </SettingRow>
-                <SettingRow title="Binary inspection" description="Read a binary's structure, strings, and x86 listing. Off until you turn it on.">
-                    <SettingSwitch
-                        checked={a.reverseEnabled}
-                        onChange={(on) => {
-                            updateSettingSection("ai", { reverseEnabled: on });
-                            void commands.updateTurnPolicy({ reverseEnabled: on });
-                        }}
-                    />
-                </SettingRow>
                 <SettingRow title="Network commands" description="The agent can use curl and similar tools to interact with the internet.">
                     <SettingSelect
                         value={a.networkCommands}
