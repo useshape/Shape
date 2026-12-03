@@ -178,7 +178,7 @@ export function ActionLine({
                     <Icon
                         icon={ChevronRight20Regular}
                         className={cn(
-                            "shrink-0 text-text-muted icon-sm transition-transform duration-[var(--transition-fast)] ease-[var(--ease-out)]",
+                            "shrink-0 text-text-muted icon-sm opacity-0 transition-[opacity,transform] duration-[var(--transition-fast)] ease-[var(--ease-out)] group-hover/line:opacity-100",
                             isOpen && "rotate-90",
                         )}
                     />

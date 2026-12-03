@@ -354,7 +354,7 @@ function EditApprovalRow({ block }: { block: Chunk }) {
                     <Icon
                         icon={ChevronRight20Regular}
                         className={cn(
-                            "shrink-0 text-text-muted opacity-50 transition-transform duration-[var(--transition-fast)] ease-[var(--ease-out)]",
+                            "shrink-0 text-text-muted icon-sm opacity-0 transition-[opacity,transform] duration-[var(--transition-fast)] ease-[var(--ease-out)] group-hover/line:opacity-100",
                             diffOpen && "rotate-90",
                         )}
                     />
