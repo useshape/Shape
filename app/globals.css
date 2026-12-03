@@ -11,19 +11,19 @@
   --surface-1: #181818;
   --surface-2: #1b1b1b;
   --surface-3: #202020;
-  --surface-4: #292929;
+  --surface-4: #1F1F1F;
   --settings-card: #2a2a2a;
 
   /* ── Role surfaces (Cursor-like: chrome recessed, canvas elevated) ── */
   --chrome: #1b1b1b;
-  --sidebar: #252525;
+  --sidebar: #1b1b1b;
   --editor: #1a1a1a;
   --base: #f2f2f2;
 
   /* Compat aliases for existing class names */
   --background: var(--chrome);
   --foreground: var(--base);
-  --panel: #1d1d1d;
+  --panel: #181818;
   --panel-secondary: var(--surface-2);
   --panel-active: rgba(255, 255, 255, 0.06);
   --panel-hover: rgba(255, 255, 255, 0.04);
@@ -41,8 +41,8 @@
   --text-active: #ffffff;
 
   /* ── Borders / stroke ──────────────────────────────────── */
-  --border: rgba(255, 255, 255, 0.116);
-  --border-subtle: rgba(255, 255, 255, 0.062);
+  --border: rgba(255, 255, 255, 0.068);
+  --border-subtle: rgba(255, 255, 255, 0.048);
   --border-secondary: rgba(255, 255, 255, 0.075);
   --stroke: 1px;
 
@@ -140,7 +140,7 @@
   --icon-lg: 20px;
 
   --chrome-height: 30px;
-  --titlebar-height: 34px;
+  --titlebar-height: 52px;
   --traffic-lights-inset: 0px;
   --statusbar-height: 33px;
 
@@ -1680,25 +1680,35 @@ html[data-chrome="macos"] [data-chrome-leading="true"] {
 .thread-links {
   position: relative;
   margin-left: 18px;
-  padding-left: 12px;
 }
-.thread-links::before {
+.thread-links > * {
+  position: relative;
+}
+/* Reddit-style elbow: the stem turns into each row instead of running straight past it. */
+.thread-links > *::before {
   content: "";
   position: absolute;
-  left: 0;
+  left: -12px;
   top: 0;
-  bottom: 0;
-  width: 2px;
+  width: 12px;
+  height: 50%;
+  border-left: 1.5px solid color-mix(in srgb, var(--border) 85%, transparent);
+  border-bottom: 1.5px solid color-mix(in srgb, var(--border) 85%, transparent);
+  border-bottom-left-radius: 10px;
   pointer-events: none;
-  background: linear-gradient(
-    to bottom,
-    transparent 0,
-    color-mix(in srgb, var(--border) 45%, transparent) 4px,
-    var(--border) 10px,
-    var(--border) calc(100% - 10px),
-    color-mix(in srgb, var(--border) 45%, transparent) calc(100% - 4px),
-    transparent 100%
-  );
+}
+.thread-links > :first-child::before {
+  top: -12px;
+  height: calc(50% + 12px);
+}
+.thread-links > *:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  left: -12px;
+  top: 50%;
+  bottom: -0.25rem;
+  border-left: 1.5px solid color-mix(in srgb, var(--border) 85%, transparent);
+  pointer-events: none;
 }
 
 /* Fade only after overflow is measured. Short labels stay solid. */

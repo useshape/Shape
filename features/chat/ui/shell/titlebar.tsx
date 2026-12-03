@@ -161,7 +161,7 @@ export function ChatTitlebar({
                     aria-label={terminalOpen ? "Hide terminal" : "Show terminal"}
                     aria-pressed={terminalOpen}
                     onClick={toggleTerminal}
-                    className="flex size-7 items-center justify-center rounded-md text-text-muted hover:bg-panel-hover hover:text-text-primary data-[active=true]:text-text-primary"
+                    className="flex size-12 items-center justify-center bg-sidebar border border-border-subtle rounded-full text-text-muted hover:bg-panel-hover hover:text-text-primary data-[active=true]:text-text-primary"
                     data-active={terminalOpen}
                 >
                     <Icon icon={PanelBottom20Filled} />
@@ -190,7 +190,7 @@ export function ChatTitlebar({
     };
 
     const chatCrumb = subagents.length > 0 ? (
-        <li className="flex min-w-0 items-center">
+        <li className="flex min-w-0 items-center ">
             <DropdownMenu open={threadMenuOpen} onOpenChange={setThreadMenuOpen}>
                 <DropdownMenuTrigger asChild>
                     <button
@@ -245,8 +245,11 @@ export function ChatTitlebar({
     );
 
     const crumb = (
-        <div className="flex h-full min-w-0 flex-1 items-center overflow-hidden">
-            <div className="min-w-0 shrink-0" data-no-drag>
+        <>
+            <div
+                className="pointer-events-auto max-w-[min(36rem,calc(100%-26rem))] rounded-full bg-sidebar border border-border-subtle px-3 py-2"
+                data-no-drag
+            >
                 <Breadcrumb className="w-auto min-w-0 max-w-full overflow-hidden" aria-label="Project">
                     {repo ? (
                         <BreadcrumbItem onClick={() => window.dispatchEvent(new Event("shape-open-project-pick"))}>
@@ -255,7 +258,7 @@ export function ChatTitlebar({
                     ) : null}
                     {chatCrumb}
                     {subagentTitle ? (
-                        <BreadcrumbItem current className="min-w-0 max-w-[24rem]">
+                        <BreadcrumbItem current className="min-w-0 max-w-[24rem] ">
                             <span className="flex min-w-0 items-center gap-1.5">
                                 {subagentBusy ? <ActivityOrb label="Working" className="shrink-0" /> : null}
                                 <RevealName text={subagentTitle} appear className="min-w-0 truncate" />
@@ -274,9 +277,8 @@ export function ChatTitlebar({
                     ) : null}
                 </Breadcrumb>
             </div>
-            <div className="h-full min-w-4 flex-1" data-tauri-drag-region />
             {actionsSlot && actionsSlot.isConnected ? createPortal(actions, actionsSlot) : null}
-        </div>
+        </>
     );
 
     if (!tabsSlot || !tabsSlot.isConnected) return null;

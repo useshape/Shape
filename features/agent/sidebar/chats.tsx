@@ -6,7 +6,6 @@ import { Copy20Regular } from "@fluentui/react-icons/headless/svg/copy";
 import { Delete20Filled } from "@fluentui/react-icons/headless/svg/delete";
 import { Edit20Regular } from "@fluentui/react-icons/headless/svg/edit";
 import { Filter20Regular } from "@fluentui/react-icons/headless/svg/filter";
-import { Document20Regular } from "@fluentui/react-icons/headless/svg/document";
 import { FolderOpen20Regular } from "@fluentui/react-icons/headless/svg/folder-open";
 import { MailInbox20Regular } from "@fluentui/react-icons/headless/svg/mail-inbox";
 import { MoreHorizontal20Regular } from "@fluentui/react-icons/headless/svg/more-horizontal";
@@ -64,12 +63,10 @@ import {
     hydrateSubagentsFromConversations,
     resetSubagentsForParent,
     subagentDisplayTitle,
-    subagentFileName,
     subscribeSubagents,
     type SubagentCard,
 } from "@/features/agent/subagents/store";
 import { listen } from "@tauri-apps/api/event";
-import { FileIcon } from "@/components/ui/file-icon";
 import { ScrollArea } from "@/components/ui/scroll";
 import { isMockChatId, mockChatIsUnread, mockConversations, useMockChats } from "@/lib/dev/mock-chats";
 type ChatSort = "recent" | "oldest" | "name-asc" | "name-desc";
@@ -132,39 +129,6 @@ function HeaderIconBtn({
     );
 }
 
-function nestedDot(status: string, phase?: string): string {
-    if (status === "error") return "bg-error";
-    if (status === "cancelled") return "bg-text-muted";
-    if (status === "done") return "bg-success";
-    if (phase === "reviewing") return "bg-warning";
-    return "bg-accent";
-}
-
-const CODE_FILE = /\.(py|pyi|rs|go|ts|tsx|js|jsx|mjs|cjs|css|scss|html|json|toml|md|sql|vue|svelte|java|kt|cs|cpp|c|h|rb|php|swift|sh|yml|yaml|xml)$/i;
-
-function ThreadMark({ card }: { card: SubagentCard }) {
-    const file = subagentFileName(card);
-    const code = Boolean(file && CODE_FILE.test(file));
-    const about = `${card.activity ?? ""} ${card.task ?? ""} ${card.title ?? ""}`.toLowerCase();
-    const plain = /search|research|web|browse|look/.test(about) ? Search20Regular : Document20Regular;
-    return (
-        <span className="relative z-[2] inline-flex size-4 shrink-0 items-center justify-center">
-            {code && file ? (
-                <FileIcon name={file} className="size-4" />
-            ) : (
-                <Icon icon={plain} className="size-4 text-text-muted" />
-            )}
-            <span
-                className={cn(
-                    "absolute -right-0.5 -bottom-0.5 size-1.5 rounded-full ring-2 ring-sidebar",
-                    nestedDot(card.status, card.phase),
-                )}
-                aria-hidden
-            />
-        </span>
-    );
-}
-
 export function ThreadReplies({
     cards,
     color,
@@ -177,22 +141,22 @@ export function ThreadReplies({
     return (
         <div className="thread-links relative z-0">
             {cards.map((card) => (
-                <button
-                    key={`s-${card.id}`}
-                    type="button"
-                    onClick={() => onOpen(card.id)}
-                    className={cn(
-                        "relative flex h-9 w-full items-center gap-2 squircle-2xl mt-1 pr-2 text-left text-sm text-text-secondary",
-                        color
-                            ? "hover:bg-[color-mix(in_oklch,var(--chat-tint)_16%,transparent)] hover:text-text-primary"
-                            : "hover:bg-panel-hover hover:text-text-primary",
-                    )}
-                >
-                    <ThreadMark card={card} />
-                    <span className="block min-w-0 flex-1 truncate text-sm">
-                        <RevealName text={subagentDisplayTitle(card)} appear={sidebarNamesReady} />
-                    </span>
-                </button>
+                <div key={`s-${card.id}`} className="relative mt-0.5">
+                    <button
+                        type="button"
+                        onClick={() => onOpen(card.id)}
+                        className={cn(
+                            "relative flex h-8 w-full items-center squircle-2xl pr-2 pl-1 text-left text-sm text-text-secondary",
+                            color
+                                ? "hover:bg-[color-mix(in_oklch,var(--chat-tint)_16%,transparent)] hover:text-text-primary"
+                                : "hover:bg-panel-hover hover:text-text-primary",
+                        )}
+                    >
+                        <span className="block min-w-0 flex-1 truncate text-sm">
+                            <RevealName text={subagentDisplayTitle(card)} appear={sidebarNamesReady} />
+                        </span>
+                    </button>
+                </div>
             ))}
         </div>
     );
@@ -319,7 +283,7 @@ function ChatRow({
     return (
         <div
             className={cn(
-                "flex flex-col overflow-hidden",
+                "flex flex-col overflow-visible",
                 color && "bg-[color-mix(in_oklch,var(--chat-tint)_22%,transparent)] text-text-primary",
                 color && active && "bg-[color-mix(in_oklch,var(--chat-tint)_30%,transparent)]",
             )}

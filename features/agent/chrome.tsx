@@ -61,7 +61,7 @@ function Btn({
                 disabled={disabled}
                 onClick={onClick}
                 className={cn(
-                    "flex size-7 items-center justify-center rounded-md text-text-muted press-spring",
+                    "flex size-12 mx-2 items-center justify-center rounded-full bg-sidebar border border-border-subtle text-text-muted press-spring",
                     "hover:bg-panel-hover hover:text-text-primary",
                     active && "text-text-primary",
                     "disabled:pointer-events-none disabled:text-text-disabled",
@@ -118,10 +118,10 @@ export function AgentChrome({
             ) : null}
             <div
                 id={AGENT_TABS_SLOT}
-                className="relative z-10 flex h-full min-w-0 flex-1 items-center overflow-hidden pl-3"
+                className="pointer-events-none absolute inset-0 z-10 flex items-start justify-center px-6 pt-2"
             />
 
-            <div className="relative z-10 ml-auto flex shrink-0 items-center gap-0.5 px-1" data-no-drag>
+            <div className="relative z-30 ml-auto flex shrink-0 items-center gap-0.5 px-1" data-no-drag>
                 <div id={AGENT_CHROME_ACTIONS_SLOT} className="flex items-center gap-0.5" />
                 {showRightToggle ? (
                     <Btn

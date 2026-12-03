@@ -739,9 +739,6 @@ export function CommandPalette() {
                                         onClick={() => runAction(action)}
                                     >
                                         <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden">
-                                            {action.reply ? (
-                                                <span data-thread-dot="" className="relative z-[2] size-2.5 shrink-0 squircle-md bg-accent" aria-hidden />
-                                            ) : null}
                                             {(browse && (filterTab === "files" || action.id.startsWith("file:"))) || mode === "files" ? (
                                                 <FileIcon name={action.icon || action.label} className="h-4 w-4 shrink-0 opacity-70" />
                                             ) : null}
@@ -756,7 +753,7 @@ export function CommandPalette() {
                                                 <span className="flex size-4 shrink-0 items-center justify-center">
                                                     {action.iconNode}
                                                 </span>
-                                            ) : !browse && action.icon ? (
+                                            ) : !browse && action.icon && !action.reply ? (
                                                 <FileIcon name={action.icon} className="h-4 w-4 shrink-0 opacity-70" />
                                             ) : null}
                                             <span className="min-w-0 truncate text-sm">{action.label}</span>
