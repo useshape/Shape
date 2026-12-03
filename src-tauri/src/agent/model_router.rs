@@ -11,10 +11,6 @@
 /** Fast included model used for Auto and auxiliary work (titles, explore, etc.). */
 pub const MODEL_FAST: &str = "deepseek/deepseek-v4-flash";
 
-/// Cheap code-understanding model reserved for overview helpers.
-#[allow(dead_code)]
-pub const MODEL_OVERVIEW: &str = MODEL_FAST;
-
 /// Cheap vision pass that *describes* images for [`MODEL_FAST`]. The website
 /// picks this slug when `X-Shape-Feature: caption` — do not send it from the client.
 pub const MODEL_IMAGE_CAPTION: &str = "google/gemini-2.5-flash-lite";
@@ -74,13 +70,6 @@ pub fn proxy_model_id(selected: &str) -> String {
     }
 }
 
-#[allow(dead_code)]
-pub fn normalize_model_with_images(model: &str, has_images: bool) -> String {
-    let _ = has_images;
-    // Auto always stays on the cheap text model. Images are captioned separately.
-    normalize_model(model)
-}
-
 pub fn is_auto_selection(model: &str) -> bool {
     matches!(model.trim(), "auto" | "openrouter/auto")
 }
@@ -88,14 +77,6 @@ pub fn is_auto_selection(model: &str) -> bool {
 /// Model id for the in-editor single-file rewrite. Always Shape Auto (included).
 pub fn editor_rewrite_model() -> &'static str {
     "auto"
-}
-
-#[allow(dead_code)]
-pub fn mode_wants_vision(mode: &str) -> bool {
-    matches!(
-        mode.trim().to_ascii_lowercase().as_str(),
-        "visual" | "design" | "code" | "review" | "agent"
-    )
 }
 
 /// True when content has an `<attached_image>` tag that carries a `data:` URL.
@@ -220,11 +201,6 @@ mod tests {
         assert_eq!(normalize_model("auto"), MODEL_FAST);
         assert_eq!(normalize_model("openrouter/auto"), MODEL_FAST);
         assert_eq!(normalize_model("anthropic/claude-sonnet-4"), "anthropic/claude-sonnet-4");
-        assert_eq!(
-            normalize_model_with_images("auto", true),
-            MODEL_FAST
-        );
-        assert_eq!(normalize_model_with_images("auto", false), MODEL_FAST);
         assert_eq!(proxy_model_id("auto"), "auto");
         assert_eq!(proxy_model_id("openrouter/auto"), "auto");
         assert_eq!(
@@ -282,10 +258,7 @@ mod tests {
 
     #[test]
     fn auto_with_images_stays_on_fast_text_model() {
-        assert_eq!(
-            normalize_model_with_images("auto", true),
-            MODEL_FAST
-        );
+        assert_eq!(normalize_model("auto"), MODEL_FAST);
         assert_ne!(MODEL_IMAGE_CAPTION, MODEL_FAST);
         assert!(!model_accepts_images(MODEL_FAST));
         assert!(model_accepts_images(MODEL_IMAGE_CAPTION));
@@ -316,22 +289,4 @@ mod tests {
         ));
     }
 
-    #[test]
-    fn modes_with_screenshot_tool_do_not_swap_auto_to_caption_model() {
-        assert!(mode_wants_vision("code"));
-        assert!(mode_wants_vision("Visual"));
-        assert!(mode_wants_vision("design"));
-        assert!(mode_wants_vision("review"));
-        assert!(mode_wants_vision("agent"));
-        assert!(!mode_wants_vision("ask"));
-        assert!(!mode_wants_vision("plan"));
-        assert_eq!(
-            normalize_model_with_images("auto", mode_wants_vision("code")),
-            MODEL_FAST
-        );
-        assert_eq!(
-            normalize_model_with_images("auto", mode_wants_vision("ask")),
-            MODEL_FAST
-        );
-    }
 }
