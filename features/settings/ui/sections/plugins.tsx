@@ -739,13 +739,13 @@ export function PluginsSettingsView() {
                         onDisconnect={() => void disconnect(openPlugin)}
                     />
                 ) : (
-                    <div className="mx-auto w-full max-w-5xl">
-                        <div className="relative">
+                    <div className="mx-auto w-full max-w-7xl">
+                        <div className="relative flex h-[36rem] flex-col items-center justify-center">
                             <div
-                                className="pointer-events-none absolute inset-x-0 top-0 h-[28rem] overflow-hidden"
+                                className="pointer-events-none absolute inset-0 overflow-hidden"
                                 style={{
-                                    maskImage: "linear-gradient(to bottom, #000 42%, transparent)",
-                                    WebkitMaskImage: "linear-gradient(to bottom, #000 42%, transparent)",
+                                    maskImage: "linear-gradient(to bottom, #000 55%, transparent)",
+                                    WebkitMaskImage: "linear-gradient(to bottom, #000 55%, transparent)",
                                 }}
                             >
                                 <SphereOrbit
@@ -754,13 +754,13 @@ export function PluginsSettingsView() {
                                     className="absolute inset-0"
                                 />
                             </div>
-                            <div ref={heroHoleRef} className="relative z-10 mx-auto flex w-full max-w-xl flex-col items-center px-2 pt-16 pb-6">
-                                <h1 className="text-center text-4xl font-medium leading-[1.15] text-text-primary">
+                            <div ref={heroHoleRef} className="relative z-10 mx-auto flex w-full max-w-xl flex-col items-center px-2">
+                                <h1 className="text-center text-5xl font-regular leading-[1.15] tracking-tight text-text-primary">
                                     Explore what people are
                                     <br />
                                     using for skills
                                 </h1>
-                                <div className="relative mt-8 flex h-14 w-full items-center gap-2 squircle-2xl border border-border-subtle bg-surface-2 pr-2">
+                                <div className="relative mt-8 flex h-14 w-full items-center gap-2 rounded-full bg-surface-3 px-2.5">
                                     <div className="relative min-w-0 flex-1">
                                         <SearchInput
                                             borderless

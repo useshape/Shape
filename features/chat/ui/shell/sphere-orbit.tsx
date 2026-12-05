@@ -1,11 +1,11 @@
 "use client";
 
 import { useEffect, useRef, useState, type RefObject } from "react";
+import { createPortal } from "react-dom";
 import { cn } from "@/lib/utils";
 
 /**
- * Orbit layout. Change these to resize the rings.
- * Every ring is always drawn. If the outer one would leave the chat, they all scale together.
+ * Orbit layout. Radii are fixed pixels and do not follow the window size.
  * Rings share one speed. `direction` may flip; the clock does not.
  */
 const ORBIT = {
@@ -13,19 +13,23 @@ const ORBIT = {
     cardHeight: 44,
     opacity: 0.5,
     speed: 0.06,
-    /** Empty space between a card and the chat edges, including the top. */
-    edgeInset: 52,
-    /** Empty space between the heading/composer and the first ring. */
-    centerGap: 48,
+    /** Radius of the first ring, in pixels. */
+    innerRadius: 420,
     /** Empty space between one ring and the next. */
     ringGap: 72,
     yaw: 26,
     pitch: 15,
+    /** How much of the outer radius fades, from 0 to 1. Larger starts the fade further in. */
+    fadeBend: 0.34,
+    /** Fade curve. 1 is a straight ramp. Higher stays solid longer, then softens. */
+    fadeSmooth: 1.8,
     rings: [
         { count: 10, direction: 1 },
         { count: 14, direction: -1 },
         { count: 18, direction: 1 },
         { count: 22, direction: -1 },
+        { count: 26, direction: 1 },
+        { count: 30, direction: -1 },
     ],
 } as const;
 
@@ -104,13 +108,19 @@ function PageCard({ kind, src }: { kind: number; src?: string }) {
 export function SphereOrbit({
     holeRef,
     query = "",
+    bleedTop = false,
     className,
 }: {
     holeRef: RefObject<HTMLDivElement | null>;
     query?: string;
+    /** Draw through the breadcrumb bar instead of stopping at its lower edge. */
+    bleedTop?: boolean;
     className?: string;
 }) {
+    const anchorRef = useRef<HTMLDivElement>(null);
     const rootRef = useRef<HTMLDivElement>(null);
+    const panelRef = useRef<HTMLElement | null>(null);
+    const [panel, setPanel] = useState<HTMLElement | null>(null);
     const cardRefs = useRef<Array<HTMLDivElement | null>>([]);
     const [photos, setPhotos] = useState<string[]>([]);
     const defaultQuery = useRef(DEFAULT_QUERIES[Math.floor(Math.random() * DEFAULT_QUERIES.length)] ?? DEFAULT_QUERIES[0]);
@@ -133,6 +143,14 @@ export function SphereOrbit({
     }, [query]);
 
     useEffect(() => {
+        if (!bleedTop) return;
+        const found = anchorRef.current?.closest("[data-agent-panel]");
+        if (!(found instanceof HTMLElement)) return;
+        panelRef.current = found;
+        setPanel(found);
+    }, [bleedTop]);
+
+    useEffect(() => {
         const root = rootRef.current;
         if (!root) return;
         const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -143,29 +161,26 @@ export function SphereOrbit({
 
         const place = (dt: number) => {
             const hole = holeRef.current;
+            const host = panelRef.current;
+            const anchor = anchorRef.current;
+            if (bleedTop && host && anchor?.parentElement) {
+                const hostBox = host.getBoundingClientRect();
+                const stageBox = anchor.parentElement.getBoundingClientRect();
+                root.style.left = `${stageBox.left - hostBox.left}px`;
+                root.style.width = `${stageBox.width}px`;
+                root.style.top = "0px";
+                root.style.height = `${stageBox.bottom - hostBox.top}px`;
+            }
             const bounds = root.getBoundingClientRect();
             if (!hole || bounds.width < 8 || bounds.height < 8) return;
             const holeBox = hole.getBoundingClientRect();
             const cx = holeBox.left + holeBox.width / 2 - bounds.left;
             const cy = holeBox.top + holeBox.height / 2 - bounds.top;
+            const radii = ORBIT.rings.map((_, index) => ORBIT.innerRadius + index * ORBIT.ringGap);
+            const outer = radii[radii.length - 1] ?? ORBIT.innerRadius;
             root.style.perspectiveOrigin = `${cx}px ${cy}px`;
-            const holeRx = holeBox.width / 2;
-            const holeRy = holeBox.height / 2;
-            const reach = Math.hypot(ORBIT.cardWidth, ORBIT.cardHeight) / 2;
-            const tilt = Math.ceil(reach * Math.sin((Math.max(ORBIT.yaw, ORBIT.pitch) * Math.PI) / 180));
-            const minInner = Math.hypot(holeRx, holeRy) + reach + ORBIT.centerGap;
-            const fit = Math.min(
-                cx - ORBIT.cardWidth / 2 - ORBIT.edgeInset - tilt,
-                bounds.width - cx - ORBIT.cardWidth / 2 - ORBIT.edgeInset - tilt,
-                cy - ORBIT.cardHeight / 2 - ORBIT.edgeInset - tilt,
-                bounds.height - cy - ORBIT.cardHeight / 2 - ORBIT.edgeInset - tilt,
-            );
-            const steps = Math.max(1, ORBIT.rings.length - 1);
-            const outer = Math.max(reach + 24, fit);
-            const room = Math.max(0, outer - minInner);
-            const ringGap = Math.min(ORBIT.ringGap, room / steps);
-            const inner = outer - steps * ringGap;
-            const radii = ORBIT.rings.map((_, index) => inner + index * ringGap);
+            const fadeBend = Math.min(0.95, Math.max(0, ORBIT.fadeBend));
+            const fadeStart = outer * (1 - fadeBend);
             clock += ORBIT.speed * dt;
 
             for (let itemIndex = 0; itemIndex < ITEMS.length; itemIndex++) {
@@ -179,7 +194,12 @@ export function SphereOrbit({
                 const y = cy + Math.sin(theta) * radius;
                 const yaw = Math.cos(theta) * ORBIT.yaw;
                 const pitch = -Math.sin(theta) * ORBIT.pitch;
-                node.style.opacity = String(ORBIT.opacity);
+                let edge = 1;
+                if (fadeBend > 0 && radius > fadeStart) {
+                    const t = (radius - fadeStart) / Math.max(1, outer - fadeStart);
+                    edge = (1 - t) ** ORBIT.fadeSmooth;
+                }
+                node.style.opacity = String(ORBIT.opacity * edge);
                 node.style.zIndex = String(100 + item.ring);
                 node.style.transform =
                     `translate(${(x - ORBIT.cardWidth / 2).toFixed(1)}px, ${(y - ORBIT.cardHeight / 2).toFixed(1)}px) ` +
@@ -206,12 +226,12 @@ export function SphereOrbit({
             window.cancelAnimationFrame(raf);
             observer.disconnect();
         };
-    }, [holeRef]);
+    }, [bleedTop, holeRef, panel]);
 
-    return (
+    const layer = (
         <div
             ref={rootRef}
-            className={cn("pointer-events-none", className)}
+            className={cn("pointer-events-none", bleedTop && panel ? "absolute z-0" : className)}
             style={{ perspective: "980px" }}
             aria-hidden
         >
@@ -227,6 +247,21 @@ export function SphereOrbit({
                     <PageCard kind={item.kind} src={photos.length > 0 ? photos[item.kind % photos.length] : undefined} />
                 </div>
             ))}
+        </div>
+    );
+
+    if (bleedTop && panel) {
+        return (
+            <>
+                <div ref={anchorRef} className="pointer-events-none absolute inset-0" />
+                {createPortal(layer, panel)}
+            </>
+        );
+    }
+
+    return (
+        <div ref={anchorRef} className="contents">
+            {layer}
         </div>
     );
 }

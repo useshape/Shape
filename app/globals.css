@@ -48,7 +48,7 @@
 
   /* ── Actions ───────────────────────────────────────────── */
   /* Deliberate brand accent (not an accidental indigo default) */
-  --accent: #3946FF;
+  --accent: #283eff;
   /* Private-window purple. Dark chrome; light theme overrides below. */
   --incognito: #a200ff83;
   --incognito-fg: #fae3ff;

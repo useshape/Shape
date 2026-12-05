@@ -1,12 +1,11 @@
 "use client";
 
 import { useState } from "react";
-import { Checkmark20Regular } from "@fluentui/react-icons/headless/svg/checkmark";
 import { Clock20Regular } from "@fluentui/react-icons/headless/svg/clock";
-import { Dismiss20Regular } from "@fluentui/react-icons/headless/svg/dismiss";
 import { Key20Regular } from "@fluentui/react-icons/headless/svg/key";
 import { Icon } from "@/components/ui/icon";
 import { commands } from "@/lib/backend";
+import { Button, ButtonBase } from "@/components/ui/button";
 import { grantTaskAccess, policyForScope } from "@/features/chat/lib/task-grant";
 import { cn } from "@/lib/utils";
 
@@ -22,7 +21,7 @@ function LineText({ text }: { text: string }) {
                 if (!chip) return <span key={index}>{part}</span>;
                 const label = part.replace(/^`|`$/g, "");
                 return (
-                    <span key={index} className="mx-0.5 rounded-md bg-surface-0 px-1.5 py-0.5 text-text-secondary">
+                    <span key={index} className="mx-0.5 squircle-md bg-panel-hover px-1.5 py-0.5 text-text-secondary">
                         {label}
                     </span>
                 );
@@ -89,7 +88,7 @@ export function AccessRequestCard({
     };
 
     return (
-        <div className="my-2 max-w-xl rounded-2xl border border-border-subtle bg-surface-2 p-4 text-text-primary">
+        <div className="my-2 w-170 squircle-2xl border border-border-subtle/50 bg-surface-3 p-3 text-text-primary">
             <div className="flex items-start gap-3">
                 <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-surface-4 text-text-secondary">
                     <Icon icon={Key20Regular} />
@@ -99,13 +98,12 @@ export function AccessRequestCard({
                     {body ? <p className="mt-1 text-sm text-text-muted">{body}</p> : null}
                 </div>
             </div>
-            <div className="mt-3 rounded-xl bg-surface-3 px-3 py-2.5 text-sm">
+            <div className="mt-1 text-sm">
                 {can.length > 0 ? (
                     <div className="flex flex-col gap-1.5">
                         <div className="text-text-muted">Can</div>
                         {can.map((line) => (
                             <div key={line} className="flex items-start gap-2">
-                                <Icon icon={Checkmark20Regular} className="mt-0.5 shrink-0 text-success" />
                                 <span>
                                     <LineText text={line} />
                                 </span>
@@ -118,7 +116,6 @@ export function AccessRequestCard({
                         <div className="text-text-muted">Can&apos;t</div>
                         {cant.map((line) => (
                             <div key={line} className="flex items-start gap-2 text-text-secondary">
-                                <Icon icon={Dismiss20Regular} className="mt-0.5 shrink-0 text-text-muted" />
                                 <span>
                                     <LineText text={line} />
                                 </span>
@@ -138,20 +135,20 @@ export function AccessRequestCard({
                     </span>
                 ) : (
                     <>
-                        <button
-                            type="button"
-                            className="text-sm text-text-secondary hover:text-text-primary"
+                        <Button
+                            variant="secondary"
+                            size="lg"
                             onClick={() => finish("denied")}
                         >
                             Deny
-                        </button>
-                        <button
-                            type="button"
-                            className="rounded-full bg-white px-3 py-1.5 text-sm font-medium text-black hover:bg-white/90"
+                        </Button>
+                        <Button
+                            variant="default"
+                            size="lg"
                             onClick={() => finish("granted")}
                         >
                             Grant access
-                        </button>
+                        </Button>
                     </>
                 )}
             </div>

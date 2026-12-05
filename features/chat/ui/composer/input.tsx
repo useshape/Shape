@@ -85,7 +85,7 @@ import { SplitSpinner } from "@/components/ui/split-spinner";
 import { estimateSendCredits, type PredictorPacks } from "@/lib/chat/estimate-tokens";
 import { loadSteerExtras } from "@/lib/chat/steer-preview";
 import { ContextChip, MentionChipIcon, WorkflowChipIcon } from "../message/context-chip";
-import { effortsForModel, type ReasoningEffort } from "./reasoning-effort";
+import { effortDisplayLabel, effortsForModel, type ReasoningEffort } from "./reasoning-effort";
 import { ShapeAutoIcon } from "@/lib/ui/provider-icon";
 import { WorkerMark } from "@/features/agent/sidebar/worker-mark";
 import { Add20Filled } from "@fluentui/react-icons";
@@ -224,15 +224,7 @@ function intelligenceFor(id: string): number | undefined {
     return hit?.[1];
 }
 
-const ModelTooltip = ({
-    model,
-    effort,
-    onEffort,
-}: {
-    model: ModelInfo;
-    effort?: ReasoningEffort;
-    onEffort?: (effort: ReasoningEffort) => void;
-}) => {
+const ModelTooltip = ({ model }: { model: ModelInfo }) => {
     const ctx = formatContextWindow(model.contextWindow);
     const cost = estimateCredits(model);
     const quality = intelligenceFor(model.id);
@@ -277,29 +269,6 @@ const ModelTooltip = ({
                     </div>
                 </div>
             ) : null}
-            {onEffort ? (
-                <div className="mt-1 flex flex-wrap gap-1 border-t border-border-subtle pt-2">
-                    {effortsForModel(model.id).map((stop) => (
-                        <button
-                            key={stop.value}
-                            type="button"
-                            className={cn(
-                                "rounded-full px-2 py-0.5 text-xs",
-                                effort === stop.value
-                                    ? "bg-white text-black"
-                                    : "bg-white/8 text-text-secondary hover:text-text-primary",
-                            )}
-                            onClick={(event) => {
-                                event.preventDefault();
-                                event.stopPropagation();
-                                onEffort(stop.value);
-                            }}
-                        >
-                            {stop.label}
-                        </button>
-                    ))}
-                </div>
-            ) : null}
         </div>
     );
 };
@@ -310,16 +279,12 @@ const ModelItem = ({
     onSelect,
     disabled = false,
     disabledReason,
-    effort,
-    onEffort,
 }: {
     model: ModelInfo,
     isSelected: boolean,
     onSelect: (id: string) => void,
     disabled?: boolean,
     disabledReason?: string,
-    effort?: ReasoningEffort,
-    onEffort?: (effort: ReasoningEffort) => void,
 }) => {
     const unavailableTooltip =
         disabledReason ??
@@ -331,12 +296,12 @@ const ModelItem = ({
             align="start"
             sideOffset={6}
             delayDuration={200}
-            className={disabled ? "px-2.5 py-2" : "pointer-events-auto p-0!"}
+            className={disabled ? "px-2.5 py-2" : "p-0!"}
             content={
                 disabled ? (
                     <span className="text-xs leading-snug text-text-secondary">{unavailableTooltip}</span>
                 ) : (
-                    <ModelTooltip model={model} effort={effort} onEffort={onEffort} />
+                    <ModelTooltip model={model} />
                 )
             }
         >
@@ -572,8 +537,6 @@ export function ChatInput({
     hideModeSelect: _hideModeSelect = false,
     reasoningEffort,
     setReasoningEffort,
-    modelEfforts,
-    setModelEffort,
     historyMessages = [],
     pendingEdits = [],
     onAcceptAllEdits,
@@ -1542,18 +1505,6 @@ export function ChatInput({
                                 if (!open) setModelQuery("");
                             }}
                         >
-                            <Tooltip
-                                side="top"
-                                delayDuration={280}
-                                className="pointer-events-auto p-0!"
-                                content={
-                                    <ModelTooltip
-                                        model={modelInfo}
-                                        effort={reasoningEffort}
-                                        onEffort={setReasoningEffort}
-                                    />
-                                }
-                            >
                             <DropdownMenuTrigger asChild>
                                 <Button
                                     variant="ghost"
@@ -1568,7 +1519,6 @@ export function ChatInput({
                                     </div>
                                 </Button>
                             </DropdownMenuTrigger>
-                            </Tooltip>
                             <DropdownMenuContent align="end" className="w-70">
                                         <SearchInput
                                             borderless
@@ -1651,11 +1601,6 @@ export function ChatInput({
                                                                     onSelect={setSelectedModel}
                                                                     disabled={!allowed}
                                                                     disabledReason="This model is not available on your plan. Upgrade on the website or keep a free model selected."
-                                                                    effort={modelEfforts?.[m.id] ?? (m.id === selectedModel ? reasoningEffort : "low")}
-                                                                    onEffort={(value) => {
-                                                                        if (setModelEffort) setModelEffort(m.id, value);
-                                                                        else if (m.id === selectedModel) setReasoningEffort(value);
-                                                                    }}
                                                                 />
                                                             );
                                                         })}
@@ -1668,6 +1613,32 @@ export function ChatInput({
                                                 </div>
                                             ) : null}
                                         </div>
+                            </DropdownMenuContent>
+                        </DropdownMenu>
+                        <DropdownMenu>
+                            <DropdownMenuTrigger asChild>
+                                <Button
+                                    variant="ghost"
+                                    size="xs"
+                                    disabled={needsSignIn}
+                                    className="group/effort h-8 px-2 font-normal text-text-muted hover:bg-transparent hover:text-text-primary"
+                                    aria-label="Reasoning"
+                                >
+                                    <span className="text-sm">{effortDisplayLabel(reasoningEffort)}</span>
+                                    <SlideChevron group="effort" />
+                                </Button>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="end" className="w-44">
+                                {effortsForModel(selectedModel).map((stop) => (
+                                    <DropdownMenuItem
+                                        key={stop.value}
+                                        disabled={needsSignIn}
+                                        onClick={() => setReasoningEffort(stop.value)}
+                                        className={reasoningEffort === stop.value ? "bg-panel-hover" : undefined}
+                                    >
+                                        <span className="min-w-0 flex-1">{stop.label}</span>
+                                    </DropdownMenuItem>
+                                ))}
                             </DropdownMenuContent>
                         </DropdownMenu>
                         </div>

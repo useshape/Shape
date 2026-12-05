@@ -490,7 +490,7 @@ export default function Chat({
                     ref={emptyStageRef}
                     className="relative flex min-h-0 flex-1 flex-col items-center overflow-hidden"
                 >
-                    <SphereOrbit holeRef={emptyStackRef} query={session.inputValue} className="absolute inset-0 z-0" />
+                    <SphereOrbit bleedTop holeRef={emptyStackRef} query={session.inputValue} className="absolute inset-0 z-0" />
                     <div
                         ref={emptyStackRef}
                         className={cn("relative z-10 flex w-full shrink-0 flex-col items-center gap-4", insetX, columnWidth)}
