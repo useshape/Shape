@@ -369,6 +369,8 @@ fn strip_tool_markup_for_api(content: &str) -> String {
         ("<attached_image", "</attached_image>", "[image]"),
         ("<generated_image", "</generated_image>", "[image]"),
         ("<sent_file", "</sent_file>", "[file]"),
+        ("<file_chip", "</file_chip>", "[files]"),
+        ("<access_request", "</access_request>", "[access request]"),
         ("<browse_session", "</browse_session>", "[browser frame]"),
         ("<web_result", "</web_result>", ""),
         ("<web_search", "</web_search>", ""),

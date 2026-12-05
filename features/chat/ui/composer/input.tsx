@@ -10,9 +10,7 @@ import { Color20Regular } from "@fluentui/react-icons/headless/svg/color";
 import { Document20Regular } from "@fluentui/react-icons/headless/svg/document";
 import { DocumentText20Regular } from "@fluentui/react-icons/headless/svg/document-text";
 import { Eye20Regular } from "@fluentui/react-icons/headless/svg/eye";
-import { FolderAdd24Regular } from "@fluentui/react-icons/headless/svg/folder-add";
 import { DocumentEdit24Regular } from "@fluentui/react-icons/headless/svg/document-edit";
-import { MoviesAndTv24Regular } from "@fluentui/react-icons/headless/svg/movies-and-tv";
 import { Shield20Regular } from "@fluentui/react-icons/headless/svg/shield";
 import { Image20Regular } from "@fluentui/react-icons/headless/svg/image";
 
@@ -57,7 +55,7 @@ import {
 import { QueuedMessagesPanel, type QueuedMessage } from "./queue";
 import { ComposerAttachments, isImageFile, isAudioFile, type ComposerAttachment } from "./attachments";
 import { MediaLightbox } from "../blocks/lightbox";
-import { formatMentionToken, mentionRanges, shortenMentionTokensInText } from "@/lib/chat/mentions";
+import { formatMentionToken, mentionDisplayLabel, mentionRanges, shortenMentionTokensInText } from "@/lib/chat/mentions";
 import {
     SHAPE_CLIP_CODE,
     codeAttachmentFile,
@@ -84,8 +82,10 @@ import { ChatUsageButton } from "./usage";
 import { useShapeAuth } from "@/lib/cloud/store";
 import { SearchInput } from "@/components/ui/search";
 import { SplitSpinner } from "@/components/ui/split-spinner";
-import { estimateSendCredits } from "@/lib/chat/estimate-tokens";
-import { effortDisplayLabel, effortsForModel, type ReasoningEffort } from "./reasoning-effort";
+import { estimateSendCredits, type PredictorPacks } from "@/lib/chat/estimate-tokens";
+import { loadSteerExtras } from "@/lib/chat/steer-preview";
+import { ContextChip, MentionChipIcon, WorkflowChipIcon } from "../message/context-chip";
+import { effortsForModel, type ReasoningEffort } from "./reasoning-effort";
 import { ShapeAutoIcon } from "@/lib/ui/provider-icon";
 import { WorkerMark } from "@/features/agent/sidebar/worker-mark";
 import { Add20Filled } from "@fluentui/react-icons";
@@ -114,6 +114,8 @@ type ChatInputProps = {
     hideModeSelect?: boolean;
     reasoningEffort: ReasoningEffort;
     setReasoningEffort: (e: ReasoningEffort) => void;
+    modelEfforts?: Record<string, ReasoningEffort>;
+    setModelEffort?: (modelId: string, effort: ReasoningEffort) => void;
     /** Earlier messages in this chat. Their text is part of the next request. */
     historyMessages?: { content: string }[];
     pendingEdits?: { id: string; file: string; original: string; replacement: string; baseline?: string }[];
@@ -222,7 +224,15 @@ function intelligenceFor(id: string): number | undefined {
     return hit?.[1];
 }
 
-const ModelTooltip = ({ model }: { model: ModelInfo }) => {
+const ModelTooltip = ({
+    model,
+    effort,
+    onEffort,
+}: {
+    model: ModelInfo;
+    effort?: ReasoningEffort;
+    onEffort?: (effort: ReasoningEffort) => void;
+}) => {
     const ctx = formatContextWindow(model.contextWindow);
     const cost = estimateCredits(model);
     const quality = intelligenceFor(model.id);
@@ -267,6 +277,29 @@ const ModelTooltip = ({ model }: { model: ModelInfo }) => {
                     </div>
                 </div>
             ) : null}
+            {onEffort ? (
+                <div className="mt-1 flex flex-wrap gap-1 border-t border-border-subtle pt-2">
+                    {effortsForModel(model.id).map((stop) => (
+                        <button
+                            key={stop.value}
+                            type="button"
+                            className={cn(
+                                "rounded-full px-2 py-0.5 text-xs",
+                                effort === stop.value
+                                    ? "bg-white text-black"
+                                    : "bg-white/8 text-text-secondary hover:text-text-primary",
+                            )}
+                            onClick={(event) => {
+                                event.preventDefault();
+                                event.stopPropagation();
+                                onEffort(stop.value);
+                            }}
+                        >
+                            {stop.label}
+                        </button>
+                    ))}
+                </div>
+            ) : null}
         </div>
     );
 };
@@ -277,12 +310,16 @@ const ModelItem = ({
     onSelect,
     disabled = false,
     disabledReason,
+    effort,
+    onEffort,
 }: {
     model: ModelInfo,
     isSelected: boolean,
     onSelect: (id: string) => void,
     disabled?: boolean,
     disabledReason?: string,
+    effort?: ReasoningEffort,
+    onEffort?: (effort: ReasoningEffort) => void,
 }) => {
     const unavailableTooltip =
         disabledReason ??
@@ -294,12 +331,12 @@ const ModelItem = ({
             align="start"
             sideOffset={6}
             delayDuration={200}
-            className={disabled ? "px-2.5 py-2" : "p-0!"}
+            className={disabled ? "px-2.5 py-2" : "pointer-events-auto p-0!"}
             content={
                 disabled ? (
                     <span className="text-xs leading-snug text-text-secondary">{unavailableTooltip}</span>
                 ) : (
-                    <ModelTooltip model={model} />
+                    <ModelTooltip model={model} effort={effort} onEffort={onEffort} />
                 )
             }
         >
@@ -385,8 +422,18 @@ function isAllowedFile(file: File): boolean {
     return isImageFile(file) || isCodeFile(file) || isAudioFile(file) || isAssetFile(file);
 }
 
-function ComposerContextHighlight({ text }: { text: string }) {
-    return <span className="text-accent-text">{text}</span>;
+/** Same chip as a sent message, laid over the raw token so the caret stays put. */
+function ComposerMirrorChip({ raw, icon, label }: { raw: string; icon: React.ReactNode; label: string }) {
+    return (
+        <span className="relative inline">
+            <span className="invisible">{raw}</span>
+            <span className="absolute top-1/2 left-0 -translate-y-1/2">
+                <ContextChip icon={icon} className="mx-0 my-0">
+                    {label}
+                </ContextChip>
+            </span>
+        </span>
+    );
 }
 
 const COMPOSER_HINTS = [
@@ -525,6 +572,8 @@ export function ChatInput({
     hideModeSelect: _hideModeSelect = false,
     reasoningEffort,
     setReasoningEffort,
+    modelEfforts,
+    setModelEffort,
     historyMessages = [],
     pendingEdits = [],
     onAcceptAllEdits,
@@ -871,6 +920,28 @@ export function ChatInput({
         ? selectedWorkerModels.filter((id) => id && id !== selectedModel)
         : [];
     const tightening = optimizingPrompt || activityLabel === "Tightening the prompt";
+    const [steerPacks, setSteerPacks] = React.useState<PredictorPacks | null>(null);
+    React.useEffect(() => {
+        if (talkSurface) {
+            setSteerPacks(null);
+            return;
+        }
+        const text = inputValue.trim();
+        if (text.length < 8) {
+            setSteerPacks(null);
+            return;
+        }
+        let cancelled = false;
+        const timer = window.setTimeout(() => {
+            void loadSteerExtras(text, "agent").then((packs) => {
+                if (!cancelled) setSteerPacks(packs);
+            });
+        }, 500);
+        return () => {
+            cancelled = true;
+            window.clearTimeout(timer);
+        };
+    }, [inputValue, talkSurface]);
     const sendEstimate = React.useMemo(() => {
         if (!inputValue.trim() && uploadedFiles.length === 0) return null;
         const images = uploadedFiles.filter((file) => file.kind === "image").length;
@@ -893,8 +964,9 @@ export function ChatInput({
             fileBytes,
             reasoningEffort,
             talk: talkSurface,
+            extraPacks: steerPacks,
         }).label;
-    }, [inputValue, historyMessages, uploadedFiles, selectedModel, modelInfo.id, modelInfo.minTier, modelInfo.provider, modelInfo.inputCost, modelInfo.outputCost, reasoningEffort, talkSurface]);
+    }, [inputValue, historyMessages, uploadedFiles, selectedModel, modelInfo.id, modelInfo.minTier, modelInfo.provider, modelInfo.inputCost, modelInfo.outputCost, reasoningEffort, talkSurface, steerPacks]);
     const modelNameBase = modelInfo.name;
     const modelName =
         multiSelectModels && workerExtra.length > 0
@@ -1120,14 +1192,12 @@ export function ChatInput({
                                 <DropdownMenuItem
                                     onClick={() => document.getElementById("chat-media-upload")?.click()}
                                 >
-                                    <Icon icon={MoviesAndTv24Regular} />
                                     Upload photos & files
                                 </DropdownMenuItem>
                                 {talkSurface ? null : (
                                 <DropdownMenuItem
                                     onClick={() => document.getElementById("chat-folder-upload")?.click()}
                                 >
-                                    <Icon icon={FolderAdd24Regular} />
                                     Attach folder
                                 </DropdownMenuItem>
                                 )}
@@ -1221,11 +1291,23 @@ export function ChatInput({
                                     if (range.start > cursor) {
                                         nodes.push(inputValue.slice(cursor, range.start));
                                     }
+                                    const raw = inputValue.slice(range.start, range.end);
                                     nodes.push(
-                                        <ComposerContextHighlight
-                                            key={`${range.kind}-${i}`}
-                                            text={inputValue.slice(range.start, range.end)}
-                                        />,
+                                        range.kind === "slash" ? (
+                                            <ComposerMirrorChip
+                                                key={`slash-${i}`}
+                                                raw={raw}
+                                                icon={<WorkflowChipIcon workflow={range.workflow} />}
+                                                label={range.token}
+                                            />
+                                        ) : (
+                                            <ComposerMirrorChip
+                                                key={`mention-${i}`}
+                                                raw={raw}
+                                                icon={<MentionChipIcon mention={range.mention} />}
+                                                label={`@${mentionDisplayLabel(range.mention)}`}
+                                            />
+                                        ),
                                     );
                                     cursor = range.end;
                                 });
@@ -1395,11 +1477,16 @@ export function ChatInput({
                             )}
                         </button>
                             );
-                            if (!sendEstimate || isLoading) return sendButton;
-                            return (
+                            const estimated = !sendEstimate || isLoading ? sendButton : (
                                 <Tooltip content={sendEstimate} side="top">
                                     {sendButton}
                                 </Tooltip>
+                            );
+                            return (
+                                <div className="flex shrink-0 items-center gap-1">
+                                    <ChatUsageButton compact />
+                                    {estimated}
+                                </div>
                             );
                         })()}
                         </div>
@@ -1408,7 +1495,7 @@ export function ChatInput({
                 {talkSurface ? null : (
                         <EdgeFadeRow className="order-first justify-between">
                         <div className="flex min-w-0 items-center gap-1.5">
-                            {project_path ? (
+                            {project_path && variant !== "empty" ? (
                                 <CommitMenu
                                     projectPath={project_path}
                                     edits={pendingEdits}
@@ -1417,7 +1504,8 @@ export function ChatInput({
                                     onAccept={onAcceptEdit}
                                     onReject={onRejectEdit}
                                 />
-                            ) : pendingEdits.length > 0 ? (
+                            ) : null}
+                            {pendingEdits.length > 0 && !project_path ? (
                                 <PendingEditsPanel
                                     edits={pendingEdits}
                                     onAcceptAll={onAcceptAllEdits ?? (() => {})}
@@ -1426,11 +1514,11 @@ export function ChatInput({
                                     onReject={onRejectEdit}
                                 />
                             ) : null}
-                            {hasQueue && onEditQueuedMessage && onRemoveQueuedMessage ? (
+                            {hasQueue ? (
                                 <QueuedMessagesPanel
                                     items={queuedMessages}
-                                    onEdit={onEditQueuedMessage}
-                                    onRemove={onRemoveQueuedMessage}
+                                    onEdit={onEditQueuedMessage ?? (() => {})}
+                                    onRemove={onRemoveQueuedMessage ?? (() => {})}
                                     onSendNow={onSendQueuedNow}
                                 />
                             ) : null}
@@ -1454,6 +1542,18 @@ export function ChatInput({
                                 if (!open) setModelQuery("");
                             }}
                         >
+                            <Tooltip
+                                side="top"
+                                delayDuration={280}
+                                className="pointer-events-auto p-0!"
+                                content={
+                                    <ModelTooltip
+                                        model={modelInfo}
+                                        effort={reasoningEffort}
+                                        onEffort={setReasoningEffort}
+                                    />
+                                }
+                            >
                             <DropdownMenuTrigger asChild>
                                 <Button
                                     variant="ghost"
@@ -1468,6 +1568,7 @@ export function ChatInput({
                                     </div>
                                 </Button>
                             </DropdownMenuTrigger>
+                            </Tooltip>
                             <DropdownMenuContent align="end" className="w-70">
                                         <SearchInput
                                             borderless
@@ -1550,6 +1651,11 @@ export function ChatInput({
                                                                     onSelect={setSelectedModel}
                                                                     disabled={!allowed}
                                                                     disabledReason="This model is not available on your plan. Upgrade on the website or keep a free model selected."
+                                                                    effort={modelEfforts?.[m.id] ?? (m.id === selectedModel ? reasoningEffort : "low")}
+                                                                    onEffort={(value) => {
+                                                                        if (setModelEffort) setModelEffort(m.id, value);
+                                                                        else if (m.id === selectedModel) setReasoningEffort(value);
+                                                                    }}
                                                                 />
                                                             );
                                                         })}
@@ -1564,33 +1670,6 @@ export function ChatInput({
                                         </div>
                             </DropdownMenuContent>
                         </DropdownMenu>
-                        <DropdownMenu>
-                            <DropdownMenuTrigger asChild>
-                                <Button
-                                    variant="ghost"
-                                    size="xs"
-                                    disabled={needsSignIn}
-                                    className="group/effort h-8 px-2 font-normal text-text-muted hover:bg-transparent hover:text-text-primary"
-                                    aria-label="Reasoning"
-                                >
-                                    <span className="text-sm">{effortDisplayLabel(reasoningEffort)}</span>
-                                    <SlideChevron group="effort" />
-                                </Button>
-                            </DropdownMenuTrigger>
-                            <DropdownMenuContent align="end" className="w-44">
-                                {effortsForModel(selectedModel).map((stop) => (
-                                    <DropdownMenuItem
-                                        key={stop.value}
-                                        disabled={needsSignIn}
-                                        onClick={() => setReasoningEffort(stop.value)}
-                                        className={reasoningEffort === stop.value ? "bg-panel-hover" : undefined}
-                                    >
-                                        <span className="min-w-0 flex-1">{stop.label}</span>
-                                    </DropdownMenuItem>
-                                ))}
-                            </DropdownMenuContent>
-                        </DropdownMenu>
-                        <ChatUsageButton compact />
                         </div>
                         </EdgeFadeRow>
                         )}

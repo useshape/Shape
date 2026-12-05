@@ -12,6 +12,7 @@ import {
     subagentWorkflowContent,
     subscribeSubagents,
 } from "./store";
+import { FileTree } from "./file-tree";
 
 export function SubagentChatView() {
     const card = useSyncExternalStore(subscribeSubagents, getActiveSubagent, getActiveSubagent);
@@ -44,8 +45,13 @@ export function SubagentChatView() {
 
     if (!card) return null;
 
+    const files = card.reads ?? [];
+    const tree = files.length > 0 ? <FileTree files={files} className="mb-3" /> : null;
+
     if (messages.length > 0) {
         return (
+            <div className="mx-auto flex min-h-full w-full min-w-0 max-w-4xl flex-col pb-16 pt-4">
+                {tree}
             <ChatMessageList
                 messageGroups={groups}
                 messages={messages}
@@ -56,6 +62,7 @@ export function SubagentChatView() {
                 onRestore={() => {}}
                 isFileEditResolved={() => true}
             />
+            </div>
         );
     }
 
@@ -65,6 +72,7 @@ export function SubagentChatView() {
     return (
         <div className="mx-auto flex min-h-full w-full min-w-0 max-w-4xl flex-col gap-3 pb-16 pt-8">
             <p className="text-sm text-text-muted">{subagentDisplayTitle(card)}</p>
+            {tree}
             {live && !workflow ? <GeneratingIndicator label={card.activity || "Working"} /> : null}
             {workflow ? (
                 <div className="min-w-0 chat-text text-text-primary">

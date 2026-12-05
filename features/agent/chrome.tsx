@@ -106,8 +106,8 @@ export function AgentChrome({
                 <div
                     data-sidebar-peek-toggle=""
                     className={cn(
-                        "relative z-10 flex h-full shrink-0 items-center overflow-hidden transition-[width,opacity,padding] duration-[420ms] ease-[cubic-bezier(0.16,1,0.3,1)]",
-                        sidebarOpen ? "w-0 p-0 opacity-0" : "w-9 pl-2 opacity-100",
+                        "relative z-10 flex h-full shrink-0 items-center justify-center overflow-hidden transition-[width,opacity,padding] duration-[420ms] ease-[cubic-bezier(0.16,1,0.3,1)]",
+                        sidebarOpen ? "w-0 p-0 opacity-0" : "w-16 opacity-100",
                     )}
                     data-no-drag
                     onMouseEnter={onSidebarHoverStart}
@@ -118,7 +118,7 @@ export function AgentChrome({
             ) : null}
             <div
                 id={AGENT_TABS_SLOT}
-                className="pointer-events-none absolute inset-0 z-10 flex items-start justify-center px-6 pt-2"
+                className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center px-6"
             />
 
             <div className="relative z-30 ml-auto flex shrink-0 items-center gap-0.5 px-1" data-no-drag>
@@ -139,6 +139,35 @@ export function AgentChrome({
     );
 }
 
+export function SidebarIconBtn({
+    label,
+    onClick,
+    collapsed,
+    children,
+}: {
+    label: string;
+    onClick: () => void;
+    collapsed?: boolean;
+    children: ReactNode;
+}) {
+    return (
+        <Tooltip content={label} side={collapsed ? "right" : "bottom"} delayDuration={80}>
+            <button
+                type="button"
+                aria-label={label}
+                onClick={onClick}
+                className={cn(
+                    "flex items-center justify-center rounded-full border border-border-subtle bg-sidebar text-text-muted press-spring",
+                    "hover:bg-panel-hover hover:text-text-primary",
+                    collapsed ? "size-9" : "size-12",
+                )}
+            >
+                {children}
+            </button>
+        </Tooltip>
+    );
+}
+
 export function SidebarToggleBtn({
     open,
     onToggle,
@@ -155,8 +184,9 @@ export function SidebarToggleBtn({
                 aria-label={open ? "Hide sidebar" : "Show sidebar"}
                 onClick={onToggle}
                 className={cn(
-                    "flex items-center justify-center rounded-md text-text-muted hover:bg-panel-hover hover:text-text-primary",
-                    collapsed ? "size-9" : "size-7",
+                    "flex items-center justify-center rounded-full border border-border-subtle bg-sidebar text-text-muted press-spring",
+                    "hover:bg-panel-hover hover:text-text-primary",
+                    collapsed ? "size-9" : "size-12",
                 )}
             >
                 <Icon icon={PanelLeft20Filled} />

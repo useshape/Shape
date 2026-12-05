@@ -212,13 +212,29 @@ pub(super) fn error_outcome(tool: &str, message: &str) -> ToolOutcome {
     }
 }
 
+fn reason_needs_access(reason: &str) -> bool {
+    let lower = reason.to_ascii_lowercase();
+    lower.contains("setting")
+        || lower.contains("approval")
+        || lower.contains("turned off")
+        || lower.contains("permission")
+        || lower.contains("not allowed")
+}
+
 pub(super) fn blocked_outcome(tool: &str, reason: &str) -> ToolOutcome {
     let ui = format!(
         "\n<tool_result>\n[{}] BLOCKED: {}\n</tool_result>\n",
         tool, reason
     );
+    let ask = reason_needs_access(reason);
     ToolOutcome {
-        tool_result: format!("BLOCKED: {}", reason),
+        tool_result: if ask {
+            format!(
+                "BLOCKED: {reason}\nA setting blocked this. Call request_access for that scope and stop. Do not retry the blocked tool."
+            )
+        } else {
+            format!("BLOCKED: {reason}\nDo not retry the blocked tool.")
+        },
         ui_chunk: ui,
         side_effect: None,
     }

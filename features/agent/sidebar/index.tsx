@@ -1,9 +1,11 @@
 "use client";
 
 import { GithubMark } from "@/components/ui/github-mark";
+import { BranchRequest20Regular } from "@fluentui/react-icons/headless/svg/branch-request";
 import { Compose20Regular } from "@fluentui/react-icons/headless/svg/compose";
 import { Search20Regular } from "@fluentui/react-icons/headless/svg/search";
 import { Settings24Regular } from "@fluentui/react-icons/headless/svg/settings";
+import { Shield20Regular } from "@fluentui/react-icons/headless/svg/shield";
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { type IconGlyph, Icon } from "@/components/ui/icon";
@@ -15,7 +17,7 @@ import { AccountMenuButton } from "./menu";
 import { useChromeKind } from "@/lib/ui/chrome-platform";
 import { Button } from "@/components/ui/button";
 import { Tooltip } from "@/components/ui/tooltip";
-import { SidebarToggleBtn, AGENT_SIDEBAR_BACK_SLOT } from "../chrome";
+import { SidebarIconBtn, SidebarToggleBtn, AGENT_SIDEBAR_BACK_SLOT } from "../chrome";
 import type { AgentOverlay } from "../overlay";
 import { useEdgeReveal } from "../edge-reveal";
 
@@ -161,6 +163,14 @@ export function AgentSidebar({
         window.dispatchEvent(new Event("shape-chat-focus-input"));
     };
 
+    const openSecurity = () => {
+        void openSettingsWindow({ category: "agents", section: "access" });
+    };
+
+    const openPullRequests = () => {
+        window.dispatchEvent(new Event("shape-open-pull-requests"));
+    };
+
     return (
         <>
         {reveal.filter}
@@ -211,14 +221,26 @@ export function AgentSidebar({
                             )}
                             data-chrome-leading="true"
                         >
-                            <SidebarToggleBtn
-                                open={expanded}
-                                collapsed={!expanded}
-                                onToggle={toggleSidebar}
-                            />
                             {expanded ? (
-                                <div id={AGENT_SIDEBAR_BACK_SLOT} className="flex items-center" />
+                                <div id={AGENT_SIDEBAR_BACK_SLOT} className="flex min-w-0 items-center" />
                             ) : null}
+                            <div className={cn("flex items-center gap-1", expanded && "ml-auto")}>
+                                {expanded ? (
+                                    <>
+                                        <SidebarIconBtn label="Security" onClick={openSecurity}>
+                                            <Icon icon={Shield20Regular} />
+                                        </SidebarIconBtn>
+                                        <SidebarIconBtn label="Pull requests" onClick={openPullRequests}>
+                                            <Icon icon={BranchRequest20Regular} />
+                                        </SidebarIconBtn>
+                                    </>
+                                ) : null}
+                                <SidebarToggleBtn
+                                    open={expanded}
+                                    collapsed={!expanded}
+                                    onToggle={toggleSidebar}
+                                />
+                            </div>
                         </div>
                         <div
                             id={AGENT_SIDEBAR_NAV_SLOT}
@@ -236,15 +258,29 @@ export function AgentSidebar({
                             data-chrome-leading="true"
                         >
                             {expanded && !macos ? <AccountMenuButton /> : null}
-                            <SidebarToggleBtn
-                                open={expanded}
-                                collapsed={!expanded}
-                                onToggle={toggleSidebar}
-                            />
+                            <div className={cn("flex items-center gap-1", expanded && "ml-auto")}>
+                                {expanded ? (
+                                    <>
+                                        <SidebarIconBtn label="Security" onClick={openSecurity}>
+                                            <Icon icon={Shield20Regular} />
+                                        </SidebarIconBtn>
+                                        <SidebarIconBtn label="Pull requests" onClick={openPullRequests}>
+                                            <Icon icon={BranchRequest20Regular} />
+                                        </SidebarIconBtn>
+                                    </>
+                                ) : null}
+                                <SidebarToggleBtn
+                                    open={expanded}
+                                    collapsed={!expanded}
+                                    onToggle={toggleSidebar}
+                                />
+                            </div>
                         </div>
 
                         {expanded ? null : (
                             <nav className="flex shrink-0 flex-col items-center gap-0.5 px-1.5">
+                                <NavItem label="Security" icon={Shield20Regular} onClick={openSecurity} collapsed />
+                                <NavItem label="Pull requests" icon={BranchRequest20Regular} onClick={openPullRequests} collapsed />
                                 <NavItem label="New Chat" icon={Compose20Regular} onClick={newChat} collapsed />
                                 <NavItem label="Command Palette" icon={Search20Regular} onClick={onSearch} collapsed />
                             </nav>

@@ -815,7 +815,7 @@ export function CommandPalette() {
                                 return [
                                     <React.Fragment key={`thread-${block.parent.id}`}>
                                         {parent}
-                                        <div className="thread-links">{replies}</div>
+                                        <div>{replies}</div>
                                     </React.Fragment>,
                                 ];
                             }

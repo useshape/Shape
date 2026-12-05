@@ -41,6 +41,7 @@ import { cn } from "@/lib/utils";
 import { GitMarkdown } from "@/features/git/ui/github/markdown";
 import { notify } from "@/features/notifications";
 import { selectPr, usePrUi } from "./store";
+import { notePrFiles, prMarkFrom, setSelectedPrMark } from "./file-marks";
 
 type IssueStateFilter = "open" | "closed" | "all";
 type PrSort = "updated" | "created";
@@ -200,6 +201,10 @@ export function PullRequestsPanel({ pane = "full" }: { pane?: "list" | "detail" 
                 };
             });
             setItems(mapped);
+            const lead = mapped.find((item) => item.status === "open" && !item.draft) ?? mapped[0];
+            if (lead) {
+                setSelectedPrMark(prMarkFrom({ status: lead.status, draft: lead.draft }));
+            }
 
             const withSha = mapped.filter((p) => p.headSha).slice(0, 20);
             void Promise.all(
@@ -274,13 +279,28 @@ export function PullRequestsPanel({ pane = "full" }: { pane?: "list" | "detail" 
                 const reviewList = Array.isArray(parseJson(reviewsRaw))
                     ? (parseJson(reviewsRaw) as Record<string, unknown>[])
                     : [];
-                setFiles(
-                    fileList.map((row) => ({
-                        filename: String(row.filename ?? ""),
-                        status: String(row.status ?? ""),
-                        additions: Number(row.additions ?? 0),
-                        deletions: Number(row.deletions ?? 0),
-                    })),
+                const mappedFiles = fileList.map((row) => ({
+                    filename: String(row.filename ?? ""),
+                    status: String(row.status ?? ""),
+                    additions: Number(row.additions ?? 0),
+                    deletions: Number(row.deletions ?? 0),
+                }));
+                setFiles(mappedFiles);
+                const reviewState = reviewList.some((row) => String(row.state ?? "") === "CHANGES_REQUESTED")
+                    ? "CHANGES_REQUESTED"
+                    : reviewList.some((row) => String(row.state ?? "") === "APPROVED")
+                      ? "APPROVED"
+                      : "";
+                const mark = prMarkFrom({
+                    status: selected.status,
+                    draft: selected.draft,
+                    merged: Boolean(detail.merged_at),
+                    review: reviewState,
+                });
+                setSelectedPrMark(mark);
+                notePrFiles(
+                    mappedFiles.map((file) => file.filename),
+                    mark,
                 );
                 const requested = Array.isArray(detail.requested_reviewers)
                     ? (detail.requested_reviewers as { login?: string; avatar_url?: string }[])

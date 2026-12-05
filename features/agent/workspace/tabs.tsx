@@ -1,11 +1,12 @@
 "use client";
 
+import { BranchRequest20Regular } from "@fluentui/react-icons/headless/svg/branch-request";
 import { Add20Regular } from "@fluentui/react-icons/headless/svg/add";
 import { Dismiss20Regular } from "@fluentui/react-icons/headless/svg/dismiss";
 import { Document20Regular } from "@fluentui/react-icons/headless/svg/document";
 
 
-import { useCallback, useMemo } from "react";
+import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
 import { arrayMove, useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import type { DragEndEvent } from "@dnd-kit/core";
@@ -36,6 +37,24 @@ import {
 import { cn } from "@/lib/utils";
 import type { TabKind, WorkspaceTab } from "./model";
 import { iconFor } from "./model";
+import { useProjectState } from "@/lib/backend";
+import {
+    getPrMarks,
+    loadPrFileMarks,
+    markForPath,
+    prMarkClass,
+    subscribePrMarks,
+    type PrMark,
+} from "@/features/chat/ui/prs/file-marks";
+
+function useTabPrMark(tab: WorkspaceTab): PrMark | null {
+    const marks = useSyncExternalStore(subscribePrMarks, getPrMarks, getPrMarks);
+    if (tab.kind === "file" || tab.kind === "diff") {
+        return markForPath(tab.path || tab.diff?.path, marks.files);
+    }
+    if (tab.kind === "prs") return marks.selected;
+    return null;
+}
 
 function SortableWorkspaceTab({
     tab,
@@ -63,6 +82,7 @@ function SortableWorkspaceTab({
         isDragging,
     } = useSortable({ id: tab.id });
 
+    const prMark = useTabPrMark(tab);
     const style = {
         transform: transform
             ? CSS.Translate.toString({
@@ -114,6 +134,13 @@ function SortableWorkspaceTab({
                         ) : null}
                     </div>
                         <span className="min-w-0 truncate text-sm">{tab.title}</span>
+                        {prMark ? (
+                            <Icon
+                                icon={BranchRequest20Regular}
+                                className={cn("ml-auto size-3.5 shrink-0", prMarkClass(prMark))}
+                                aria-label={`Pull request ${prMark}`}
+                            />
+                        ) : null}
                     </div>
                 </div>
             </ContextMenuTrigger>
@@ -177,6 +204,11 @@ export function WorkspaceTabs({
     className?: string;
     fade?: boolean;
 }) {
+    const { project_path } = useProjectState();
+    useEffect(() => {
+        if (project_path) loadPrFileMarks(project_path);
+    }, [project_path]);
+
     const uniqueTabs = useMemo(() => {
         const seen = new Set<string>();
         return tabs.filter((tab) => {

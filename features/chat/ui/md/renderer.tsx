@@ -17,6 +17,8 @@ import type { DesignPreviewItem } from '../blocks/gallery';
 import { GeneratedMediaCard } from '../blocks/generated-media';
 import { PhotoStack } from '../blocks/photo-stack';
 import { SentFileCard } from '../blocks/sent-file';
+import { EditedFileChip } from '../blocks/file-chip';
+import { AccessRequestCard, parseAccessBody } from '../blocks/access-request';
 import { ReviewDebatePanel } from '../blocks/debate';
 import { BrowseChatCard } from '../blocks/browse-frame';
 import { GeneratingMediaFrame } from '../blocks/border-glow';
@@ -42,7 +44,9 @@ function parseCardJson<T>(raw: string | undefined): T | null {
 function decodeXml(value: string): string {
     return value
         .replace(/&quot;/g, '"')
+        .replace(/&#39;|&apos;/g, "'")
         .replace(/&lt;/g, "<")
+        .replace(/&gt;/g, ">")
         .replace(/&amp;/g, "&");
 }
 
@@ -120,7 +124,7 @@ export function dedupeTerminalChunks(chunks: Chunk[]): Chunk[] {
 }
 
 export type Chunk = {
-    type: 'text' | 'edit' | 'edit_pending' | 'search' | 'grep' | 'status' | 'web_search' | 'think' | 'thought' | 'search_result' | 'web_result' | 'web_visit' | 'inspect_runtime' | 're_view' | 'terminal_command' | 'git_operation' | 'run' | 'ls' | 'cat' | 'create_file' | 'mkdir' | 'delete_file' | 'rename_file' | 'rename_chat' | 'tool_result' | 'plan' | 'plan_saved' | 'todos' | 'attached_image' | 'sent_file' | 'subagent' | 'subagent_ref' | 'design_previews' | 'review_debate' | 'persona_review' | 'question' | 'questions' | 'plugin_call' | 'plugin_connect' | 'generated_svg' | 'generated_image' | 'generated_audio' | 'browse_session' | 'chart' | 'insight_card' | 'place_map' | 'shown_images';
+    type: 'text' | 'edit' | 'edit_pending' | 'search' | 'grep' | 'status' | 'web_search' | 'think' | 'thought' | 'search_result' | 'web_result' | 'web_visit' | 'inspect_runtime' | 're_view' | 'terminal_command' | 'git_operation' | 'run' | 'ls' | 'cat' | 'create_file' | 'mkdir' | 'delete_file' | 'rename_file' | 'rename_chat' | 'tool_result' | 'plan' | 'plan_saved' | 'todos' | 'attached_image' | 'sent_file' | 'file_chip' | 'access_request' | 'subagent' | 'subagent_ref' | 'design_previews' | 'review_debate' | 'persona_review' | 'question' | 'questions' | 'plugin_call' | 'plugin_connect' | 'generated_svg' | 'generated_image' | 'generated_audio' | 'browse_session' | 'chart' | 'insight_card' | 'place_map' | 'shown_images';
     content?: string;
     file?: string;
     query?: string;
@@ -448,6 +452,28 @@ function unescapeXml(s: string): string {
         };
     };
 
+    const attr = (tagFull: string, name: string) =>
+        tagFull.match(new RegExp(`(?:^|\\s)${name}="([^"]*)"`))?.[1] ?? "";
+
+    const parseFileChipBlock = (tagFull: string): Chunk => {
+        const extra = Number(attr(tagFull, "extra"));
+        const path = decodeXml(attr(tagFull, "path"));
+        return {
+            type: "file_chip",
+            file: decodeXml(attr(tagFull, "name")) || "file",
+            content: path || undefined,
+            query: Number.isFinite(extra) && extra > 0 ? String(extra) : undefined,
+        };
+    };
+
+    const parseAccessRequestBlock = (tagFull: string, content: string): Chunk => ({
+        type: "access_request",
+        visitTitle: decodeXml(attr(tagFull, "title")) || "Grant access for this task?",
+        command: attr(tagFull, "scope") || "repo",
+        commandId: attr(tagFull, "id") || undefined,
+        content,
+    });
+
     const parseSentFileBlock = (tagFull: string, content: string): Chunk => {
         const get = (name: string) => tagFull.match(new RegExp(`${name}="([^"]*)"`))?.[1] ?? "";
         return {
@@ -496,9 +522,9 @@ function unescapeXml(s: string): string {
 
     const parseWebVisitBlock = (tagFull: string, isGenerating: boolean): Chunk => {
         const get = (name: string) => tagFull.match(new RegExp(`${name}="([^"]*)"`))?.[1] ?? "";
-        const url = get("url");
-        const host = get("host") || hostnameFromUrl(url);
-        const title = get("title") || host;
+        const url = decodeXml(get("url"));
+        const host = decodeXml(get("host")) || hostnameFromUrl(url);
+        const title = decodeXml(get("title")) || host;
         return {
             type: "web_visit",
             visitUrl: url,
@@ -606,6 +632,8 @@ function unescapeXml(s: string): string {
             { type: 'tool_result', start: '<file_content', end: '</file_content>' },
             { type: 'attached_image', start: '<attached_image', end: '</attached_image>' },
             { type: 'sent_file', start: '<sent_file', end: '</sent_file>' },
+            { type: 'file_chip', start: '<file_chip', end: '</file_chip>' },
+            { type: 'access_request', start: '<access_request', end: '</access_request>' },
         ];
 
         let firstMatch: { type: string, index: number, startTag: string, endTag: string } | null = null;
@@ -726,6 +754,10 @@ function unescapeXml(s: string): string {
                 chunks.push(parseGeneratedMediaBlock(firstMatch.type as "generated_svg" | "generated_image" | "generated_audio", tagFull, content, false));
             } else if (firstMatch.type === 'sent_file') {
                 chunks.push(parseSentFileBlock(tagFull, content));
+            } else if (firstMatch.type === 'file_chip') {
+                chunks.push(parseFileChipBlock(tagFull));
+            } else if (firstMatch.type === 'access_request') {
+                chunks.push(parseAccessRequestBlock(tagFull, content));
             } else {
                 chunks.push({
                     type: firstMatch.type as Chunk['type'],
@@ -829,6 +861,10 @@ function unescapeXml(s: string): string {
             } else if (firstMatch.type === 'sent_file') {
                 const tagFull = text.slice(firstMatch.index, contentStartIndex);
                 chunks.push(parseSentFileBlock(tagFull, content));
+            } else if (firstMatch.type === 'file_chip') {
+                chunks.push(parseFileChipBlock(text.slice(firstMatch.index, contentStartIndex)));
+            } else if (firstMatch.type === 'access_request') {
+                chunks.push(parseAccessRequestBlock(text.slice(firstMatch.index, contentStartIndex), content));
             } else {
                 chunks.push({
                     type: firstMatch.type as Chunk['type'],
@@ -931,6 +967,10 @@ function unescapeXml(s: string): string {
             } else if (firstMatch.type === 'sent_file') {
                 const tagFull = text.slice(firstMatch.index, contentStartIndex);
                 chunks.push(parseSentFileBlock(tagFull, content));
+            } else if (firstMatch.type === 'file_chip') {
+                chunks.push(parseFileChipBlock(text.slice(firstMatch.index, contentStartIndex)));
+            } else if (firstMatch.type === 'access_request') {
+                chunks.push(parseAccessRequestBlock(text.slice(firstMatch.index, contentStartIndex), content));
             } else {
                 chunks.push({
                     type: firstMatch.type as Chunk['type'],
@@ -1263,7 +1303,7 @@ export function MessageRenderer({
                     className={
                         surface === "talk"
                             ? "mb-0 w-fit max-w-full min-w-0 overflow-visible text-sm font-normal leading-[var(--conversation-line-height)] text-text-primary prose-compact chat-markdown"
-                            : "mb-2 w-full max-w-[40rem] min-w-0 overflow-visible text-sm font-normal leading-[var(--conversation-line-height)] text-text-primary prose-compact chat-markdown"
+                            : "mb-2 w-full min-w-0 overflow-visible text-sm font-normal leading-[var(--conversation-line-height)] text-text-primary prose-compact chat-markdown"
                     }
                 >
                     <ChatMarkdown
@@ -1364,6 +1404,32 @@ export function MessageRenderer({
                     toolkit={chunk.pluginToolkit}
                     name={chunk.pluginLabel}
                     botName={talkName}
+                />
+            );
+        }
+        if (chunk.type === 'file_chip') {
+            const extra = Number(chunk.query);
+            return (
+                <EditedFileChip
+                    key={`chip-${index}`}
+                    name={chunk.file || "file"}
+                    path={chunk.content}
+                    extra={Number.isFinite(extra) ? extra : 0}
+                />
+            );
+        }
+        if (chunk.type === 'access_request') {
+            const parsed = parseAccessBody(chunk.content || "");
+            return (
+                <AccessRequestCard
+                    key={`access-${chunk.commandId || index}`}
+                    id={chunk.commandId}
+                    title={chunk.visitTitle || "Grant access for this task?"}
+                    body={parsed.body}
+                    can={parsed.can}
+                    cant={parsed.cant}
+                    scope={chunk.command || "repo"}
+                    conversationId={conversationId}
                 />
             );
         }

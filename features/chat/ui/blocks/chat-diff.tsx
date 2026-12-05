@@ -13,10 +13,10 @@ function DiffRows({ rows, flush }: { rows: UnifiedDiffRow[]; flush?: boolean }) 
     return (
         <div
             className={cn(
-                "max-h-56 w-full overflow-auto py-2 font-mono text-sm leading-6",
-                flush ? "bg-transparent" : "relative mt-1 mb-1",
+                !flush && "relative mt-1 mb-1 overflow-hidden squircle-2xl border border-border-subtle bg-transparent",
             )}
         >
+        <div className="max-h-56 w-full overflow-auto py-2 font-mono text-sm leading-6">
             {rows.map((row, i) => {
                 if (row.type === "hunk") return null;
                 const num = row.type === "remove" ? row.oldNum : row.newNum ?? row.oldNum;
@@ -37,6 +37,7 @@ function DiffRows({ rows, flush }: { rows: UnifiedDiffRow[]; flush?: boolean }) 
                     </div>
                 );
             })}
+        </div>
         </div>
     );
 }

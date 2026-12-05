@@ -1,16 +1,10 @@
 "use client";
 
-import { Globe20Regular } from "@fluentui/react-icons/headless/svg/globe";
-
-
-import { useState } from "react";
-import { Icon } from "@/components/ui/icon";
-
 import { Favicon } from "@/components/ui/favicon";
-import { cn } from "@/lib/utils";
 import { hostnameOf } from "@/lib/ui/favicon";
-import { ArriveLabel, splitActionLabel } from "./action-line";
-import { FadeTruncate } from "@/components/ui/fade-truncate";
+import { ActionLine, splitActionLabel } from "./action-line";
+import { DropdownMenuContent, DropdownMenuItem } from "@/components/ui/dropdown";
+import { commands } from "@/lib/backend";
 import { condenseSearchQueries, searchesAreAlike } from "./workflow";
 import type { WebSearchResultItem } from "../md/renderer";
 type WebSearchResult = WebSearchResultItem;
@@ -72,28 +66,6 @@ function brandForStep(query: string, sources: WebSearchResult[]): Brand | null {
     return brandFromText(query);
 }
 
-function SiteMark({ url, brand, size = 14 }: { url?: string; brand?: Brand | null; size?: number }) {
-    const resolved = brand ?? (url ? brandFromText(hostnameOf(url)) : null);
-    if (resolved) {
-        return (
-            <span className={cn("inline-flex shrink-0", resolved.invert && "dark:invert")}>
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                    src={`https://cdn.simpleicons.org/${resolved.slug}/${resolved.color}`}
-                    alt=""
-                    width={size}
-                    height={size}
-                    className="shrink-0 object-contain"
-                    style={{ width: size, height: size }}
-                    draggable={false}
-                />
-            </span>
-        );
-    }
-    if (url) return <Favicon url={url} size={size} />;
-    return <Icon icon={Globe20Regular} className="shrink-0 text-text-muted" />;
-}
-
 export type TrailBlock = {
     type: string;
     query?: string;
@@ -103,12 +75,24 @@ export type TrailBlock = {
     visitTitle?: string;
 };
 
+type OpenedPage = { title: string; url: string };
+
 type TrailStep = {
     kind: "search" | "visit";
     query: string;
     brand: Brand | null;
     sources: WebSearchResult[];
+    pages: OpenedPage[];
 };
+
+function decodeEntities(value: string): string {
+    return value
+        .replace(/&quot;/g, '"')
+        .replace(/&#39;|&apos;/g, "'")
+        .replace(/&lt;/g, "<")
+        .replace(/&gt;/g, ">")
+        .replace(/&amp;/g, "&");
+}
 
 function stepQuery(block: TrailBlock): string {
     if (block.type === "web_search") return (block.query || block.content || "").trim();
@@ -119,19 +103,21 @@ export function buildTrailSteps(blocks: TrailBlock[]): TrailStep[] {
     const steps: TrailStep[] = [];
     for (const block of blocks) {
         if (block.type === "web_visit") {
-            const query = (block.visitTitle || block.visitHost || "page").trim();
+            const query = decodeEntities((block.visitTitle || block.visitHost || "page").trim());
+            const url = (block.visitUrl || (block.visitHost ? `https://${block.visitHost}` : "")).trim();
             steps.push({
                 kind: "visit",
                 query,
-                brand: brandFromText(block.visitHost || block.visitUrl || query),
+                brand: brandFromText(block.visitHost || url || query),
                 sources: [],
+                pages: [{ title: query, url }],
             });
             continue;
         }
         if (block.type === "web_search") {
             const query = stepQuery(block);
             if (!query) continue;
-            steps.push({ kind: "search", query, brand: null, sources: [] });
+            steps.push({ kind: "search", query, brand: null, sources: [], pages: [] });
             continue;
         }
         if (block.type === "web_result") {
@@ -149,7 +135,7 @@ export function buildTrailSteps(blocks: TrailBlock[]): TrailStep[] {
                 continue;
             }
             if (query || hits.length > 0) {
-                steps.push({ kind: "search", query, brand: null, sources: hits });
+                steps.push({ kind: "search", query, brand: null, sources: hits, pages: [] });
             }
         }
     }
@@ -169,6 +155,7 @@ function resultMeta(step: TrailStep): string | null {
 function condenseTrailSteps(steps: TrailStep[]): TrailStep[] {
     const out: TrailStep[] = [];
     let run: TrailStep[] = [];
+    let visits: TrailStep[] = [];
     const flush = () => {
         if (run.length === 0) return;
         const first = run[0]!;
@@ -180,12 +167,29 @@ function condenseTrailSteps(steps: TrailStep[]): TrailStep[] {
         });
         run = [];
     };
+    const flushVisits = () => {
+        if (visits.length === 0) return;
+        if (visits.length === 1) {
+            out.push(visits[0]!);
+        } else {
+            const pages = visits.flatMap((step) => step.pages);
+            out.push({
+                kind: "visit",
+                query: `${pages.length} pages`,
+                brand: null,
+                sources: [],
+                pages,
+            });
+        }
+        visits = [];
+    };
     for (const step of steps) {
-        if (step.kind !== "search") {
+        if (step.kind === "visit") {
             flush();
-            out.push(step);
+            visits.push(step);
             continue;
         }
+        flushVisits();
         const prev = run[run.length - 1];
         const sameBrand = !prev || (prev.brand?.id ?? "") === (step.brand?.id ?? "");
         if (prev && sameBrand && searchesAreAlike(prev.query, step.query)) {
@@ -196,34 +200,64 @@ function condenseTrailSteps(steps: TrailStep[]): TrailStep[] {
         run.push(step);
     }
     flush();
+    flushVisits();
     return out;
 }
 
-function TrailStepRow({ step }: { step: TrailStep }) {
-    const [hovered, setHovered] = useState(false);
+function OpenedRow({ step }: { step: TrailStep }) {
+    const pages = step.pages.filter((page) => page.title || page.url);
+    const many = pages.length > 1;
+    const urls = pages.map((page) => page.url).filter(Boolean);
+    const one = pages[0];
+    return (
+        <ActionLine
+            action="Opened"
+            detail={many ? `${pages.length} pages` : one?.title || step.query}
+            favicons={urls}
+            markTotal={pages.length}
+            marksFirst
+            menu={
+                many ? (
+                    <DropdownMenuContent align="start" sideOffset={6} className="min-w-56 max-w-80">
+                        {pages.map((page, index) => (
+                            <DropdownMenuItem
+                                key={`${page.url}-${index}`}
+                                title={page.title || page.url}
+                                onSelect={() => {
+                                    if (page.url) void commands.openUrlExternal(page.url);
+                                }}
+                            >
+                                <span className="inline-flex size-4 shrink-0 items-center justify-center overflow-hidden rounded-full">
+                                    <Favicon url={page.url || page.title} size={12} />
+                                </span>
+                                <span className="min-w-0 truncate">{page.title || page.url}</span>
+                            </DropdownMenuItem>
+                        ))}
+                    </DropdownMenuContent>
+                ) : undefined
+            }
+            onClick={!many && one?.url ? () => void commands.openUrlExternal(one.url) : undefined}
+        />
+    );
+}
+
+function SearchStepRow({ step }: { step: TrailStep }) {
     const meta = resultMeta(step);
-    const verb = step.kind === "visit"
-        ? "Opened"
-        : step.brand
-            ? `Searched ${step.brand.label} for`
-            : "Searched";
+    const verb = step.brand ? `Searched ${step.brand.label} for` : "Searched";
     const sentence = step.query ? `${verb} ${step.query}` : verb;
     const parts = splitActionLabel(sentence);
-    const icon = step.brand ? <SiteMark brand={step.brand} size={14} /> : null;
     return (
-        <div className="py-0.5" onMouseEnter={() => setHovered(true)} onMouseLeave={() => setHovered(false)}>
-            <div className="flex w-full min-w-0 items-center gap-1.5 chat-text text-text-muted">
-                {icon ? <span className="flex size-4 shrink-0 items-center justify-center">{icon}</span> : null}
-                <FadeTruncate expanded={hovered} className="min-w-0 flex-1">
-                    <ArriveLabel text={sentence} className="text-text-secondary">
-                        {parts.action}
-                        {parts.detail ? <span className="text-text-muted"> {parts.detail}</span> : null}
-                    </ArriveLabel>
-                </FadeTruncate>
-                {meta ? <span className="shrink-0 text-text-muted">{meta}</span> : null}
-            </div>
-        </div>
+        <ActionLine
+            action={parts.action}
+            detail={parts.detail}
+            extra={meta ? <span className="shrink-0 text-text-muted">{meta}</span> : undefined}
+        />
     );
+}
+
+function TrailStepRow({ step }: { step: TrailStep }) {
+    if (step.kind === "visit") return <OpenedRow step={step} />;
+    return <SearchStepRow step={step} />;
 }
 
 /** Research trail: each query is a step, and a step with hits branches once into Sources. */
@@ -235,32 +269,18 @@ export function WebSearchTrail({
     isActive?: boolean;
 }) {
     const steps = condenseTrailSteps(buildTrailSteps(blocks));
-    const searches = steps.filter((step) => step.kind === "search").length;
 
     if (steps.length === 0) {
         if (!isActive) return null;
-        return (
-            <div className="flex items-center gap-1.5 py-0.5 chat-text text-text-muted">
-                <span className="text-text-secondary">Searching</span>
-            </div>
-        );
+        return <ActionLine action="Searching" />;
     }
 
-    const grouped = searches > 1;
     return (
-        <div className="py-0.5">
-            {grouped ? (
-                <div className="flex items-center gap-1.5 chat-text text-text-muted">
-                    <span>
-                        <span className="text-text-secondary">Ran</span>
-                        <span className="text-text-muted"> {searches} searches</span>
-                    </span>
-                </div>
-            ) : null}
+        <>
             {steps.map((step, index) => (
                 <TrailStepRow key={`${step.kind}-${step.query}-${index}`} step={step} />
             ))}
-        </div>
+        </>
     );
 }
 

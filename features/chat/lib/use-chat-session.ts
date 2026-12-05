@@ -14,6 +14,7 @@ function dropRetiredTabs(tabs: ChatTab[]): ChatTab[] {
 }
 import { openChatHistoryMenu } from "../ui/shell/history";
 import { parseMessageContent, type Chunk } from "../ui/md/renderer";
+import { clearTaskGrantIfSame, peekTaskGrant } from "./task-grant";
 import {
     setProposedEdit,
     getProposedEdit,
@@ -115,19 +116,42 @@ function writePersistedChatTabs(
 
 const COMPOSER_PREFS_KEY = "shape-composer";
 
-type ComposerPrefs = { model?: string; effort?: ReasoningEffort; fast?: boolean };
+type ComposerPrefs = {
+    model?: string;
+    effort?: ReasoningEffort;
+    efforts?: Record<string, ReasoningEffort>;
+    fast?: boolean;
+};
+
+function asEffort(value: unknown): ReasoningEffort | undefined {
+    const stored = value === "super" ? "max" : value;
+    return stored === "low" || stored === "high" || stored === "ultra" || stored === "max" ? stored : undefined;
+}
 
 function readComposerPrefs(): ComposerPrefs {
     if (typeof window === "undefined") return {};
     try {
         const raw = localStorage.getItem(COMPOSER_PREFS_KEY);
         if (!raw) return {};
-        const parsed = JSON.parse(raw) as { model?: string; effort?: string; fast?: boolean };
-        const stored = parsed.effort === "super" ? "max" : parsed.effort;
-        const known = stored === "low" || stored === "high" || stored === "ultra" || stored === "max";
+        const parsed = JSON.parse(raw) as {
+            model?: string;
+            effort?: string;
+            efforts?: Record<string, string>;
+            fast?: boolean;
+        };
+        const efforts: Record<string, ReasoningEffort> = {};
+        if (parsed.efforts && typeof parsed.efforts === "object") {
+            for (const [id, value] of Object.entries(parsed.efforts)) {
+                const effort = asEffort(value);
+                if (effort) efforts[id] = effort;
+            }
+        }
+        const effort = asEffort(parsed.effort);
+        if (parsed.model && effort && !efforts[parsed.model]) efforts[parsed.model] = effort;
         return {
             model: typeof parsed.model === "string" ? parsed.model : undefined,
-            effort: known ? stored : undefined,
+            effort,
+            efforts,
             fast: typeof parsed.fast === "boolean" ? parsed.fast : undefined,
         };
     } catch {
@@ -219,6 +243,9 @@ export function useChatSession() {
     const [selectedModel, setSelectedModel] = React.useState(
         () => readComposerPrefs().model || "auto",
     );
+    const [modelEfforts, setModelEfforts] = React.useState<Record<string, ReasoningEffort>>(
+        () => readComposerPrefs().efforts ?? {},
+    );
     const [selectedWorkerModels, setSelectedWorkerModels] = React.useState<string[]>([]);
     const selectedModelRef = React.useRef(selectedModel);
     selectedModelRef.current = selectedModel;
@@ -226,9 +253,14 @@ export function useChatSession() {
     const [selectedMode, setSelectedMode] = React.useState("Code");
     const selectedModeRef = React.useRef(selectedMode);
     selectedModeRef.current = selectedMode;
-    const [reasoningEffort, setReasoningEffort] = React.useState<ReasoningEffort>(
-        () => readComposerPrefs().effort || "low",
-    );
+    const reasoningEffort = modelEfforts[selectedModel] ?? "low";
+    const setReasoningEffort = React.useCallback((effort: ReasoningEffort) => {
+        const id = selectedModelRef.current;
+        setModelEfforts((prev) => ({ ...prev, [id]: effort }));
+    }, []);
+    const setModelEffort = React.useCallback((modelId: string, effort: ReasoningEffort) => {
+        setModelEfforts((prev) => ({ ...prev, [modelId]: effort }));
+    }, []);
     const [fastMode, setFastMode] = React.useState(() => readComposerPrefs().fast ?? true);
     const tabsHydratedForRef = React.useRef<string | null>(null);
     const seenStoreRef = React.useRef<string | null>(null);
@@ -315,6 +347,9 @@ export function useChatSession() {
         // get saved under the new project.
         tabsHydratedForRef.current = null;
         if (switching) {
+            setOpenChatTabs(dropRetiredTabs([{ id: NEW_CHAT_TAB_ID, title: "New Chat" }]));
+            setActiveChatTabId(NEW_CHAT_TAB_ID);
+            setRecentConvs([]);
             setMessages([]);
             startDraftChat();
             setConversationId(null);
@@ -343,7 +378,7 @@ export function useChatSession() {
                 ownedIds = null;
             }
             const belongsHere = (id: string) =>
-                isEphemeralChatTabId(id) || ownedIds === null || ownedIds.has(id);
+                isEphemeralChatTabId(id) || (ownedIds !== null && ownedIds.has(id));
             const remembered = lastLaneChat(mode);
             let loadedId: string | null = null;
             if (persisted) {
@@ -1222,6 +1257,7 @@ export function useChatSession() {
                 clearDraft();
             }
             let sent = false;
+            const taskGrant = peekTaskGrant(conversationIdRef.current);
             try {
             await commands.sendChatMessage(
                 messageWithWorkflows,
@@ -1232,18 +1268,18 @@ export function useChatSession() {
                 undefined,
                 settings.ai.reviewAdversarialEnabled,
                 {
-                    autoRunMode: settings.ai.autoRunMode,
-                    requireEditApproval: settings.ai.requireEditApproval,
+                    autoRunMode: taskGrant?.autoRunMode ?? settings.ai.autoRunMode,
+                    requireEditApproval: taskGrant?.requireEditApproval ?? settings.ai.requireEditApproval,
                     protectDestructiveGit: settings.ai.protectDestructiveGit,
                     pluginApprovalDefault: settings.ai.pluginApprovalDefault ?? "ask",
                     pluginApprovals: settings.ai.pluginApprovals,
                     pluginDisabledActions: settings.ai.pluginDisabledActions,
                     pluginAutoAllow,
-                    computerUse: settings.ai.computerUse,
-                    shellAutomation: settings.ai.shellAutomation,
-                    browseEnabled: settings.ai.browseEnabled,
+                    computerUse: taskGrant?.computerUse ?? settings.ai.computerUse,
+                    shellAutomation: taskGrant?.shellAutomation ?? settings.ai.shellAutomation,
+                    browseEnabled: taskGrant?.browseEnabled ?? settings.ai.browseEnabled,
                     reverseEnabled: settings.ai.reverseEnabled,
-                    networkCommands: settings.ai.networkCommands,
+                    networkCommands: taskGrant?.networkCommands ?? settings.ai.networkCommands,
                     commandTimeoutSec: settings.ai.commandTimeoutSec,
                     allowCapabilityUpgrade: settings.ai.allowCapabilityUpgrade,
                     maxContextLines: settings.ai.maxContextLines,
@@ -1271,6 +1307,7 @@ export function useChatSession() {
             await refreshMetadata();
             return true;
             } finally {
+                if (sent) clearTaskGrantIfSame(conversationIdRef.current, taskGrant);
                 unlistenStatus?.();
                 setOptimizingPrompt(false);
                 if (sent && tighten) {
@@ -1599,9 +1636,10 @@ export function useChatSession() {
         writeComposerPrefs({
             model: selectedModel,
             effort: reasoningEffort,
+            efforts: modelEfforts,
             fast: fastMode,
         });
-    }, [selectedModel, reasoningEffort, fastMode]);
+    }, [selectedModel, reasoningEffort, modelEfforts, fastMode]);
 
     React.useEffect(() => {
         if (!catalog) return;
@@ -2137,6 +2175,8 @@ export function useChatSession() {
         setSelectedMode,
         reasoningEffort,
         setReasoningEffort,
+        modelEfforts,
+        setModelEffort,
         fastMode,
         setFastMode,
         chatTitle,

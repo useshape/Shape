@@ -3,14 +3,11 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useProjectState } from "@/lib/backend/project-state";
 import { registerBoundTerminalTab } from "@/features/terminal/session";
-import { readTerminalPreview } from "@/features/terminal/ui/terminal";
 import { cn } from "@/lib/utils";
 
 const Terminal = lazy(() => import("@/features/terminal/ui/terminal"));
 
 const MIN_H = 140;
-const LINE_H = 38;
-const SNAP_H = 88;
 const DEFAULT_H = 220;
 const HEIGHT_KEY = "shape-agent-terminal-height";
 const OPEN_KEY = "shape-agent-terminal-open";
@@ -29,12 +26,9 @@ export function TerminalDock() {
     const [mounted, setMounted] = useState(false);
     const [height, setHeight] = useState(DEFAULT_H);
     const [resizing, setResizing] = useState(false);
-    const [lineMode, setLineMode] = useState(false);
     const [tabNear, setTabNear] = useState(false);
-    const [preview, setPreview] = useState({ title: "Terminal", line: "" });
     const heightRef = useRef(DEFAULT_H);
     const dragging = useRef(false);
-    const lineRef = useRef(false);
     const settle = useRef(0);
     const dockRef = useRef<HTMLDivElement>(null);
     const tabRef = useRef<HTMLButtonElement>(null);
@@ -161,33 +155,22 @@ export function TerminalDock() {
         const onMove = (e: MouseEvent) => {
             if (!dragging.current) return;
             const max = Math.floor(window.innerHeight * 0.72);
-            const pointer = Math.max(LINE_H, Math.min(max, window.innerHeight - e.clientY - 8));
+            const pointer = Math.max(MIN_H, Math.min(max, window.innerHeight - e.clientY - 8));
             const tab = tabRef.current;
             if (tab) {
                 const lean = Math.max(-4, Math.min(4, (tab.getBoundingClientRect().top - e.clientY) * 0.12));
                 tab.style.transform = `translate(-50%, calc(-100% + ${lean}px))`;
             }
-            if (lineRef.current && pointer < SNAP_H + 28) {
-                heightRef.current = LINE_H;
-                paint(LINE_H);
-                return;
-            }
-            if (lineRef.current && pointer >= SNAP_H + 28) {
-                lineRef.current = false;
-                setLineMode(false);
-            }
             heightRef.current = pointer;
             paint(pointer);
         };
-        const finish = (px: number, line: boolean) => {
+        const finish = (px: number) => {
             const dock = dockRef.current;
             if (dock) {
                 dock.style.transition = "";
                 dock.style.height = "";
             }
             heightRef.current = px;
-            lineRef.current = line;
-            setLineMode(line);
             setHeight(px);
             setResizing(false);
             try {
@@ -203,11 +186,10 @@ export function TerminalDock() {
             clearBodyResize();
             const dock = dockRef.current;
             const from = heightRef.current;
-            const shouldLine = from <= SNAP_H;
-            const to = shouldLine ? LINE_H : from < MIN_H ? MIN_H : from;
+            const to = Math.max(MIN_H, from);
             const id = ++settle.current;
             if (!dock || Math.abs(from - to) < 1) {
-                finish(to, shouldLine);
+                finish(to);
                 return;
             }
             dock.style.transition = "height 300ms cubic-bezier(0.22, 1, 0.36, 1)";
@@ -216,13 +198,13 @@ export function TerminalDock() {
                 if (event.propertyName !== "height") return;
                 if (settle.current !== id) return;
                 dock.removeEventListener("transitionend", done);
-                finish(to, shouldLine);
+                finish(to);
             };
             dock.addEventListener("transitionend", done);
             window.setTimeout(() => {
                 if (settle.current !== id) return;
                 dock.removeEventListener("transitionend", done);
-                finish(to, shouldLine);
+                finish(to);
             }, 360);
         };
         window.addEventListener("mousemove", onMove);
@@ -246,33 +228,18 @@ export function TerminalDock() {
         return () => window.clearTimeout(t);
     }, [open, height]);
 
-    useEffect(() => {
-        if (!open || !lineMode || !project_path) return;
-        const read = () => setPreview(readTerminalPreview(project_path));
-        read();
-        const timer = window.setInterval(read, 400);
-        return () => window.clearInterval(timer);
-    }, [open, lineMode, project_path]);
-
     if (!mounted) return null;
-
-    const full = open && !lineMode;
 
     return (
         <div
             ref={dockRef}
             className={cn(
                 "relative z-20 shrink-0 overflow-visible",
-                full ? "absolute inset-x-0 bottom-0" : "relative",
                 "transition-[height,margin] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]",
                 open ? "m-3" : "pointer-events-none m-0",
                 resizing && "transition-none",
             )}
-            style={
-                resizing
-                    ? undefined
-                    : { height: open ? (lineMode ? LINE_H : height) : 0 }
-            }
+            style={resizing ? undefined : { height: open ? height : 0 }}
             aria-hidden={!open}
             onMouseMove={(e) => {
                 const bounds = e.currentTarget.getBoundingClientRect();
@@ -321,20 +288,9 @@ export function TerminalDock() {
                 </button>
             ) : null}
             <div
-                className={cn(
-                    "relative flex h-full flex-col overflow-hidden squircle-2xl border border-border bg-panel",
-                    lineMode ? "justify-center px-3" : "rounded-xl px-2 pb-2",
-                )}
+                className="relative flex h-full flex-col overflow-hidden squircle-2xl rounded-xl border border-border bg-panel px-2 pb-2"
             >
-                {lineMode ? (
-                    <div className="flex h-9 min-w-0 items-center gap-3">
-                        <span className="max-w-[38%] shrink-0 truncate text-sm text-text-primary">{preview.title}</span>
-                        <span className="min-w-0 flex-1 truncate text-right font-mono text-xs text-text-muted">
-                            {preview.line || "No output yet"}
-                        </span>
-                    </div>
-                ) : null}
-                <div className={cn("min-h-0 flex-1 overflow-hidden", (resizing || lineMode) && "pointer-events-none", lineMode && "hidden")}>
+                <div className={cn("min-h-0 flex-1 overflow-hidden", resizing && "pointer-events-none")}>
                     <Suspense fallback={<div className="h-full w-full bg-panel" />}>
                         <Terminal terminalOnly isOpen={open} onClose={() => persistOpen(false)} />
                     </Suspense>

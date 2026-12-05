@@ -381,7 +381,7 @@ export function AgentControlBar() {
                     </AlertDialogHeader>
                     <AlertDialogFooter>
                         <AlertDialogCancel>Keep control</AlertDialogCancel>
-                        <AlertDialogAction
+                        <AlertDialogAction variant="danger"
                             onClick={() => {
                                 const url = frame?.url;
                                 void commands.agentBrowseStop();

@@ -247,6 +247,131 @@ pub(super) fn tool_send_file(args: &Value, ctx: &ToolCtx<'_>) -> ToolOutcome {
     }
 }
 
+fn plain(text: &str) -> String {
+    text.chars().filter(|c| *c != '<' && *c != '>').collect()
+}
+
+fn string_list(args: &Value, key: &str) -> Vec<String> {
+    args.get(key)
+        .and_then(|v| v.as_array())
+        .map(|items| {
+            items
+                .iter()
+                .filter_map(|item| item.as_str())
+                .map(str::trim)
+                .filter(|item| !item.is_empty())
+                .map(plain)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn file_name(path: &str) -> &str {
+    path.rsplit(['/', '\\']).next().unwrap_or(path)
+}
+
+pub(super) fn tool_show_files(args: &Value, ctx: &ToolCtx<'_>) -> ToolOutcome {
+    let mut paths: Vec<String> = string_list(args, "paths");
+    if paths.is_empty() {
+        if let Some(path) = args.get("path").and_then(|v| v.as_str()) {
+            let path = path.trim();
+            if !path.is_empty() {
+                paths.push(plain(path));
+            }
+        }
+    }
+    paths.sort();
+    paths.dedup();
+    paths.retain(|path| !file_name(path).is_empty());
+    if paths.is_empty() {
+        return error_outcome("show_files", "Pass at least one path.");
+    }
+    let extra = paths.len().saturating_sub(1);
+    let extra_attr = if extra > 0 {
+        format!(" extra=\"{extra}\"")
+    } else {
+        String::new()
+    };
+    let ui = format!(
+        "\n<file_chip name=\"{}\" path=\"{}\"{extra_attr}></file_chip>\n",
+        escape_xml_attr(file_name(&paths[0])),
+        escape_xml_attr(&paths[0]),
+    );
+    ctx.emit_ui_token(&ui);
+    ToolOutcome {
+        tool_result: format!(
+            "Shown {} in the reply as a file chip. Do not list those paths again.",
+            paths.join(", ")
+        ),
+        ui_chunk: ui,
+        side_effect: None,
+    }
+}
+
+pub(super) fn tool_request_access(args: &Value, ctx: &ToolCtx<'_>) -> ToolOutcome {
+    let title = args
+        .get("title")
+        .and_then(|v| v.as_str())
+        .unwrap_or("Grant access for this task?")
+        .trim();
+    let title = plain(&title);
+    let reason = args
+        .get("reason")
+        .and_then(|v| v.as_str())
+        .unwrap_or("The agent needs permission the current settings do not allow.")
+        .trim();
+    let reason = plain(&reason);
+    let raw_scope = args.get("scope").and_then(|v| v.as_str()).unwrap_or("repo").trim();
+    let scope = match raw_scope {
+        "write" | "shell" | "network" | "computer" | "browse" | "repo" => raw_scope,
+        _ => "repo",
+    };
+    let mut can = string_list(args, "can");
+    let mut cant = string_list(args, "cant");
+    if can.is_empty() {
+        can = match scope {
+            "shell" => vec!["Run commands in this repository".to_string()],
+            "network" => vec!["Open network connections from commands in this repository".to_string()],
+            "computer" => vec!["Inspect windows and the screen".to_string()],
+            "browse" => vec!["Browse pages in the app".to_string()],
+            "write" => vec!["Edit files in this repository".to_string()],
+            _ => vec![
+                "Read and edit files in this repository".to_string(),
+                "Run validation commands".to_string(),
+            ],
+        };
+    }
+    if cant.is_empty() {
+        cant.push("Access anything outside this repository".to_string());
+    }
+    let mut body = reason;
+    body.push('\n');
+    for line in &can {
+        body.push_str("can: ");
+        body.push_str(line);
+        body.push('\n');
+    }
+    for line in &cant {
+        body.push_str("cant: ");
+        body.push_str(line);
+        body.push('\n');
+    }
+    let id = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let ui = format!(
+        "\n<access_request id=\"access-{id}\" title=\"{}\" scope=\"{scope}\">\n{body}</access_request>\n",
+        escape_xml_attr(&title),
+    );
+    ctx.emit_ui_token(&ui);
+    ToolOutcome {
+        tool_result: "Asked the user with an access card. Stop this turn. Do not retry the blocked action until they grant it.".to_string(),
+        ui_chunk: ui,
+        side_effect: None,
+    }
+}
+
 pub(super) async fn tool_save_media(args: &Value, ctx: &ToolCtx<'_>) -> ToolOutcome {
     if is_read_only_mode(ctx.mode) {
         return blocked_outcome(

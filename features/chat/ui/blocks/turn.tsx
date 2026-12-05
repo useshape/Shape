@@ -99,24 +99,43 @@ function openSpawnedAgent(block: Chunk) {
     window.dispatchEvent(new CustomEvent("shape-open-subagent", { detail: { id } }));
 }
 
+function SubagentCardBody({ block }: { block: Chunk }) {
+    const name = block.query || "Agent";
+    const task = (block.type === "subagent_ref" ? block.content : "")?.trim();
+    const note = block.type === "subagent" ? (block.content || "").trim() : "";
+    const status = block.commandStatus || "running";
+    return (
+        <button
+            type="button"
+            onClick={() => openSpawnedAgent(block)}
+            className="block w-full px-3 py-2.5 text-left hover:bg-panel-hover"
+        >
+            <div className="flex items-baseline gap-2">
+                <span className="text-sm font-medium text-text-primary">{name}</span>
+                <span className="text-xs text-text-muted">{status}</span>
+            </div>
+            {task ? <p className="mt-1 text-xs text-text-muted">{task}</p> : null}
+            {note ? <p className="mt-2 line-clamp-4 text-sm leading-5 text-text-secondary">{note}</p> : null}
+        </button>
+    );
+}
+
 function SubagentRow({ block }: { block: Chunk }) {
     const name = block.query || "agent";
-    const task = (block.type === "subagent_ref" ? block.content : "")?.trim();
     return (
-        <ActionLine
-            action="Thread"
-            detail={task || name}
-            onClick={() => openSpawnedAgent(block)}
-        />
+        <ActionLine action="Thread" detail={name} defaultOpen body="card">
+            <SubagentCardBody block={block} />
+        </ActionLine>
     );
 }
 
 function SubagentSpawnGroup({ blocks }: { blocks: Chunk[] }) {
+    const count = blocks.length;
     return (
-        <ActionLine action="Spawning" detail="subagents" defaultOpen>
-            <div className="flex flex-col">
+        <ActionLine action="Spawning" detail={count === 1 ? "1 agent" : `${count} agents`} defaultOpen body="card">
+            <div className="divide-y divide-border-subtle">
                 {blocks.map((block, index) => (
-                    <SubagentRow key={`${block.type}-${block.file || block.query}-${index}`} block={block} />
+                    <SubagentCardBody key={`${block.type}-${block.file || block.query}-${index}`} block={block} />
                 ))}
             </div>
         </ActionLine>
@@ -839,8 +858,83 @@ export function TurnWorkflowSummary({
         </div>
     );
 
+    let skippedLeadThought = false;
+    const steps = rows.map((row, i) => {
+        if (row.kind === "subagent_group") {
+            return <SubagentSpawnGroup key={`subs-${i}`} blocks={row.blocks} />;
+        }
+        if (row.kind === "git_stage_group") {
+            return <GitStageGroup key={`stage-${i}`} paths={row.paths} />;
+        }
+        if (row.kind === "read_group") {
+            return (
+                <GroupActionLabel
+                    key={`reads-${i}`}
+                    action="Explored"
+                    detail={groupDetail(row.files.map((f) => f.path))}
+                    path={row.files[0]?.path}
+                    items={row.files.map((f) => f.path)}
+                    paths={row.files.map((f) => f.path)}
+                />
+            );
+        }
+        if (row.kind === "search_group") {
+            return (
+                <React.Fragment key={`searches-${i}`}>
+                    {condenseSearchQueries(row.queries).map((group, n) => (
+                        <GroupActionLabel
+                            key={`searches-${i}-${n}`}
+                            action="Searched"
+                            detail={group.label}
+                            items={group.items}
+                        />
+                    ))}
+                </React.Fragment>
+            );
+        }
+        if (row.kind === "write_group") {
+            return (
+                <GroupActionLabel
+                    key={`writes-${i}`}
+                    action="Edited"
+                    detail={groupDetail(row.paths)}
+                    path={row.paths[0]}
+                    items={row.paths}
+                    paths={row.paths}
+                />
+            );
+        }
+        if (row.kind === "list_group") {
+            return (
+                <GroupActionLabel
+                    key={`lists-${i}`}
+                    action="Listed"
+                    detail={row.count > 1 ? `${row.count} folders` : "folders"}
+                />
+            );
+        }
+        if (row.kind === "web_trail") {
+            return (
+                <WebSearchTrail
+                    key={`web-${i}`}
+                    blocks={row.blocks}
+                    isActive={row.blocks.some((b) => b.isGenerating)}
+                />
+            );
+        }
+        if (row.kind === "block") {
+            const isThought = row.block.type === "think" || row.block.type === "thought";
+            if (isThought && !skippedLeadThought && leadThought && row.block.content === leadThought.content) {
+                skippedLeadThought = true;
+                return null;
+            }
+            return <StepRow key={i} block={row.block} conversationId={conversationId} />;
+        }
+        return null;
+    });
+
     return (
-        <div className="mb-2 select-none">
+        <div className="mb-2 flex flex-col gap-1 select-none">
             {showHeader ? (
                 <ActionLine
                     action={headline.action}
@@ -864,99 +958,19 @@ export function TurnWorkflowSummary({
                             </span>
                         ) : null
                     }
-                >
-                    <div className="flex flex-col">
+                />
+            ) : null}
+            {showHeader && !open ? null : (
+                <>
                     {leadThought?.content?.trim() ? (
                         <ThoughtStep content={leadThought.content} isActive={leadThought.isGenerating} />
                     ) : null}
-                            {(() => {
-                                let skippedLeadThought = false;
-                                return rows.map((row, i) => {
-                                    if (row.kind === "subagent_group") {
-                                        return <SubagentSpawnGroup key={`subs-${i}`} blocks={row.blocks} />;
-                                    }
-                                    if (row.kind === "git_stage_group") {
-                                        return <GitStageGroup key={`stage-${i}`} paths={row.paths} />;
-                                    }
-                                    if (row.kind === "read_group") {
-                                        return (
-                                            <GroupActionLabel
-                                                key={`reads-${i}`}
-                                                action="Explored"
-                                                detail={groupDetail(row.files.map((f) => f.path))}
-                                                path={row.files[0]?.path}
-                                                items={row.files.map((f) => f.path)}
-                                                paths={row.files.map((f) => f.path)}
-                                            />
-                                        );
-                                    }
-                                    if (row.kind === "search_group") {
-                                        return (
-                                            <div key={`searches-${i}`} className="flex flex-col">
-                                                {condenseSearchQueries(row.queries).map((group, n) => (
-                                                    <GroupActionLabel
-                                                        key={`searches-${i}-${n}`}
-                                                        action="Searched"
-                                                        detail={group.label}
-                                                        items={group.items}
-                                                    />
-                                                ))}
-                                            </div>
-                                        );
-                                    }
-                                    if (row.kind === "write_group") {
-                                        return (
-                                            <GroupActionLabel
-                                                key={`writes-${i}`}
-                                                action="Edited"
-                                                detail={groupDetail(row.paths)}
-                                                path={row.paths[0]}
-                                                items={row.paths}
-                                                paths={row.paths}
-                                            />
-                                        );
-                                    }
-                                    if (row.kind === "list_group") {
-                                        return (
-                                            <GroupActionLabel
-                                                key={`lists-${i}`}
-                                                action="Listed"
-                                                detail={row.count > 1 ? `${row.count} folders` : "folders"}
-                                            />
-                                        );
-                                    }
-                                    if (row.kind === "web_trail") {
-                                        return (
-                                            <WebSearchTrail
-                                                key={`web-${i}`}
-                                                blocks={row.blocks}
-                                                isActive={row.blocks.some((b) => b.isGenerating)}
-                                            />
-                                        );
-                                    }
-                                    if (row.kind === "block") {
-                                        const isThought =
-                                            row.block.type === "think" || row.block.type === "thought";
-                                        if (
-                                            isThought
-                                            && !skippedLeadThought
-                                            && leadThought
-                                            && row.block.content === leadThought.content
-                                        ) {
-                                            skippedLeadThought = true;
-                                            return null;
-                                        }
-                                        return <StepRow key={i} block={row.block} conversationId={conversationId} />;
-                                    }
-                                    return null;
-                                });
-                            })()}
-                            {showLintFooter && !lintShownInSteps ? (
-                                <ActionLine action="Checked" detail="no linter errors" />
-                            ) : null}
-                    </div>
-                </ActionLine>
-            ) : null}
+                    {steps}
+                    {showLintFooter && !lintShownInSteps ? (
+                        <ActionLine action="Checked" detail="no linter errors" />
+                    ) : null}
+                </>
+            )}
 
             {pendingBlocks.length > 0 ? pendingApprovalRows : null}
 

@@ -79,6 +79,8 @@ pub fn all_tools_for_family(family: ModelFamily) -> Vec<Value> {
         edit_image(),
         save_media(),
         send_file(),
+        show_files(),
+        request_access(),
         finish(),
     ]);
     tools
@@ -118,6 +120,8 @@ fn ask_tools() -> Vec<Value> {
         plugin_connect(),
         read_lints(),
         send_file(),
+        show_files(),
+        request_access(),
         git_diff(),
         git_branches(),
         decide(),
@@ -408,6 +412,8 @@ pub fn apply_talk_tools(tools: Vec<Value>) -> Vec<Value> {
         "generate_audio",
         "save_media",
         "send_file",
+        "show_files",
+        "request_access",
         "show_images",
         "inspect_computer",
         "screenshot_desktop",
@@ -1448,6 +1454,44 @@ fn send_file() -> Value {
                 "title": {"type": "string", "description": "Short title on the card. Defaults to the filename."}
             },
             "required": ["path"],
+            "additionalProperties": false
+        }),
+    )
+}
+
+fn show_files() -> Value {
+    tool(
+        "show_files",
+        "Show files you just edited or created as a compact chip in the reply. Use after a successful edit when the user should see which file changed. The chip shows the first filename and a +N count for the rest. Do not paste file contents or repeat the paths in prose.",
+        json!({
+            "type": "object",
+            "properties": {
+                "paths": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "Project paths you changed, newest first."
+                },
+                "path": {"type": "string", "description": "Single path, if you are not passing paths."}
+            },
+            "additionalProperties": false
+        }),
+    )
+}
+
+fn request_access() -> Value {
+    tool(
+        "request_access",
+        "Ask the user to allow a step the current settings block, using the access card. Call this only after a tool returns BLOCKED because of settings, or when the next action needs write, shell, network, computer, or browse access that is off. Do not use it for a normal one-off command approval. Stop after calling it and wait for the user.",
+        json!({
+            "type": "object",
+            "properties": {
+                "title": {"type": "string", "description": "Short question, e.g. Grant repository write access?"},
+                "reason": {"type": "string", "description": "One sentence on why this task needs it."},
+                "scope": {"type": "string", "description": "repo, write, shell, network, computer, or browse."},
+                "can": {"type": "array", "items": {"type": "string"}, "description": "What the grant allows. Mention the folder or command."},
+                "cant": {"type": "array", "items": {"type": "string"}, "description": "What stays blocked. Default is anything outside the repository."}
+            },
+            "required": ["title", "reason", "scope"],
             "additionalProperties": false
         }),
     )

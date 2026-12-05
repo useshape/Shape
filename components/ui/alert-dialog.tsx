@@ -9,8 +9,45 @@ import { useOverlayRoot } from "@/lib/ui/overlay-root";
 const AlertDialog = AlertDialogPrimitive.Root;
 const AlertDialogTrigger = AlertDialogPrimitive.Trigger;
 const AlertDialogPortal = AlertDialogPrimitive.Portal;
-const AlertDialogAction = AlertDialogPrimitive.Action;
-const AlertDialogCancel = AlertDialogPrimitive.Cancel;
+const dialogButtonClass =
+    "inline-flex h-9 shrink-0 items-center justify-center rounded-full px-4 text-sm font-medium outline-none";
+
+const AlertDialogAction = React.forwardRef<
+    React.ElementRef<typeof AlertDialogPrimitive.Action>,
+    React.ComponentPropsWithoutRef<typeof AlertDialogPrimitive.Action> & {
+        variant?: "primary" | "danger";
+    }
+>(({ className, asChild, variant = "primary", ...props }, ref) => (
+    <AlertDialogPrimitive.Action
+        ref={ref}
+        asChild={asChild}
+        className={cn(
+            !asChild && dialogButtonClass,
+            !asChild && variant === "primary" && "bg-white text-black hover:bg-white/90",
+            !asChild && variant === "danger" && "bg-error text-white hover:bg-error/90",
+            className,
+        )}
+        {...props}
+    />
+));
+AlertDialogAction.displayName = AlertDialogPrimitive.Action.displayName;
+
+const AlertDialogCancel = React.forwardRef<
+    React.ElementRef<typeof AlertDialogPrimitive.Cancel>,
+    React.ComponentPropsWithoutRef<typeof AlertDialogPrimitive.Cancel>
+>(({ className, asChild, ...props }, ref) => (
+    <AlertDialogPrimitive.Cancel
+        ref={ref}
+        asChild={asChild}
+        className={cn(
+            !asChild && dialogButtonClass,
+            !asChild && "bg-surface-3 text-text-primary hover:bg-white/10",
+            className,
+        )}
+        {...props}
+    />
+));
+AlertDialogCancel.displayName = AlertDialogPrimitive.Cancel.displayName;
 
 const AlertDialogOverlay = React.forwardRef<
     React.ElementRef<typeof AlertDialogPrimitive.Overlay>,
@@ -40,7 +77,7 @@ const AlertDialogContent = React.forwardRef<
             className={cn(
                 SHAPE_OVERLAY_CONTENT_CLASS,
                 SHAPE_MODAL_PANEL_CLASS,
-                "absolute top-1/2 left-1/2 z-1001 w-[min(100%,calc(100%-2rem))] -translate-x-1/2 -translate-y-1/2 overflow-visible p-1",
+                "absolute top-1/2 left-1/2 z-1001 max-h-[min(40rem,calc(100dvh-3rem))] w-[min(100%,calc(100%-2rem))] -translate-x-1/2 -translate-y-1/2 overflow-x-hidden overflow-y-auto p-0",
                 sizeClassName,
                 className,
             )}
@@ -54,16 +91,16 @@ const AlertDialogContent = React.forwardRef<
 AlertDialogContent.displayName = AlertDialogPrimitive.Content.displayName;
 
 function AlertDialogHeader({ className, ...props }: React.ComponentProps<"div">) {
-    return <div className={cn("p-1", className)} {...props} />;
+    return <div className={cn("flex flex-col gap-1.5 px-5 pt-5", className)} {...props} />;
 }
 
 function AlertDialogBody({ className, ...props }: React.ComponentProps<"div">) {
-    return <div className={cn("space-y-3", className)} {...props} />;
+    return <div className={cn("space-y-3 px-5 pt-3", className)} {...props} />;
 }
 
 function AlertDialogFooter({ className, ...props }: React.ComponentProps<"div">) {
     return (
-        <div className={cn("flex items-center justify-end gap-1.5 px-2 py-2", className)} {...props} />
+        <div className={cn("flex flex-wrap items-center justify-end gap-2 px-5 pt-4 pb-5", className)} {...props} />
     );
 }
 
@@ -73,7 +110,7 @@ const AlertDialogTitle = React.forwardRef<
 >(({ className, ...props }, ref) => (
     <AlertDialogPrimitive.Title
         ref={ref}
-        className={cn("text-lg font-medium text-text-primary", className)}
+        className={cn("text-base font-medium leading-snug text-text-primary", className)}
         {...props}
     />
 ));
@@ -85,7 +122,7 @@ const AlertDialogDescription = React.forwardRef<
 >(({ className, ...props }, ref) => (
     <AlertDialogPrimitive.Description
         ref={ref}
-        className={cn("text-sm text-text-secondary", className)}
+        className={cn("text-sm leading-5 text-text-muted", className)}
         {...props}
     />
 ));

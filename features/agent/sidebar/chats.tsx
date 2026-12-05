@@ -139,24 +139,23 @@ export function ThreadReplies({
     onOpen: (id: string) => void;
 }) {
     return (
-        <div className="thread-links relative z-0">
+        <div className="relative z-0">
             {cards.map((card) => (
-                <div key={`s-${card.id}`} className="relative mt-0.5">
-                    <button
-                        type="button"
-                        onClick={() => onOpen(card.id)}
-                        className={cn(
-                            "relative flex h-8 w-full items-center squircle-2xl pr-2 pl-1 text-left text-sm text-text-secondary",
-                            color
-                                ? "hover:bg-[color-mix(in_oklch,var(--chat-tint)_16%,transparent)] hover:text-text-primary"
-                                : "hover:bg-panel-hover hover:text-text-primary",
-                        )}
-                    >
-                        <span className="block min-w-0 flex-1 truncate text-sm">
-                            <RevealName text={subagentDisplayTitle(card)} appear={sidebarNamesReady} />
-                        </span>
-                    </button>
-                </div>
+                <button
+                    key={`s-${card.id}`}
+                    type="button"
+                    onClick={() => onOpen(card.id)}
+                    className={cn(
+                        "flex h-10 w-full items-center rounded-md px-2 text-left text-sm text-text-muted",
+                        color
+                            ? "hover:bg-[color-mix(in_oklch,var(--chat-tint)_16%,transparent)] hover:text-text-secondary"
+                            : "hover:bg-panel-hover hover:text-text-secondary",
+                    )}
+                >
+                    <span className="block min-w-0 flex-1 truncate">
+                        <RevealName text={subagentDisplayTitle(card)} appear={sidebarNamesReady} />
+                    </span>
+                </button>
             ))}
         </div>
     );
@@ -719,9 +718,9 @@ export function ChatList({
                         New project
                     </button>
                 ) : (
-                    <div className="space-y-0.5">
-                        {filtered.map((c) => (
-                            <SessionRow key={c.id} {...rowProps(c)} />
+                    <div className="relative flex flex-col">
+                        {filtered.map((chat) => (
+                            <SessionRow key={chat.id} {...rowProps(chat)} />
                         ))}
                     </div>
                 )}

@@ -76,20 +76,20 @@ export function ChatErrorDialog({
                         type="button"
                         variant="secondary"
                         size="lg"
-                        className="w-full bg-panel-hover"
+                        className="bg-panel-hover"
                         onClick={() => void commands.openUrlExternal(docsUrl)}
                     >
                         {openaiBilling ? "Add credits" : "Learn more"}
                     </Button>
                     {onRetry && isTransient ? (
                         <AlertDialogAction asChild>
-                            <Button type="button" size="lg" className="w-full" onClick={onRetry}>
+                            <Button type="button" size="lg" onClick={onRetry}>
                                 Try again
                             </Button>
                         </AlertDialogAction>
                     ) : (
                         <AlertDialogAction asChild>
-                            <Button type="button" size="lg" className="w-full" onClick={onDismiss}>
+                            <Button type="button" size="lg" onClick={onDismiss}>
                                 OK
                             </Button>
                         </AlertDialogAction>

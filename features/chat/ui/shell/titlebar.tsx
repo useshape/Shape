@@ -209,7 +209,7 @@ export function ChatTitlebar({
                 <DropdownMenuContent align="start" className="w-64 overflow-visible p-1.5">
                     <button
                         type="button"
-                        className="relative z-10 flex h-8 w-full items-center rounded-md bg-sidebar px-2 text-left text-sm text-text-secondary hover:bg-panel-hover hover:text-text-primary"
+                        className="relative z-10 flex h-10 w-full items-center rounded-md bg-sidebar px-2 text-left text-sm text-text-secondary hover:bg-panel-hover hover:text-text-primary"
                         onClick={() => {
                             onCloseSubagent?.();
                             setThreadMenuOpen(false);
@@ -247,7 +247,7 @@ export function ChatTitlebar({
     const crumb = (
         <>
             <div
-                className="pointer-events-auto max-w-[min(36rem,calc(100%-26rem))] rounded-full bg-sidebar border border-border-subtle px-3 py-2"
+                className="pointer-events-auto flex h-12 max-w-[min(36rem,calc(100%-26rem))] items-center overflow-hidden rounded-full border border-border-subtle bg-sidebar px-3"
                 data-no-drag
             >
                 <Breadcrumb className="w-auto min-w-0 max-w-full overflow-hidden" aria-label="Project">

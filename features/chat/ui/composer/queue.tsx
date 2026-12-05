@@ -63,7 +63,10 @@ export function QueuedMessagesPanel({
                                     <button
                                         type="button"
                                         className="rounded p-0.5 text-text-muted hover:text-text-primary"
-                                        onClick={() => onSendNow(item.id)}
+                                        onClick={(event) => {
+                                            event.stopPropagation();
+                                            onSendNow(item.id);
+                                        }}
                                     >
                                         <Icon icon={ArrowUp20Regular} />
                                     </button>
@@ -73,7 +76,10 @@ export function QueuedMessagesPanel({
                                 <button
                                     type="button"
                                     className="rounded p-0.5 text-text-muted hover:text-text-primary"
-                                    onClick={() => onEdit(item.id)}
+                                    onClick={(event) => {
+                                        event.stopPropagation();
+                                        onEdit(item.id);
+                                    }}
                                 >
                                     <Icon icon={Edit20Regular} />
                                 </button>
@@ -82,7 +88,10 @@ export function QueuedMessagesPanel({
                                 <button
                                     type="button"
                                     className="rounded p-0.5 text-text-muted hover:text-error"
-                                    onClick={() => onRemove(item.id)}
+                                    onClick={(event) => {
+                                        event.stopPropagation();
+                                        onRemove(item.id);
+                                    }}
                                 >
                                     <Icon icon={Dismiss20Regular} />
                                 </button>

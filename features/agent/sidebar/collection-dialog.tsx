@@ -193,7 +193,7 @@ export function CollectionDialog({
                         <button
                             type="button"
                             onClick={() => setStep((value) => value - 1)}
-                            className="h-8 rounded-md px-3 text-sm text-text-muted hover:bg-panel-hover hover:text-text-primary"
+                            className="inline-flex h-9 items-center justify-center rounded-full bg-surface-3 px-4 text-sm text-text-primary hover:bg-white/10"
                         >
                             Back
                         </button>
@@ -201,7 +201,7 @@ export function CollectionDialog({
                     <button
                         type="button"
                         onClick={() => (step === 2 ? finish() : setStep((value) => value + 1))}
-                        className="h-8 rounded-md bg-accent px-3 text-sm text-accent-fg"
+                        className="inline-flex h-9 items-center justify-center rounded-full bg-white px-4 text-sm font-medium text-black hover:bg-white/90"
                     >
                         {step === 2 ? (existing ? "Save" : "Create") : "Next"}
                     </button>

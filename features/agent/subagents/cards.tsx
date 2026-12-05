@@ -14,7 +14,7 @@ import { cn } from "@/lib/utils";
 import { GeneratingIndicator } from "@/features/chat/ui/blocks/generating";
 import { FileIcon } from "@/components/ui/file-icon";
 import { subagentFileName } from "./store";
-import { ReadGroup } from "@/features/chat/ui/blocks/workflow";
+import { FileTree } from "./file-tree";
 import {
     applySubagentEvent,
     getSubagents,
@@ -40,43 +40,42 @@ function Card({ card }: { card: SubagentCard }) {
     const editing = live && card.phase === "editing";
     const [open, setOpen] = useState(true);
 
-    return (
-        <div
-            role="button"
-            tabIndex={0}
-            onClick={() => {
-                void import("./store").then(({ openSubagent }) => openSubagent(card.id));
-            }}
-            onKeyDown={(e) => {
-                if (e.key === "Enter" || e.key === " ") {
-                    e.preventDefault();
-                    void import("./store").then(({ openSubagent }) => openSubagent(card.id));
-                }
-            }}
-            className="flex cursor-pointer flex-col gap-1 squircle-2xl bg-surface-3 p-2.5 text-left"
-        >
-            <div className="flex items-center gap-2">
-                <FileIcon name={subagentFileName(card) || "file"} className="size-4 shrink-0" />
-                <span className="min-w-0 flex-1 truncate text-sm font-medium text-text-primary">
-                    {card.title.length > 40 ? "Thread" : card.title}
-                </span>
-                {card.status === "done" ? (
-                    <Icon icon={CheckmarkCircle20Filled} className={cn("shrink-0", statusTone(card.status))} />
-                ) : card.status === "error" ? (
-                    <Icon icon={DismissCircle20Filled} className={cn("shrink-0", statusTone(card.status))} />
-                ) : null}
-            </div>
+    const openThread = () => {
+        void import("./store").then(({ openSubagent }) => openSubagent(card.id));
+    };
 
-            {editing ? (
-                <GeneratingIndicator label={card.activity || "Editing file"} />
-            ) : reviewing ? (
+    return (
+        <div className="flex flex-col gap-1 squircle-2xl bg-surface-3 p-2.5 text-left">
+            <button
+                type="button"
+                onClick={openThread}
+                className="flex cursor-pointer flex-col gap-1 text-left"
+            >
+                <span className="flex items-center gap-2">
+                    <FileIcon name={subagentFileName(card) || "file"} className="size-4 shrink-0" />
+                    <span className="min-w-0 flex-1 truncate text-sm font-medium text-text-primary">
+                        {card.title.length > 40 ? "Thread" : card.title}
+                    </span>
+                    {card.status === "done" ? (
+                        <Icon icon={CheckmarkCircle20Filled} className={cn("shrink-0", statusTone(card.status))} />
+                    ) : card.status === "error" ? (
+                        <Icon icon={DismissCircle20Filled} className={cn("shrink-0", statusTone(card.status))} />
+                    ) : null}
+                </span>
+                {editing ? (
+                    <GeneratingIndicator label={card.activity || "Editing file"} />
+                ) : live && !reviewing ? (
+                    <GeneratingIndicator label={card.activity || "Working"} showTimer={false} />
+                ) : !reviewing && card.activity ? (
+                    <span className="truncate text-sm text-text-muted">{card.activity}</span>
+                ) : null}
+            </button>
+
+            {reviewing ? (
                 <div className="flex flex-col gap-0.5">
                     <button
                         type="button"
-                        onClick={(e) => {
-                            e.stopPropagation();
-                            setOpen((v) => !v);
-                        }}
+                        onClick={() => setOpen((v) => !v)}
                         className="flex w-full items-center gap-2 py-0.5 text-left text-sm font-medium text-text-secondary hover:text-text-primary transition-colors"
                     >
                         <Icon icon={Sparkle20Filled} className="shrink-0 text-text-secondary" />
@@ -88,16 +87,24 @@ function Card({ card }: { card: SubagentCard }) {
                         />
                     </button>
                     {open ? (
-                        <div className="flex flex-col gap-0.5 pl-0.5">
-                            <ReadGroup files={card.reads ?? []} tokens={card.tokens} />
+                        <div
+                            className="pl-1"
+                            onClick={(event) => event.stopPropagation()}
+                            onKeyDown={(event) => event.stopPropagation()}
+                        >
+                            <FileTree files={card.reads ?? []} />
                         </div>
                     ) : null}
                 </div>
-            ) : live ? (
-                <GeneratingIndicator label={card.activity || "Working"} showTimer={false} />
-            ) : (
-                <p className="truncate text-sm text-text-muted">{card.activity}</p>
-            )}
+            ) : null}
+            {!reviewing && (card.reads?.length ?? 0) > 0 ? (
+                <div
+                    onClick={(event) => event.stopPropagation()}
+                    onKeyDown={(event) => event.stopPropagation()}
+                >
+                    <FileTree files={card.reads ?? []} />
+                </div>
+            ) : null}
         </div>
     );
 }

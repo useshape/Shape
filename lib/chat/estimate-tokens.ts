@@ -185,16 +185,39 @@ function familyTokens(modelId: string): number {
     return 117;
 }
 
-/** A change makes a tool call, then a follow-up call that sends the prompt again. */
-function modelCalls(text: string, talk: boolean): number {
-    if (talk) return 1;
-    const lower = text.toLowerCase();
-    const change = [
-        "fix", "implement", "refactor", "add ", "create", "build", "edit", "update", "change",
-        "write", "remove", "delete", "install", "wire", "rename", "replace", "debug", "generate",
-        "go ahead", "build it", "start building", "proceed",
-    ].some((word) => lower.includes(word));
-    return change ? 2 : 1;
+/** Packs the kernel does not list until Classify-1 turns them on. Schema sizes are approximate. */
+const EXTRA_PACK_TOKENS = {
+    plugins: 900,
+    browse: 600,
+    media: 1800,
+    explore: 2000,
+    gitWrite: 1000,
+} as const;
+
+export type PredictorPacks = {
+    plugins: boolean;
+    browse: boolean;
+    media: boolean;
+    explore: boolean;
+    gitWrite: boolean;
+};
+
+export function extraPackTokens(packs: PredictorPacks | null | undefined): number {
+    if (!packs) return 0;
+    return (
+        (packs.plugins ? EXTRA_PACK_TOKENS.plugins : 0) +
+        (packs.browse ? EXTRA_PACK_TOKENS.browse : 0) +
+        (packs.media ? EXTRA_PACK_TOKENS.media : 0) +
+        (packs.explore ? EXTRA_PACK_TOKENS.explore : 0) +
+        (packs.gitWrite ? EXTRA_PACK_TOKENS.gitWrite : 0)
+    );
+}
+
+/** An extra pack means a tool round, then the reply. The kernel alone is one call. */
+export function predictorCalls(talk: boolean, packs: PredictorPacks | null | undefined): number {
+    if (talk || !packs) return 1;
+    if (packs.plugins || packs.browse || packs.media || packs.explore || packs.gitWrite) return 2;
+    return 1;
 }
 
 /** Reply plus thinking. High is not the full budget; that cap is rarely spent. */
@@ -222,6 +245,8 @@ export function estimateSendCredits(input: {
     fileBytes?: number;
     reasoningEffort?: string;
     talk?: boolean;
+    /** Extra packs Classify-1 said this draft needs. Missing means the kernel only. */
+    extraPacks?: PredictorPacks | null;
 }): { tokens: number; credits: number | null; label: string } {
     const talk = input.talk ?? false;
     const draftTokens = Math.ceil(estimateTokens(input.text || "") * familyScale(input.modelId));
@@ -232,8 +257,11 @@ export function estimateSendCredits(input: {
         (talk ? TALK_SYSTEM_TOKENS : SYSTEM_TOKENS + PROJECT_CONTEXT_TOKENS) +
         familyTokens(input.modelId) +
         CODE_TOOL_TOKENS;
-    const calls = modelCalls(input.text || "", talk);
-    const inputTokens = Math.max(1, (standing + historyTokens + draftTokens) * calls + imageTokens + fileTokens);
+    const calls = predictorCalls(talk, input.extraPacks);
+    const inputTokens = Math.max(
+        1,
+        (standing + historyTokens + draftTokens) * calls + imageTokens + fileTokens + extraPackTokens(input.extraPacks),
+    );
     const outputTokens = replyTokens(input.reasoningEffort) * calls;
     if (input.inputCost <= 0 && input.outputCost <= 0) {
         return { tokens: inputTokens, credits: null, label: "Included" };

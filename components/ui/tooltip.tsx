@@ -27,6 +27,7 @@ const TooltipContent = React.forwardRef<
                 "shape-popover-content z-tooltip squircle-[15px] bg-sidebar p-2",
                 "max-w-[min(260px,calc(100vw-20px))] whitespace-normal wrap-break-word text-pretty leading-snug",
                 "text-xs font-normal text-text-primary",
+                "pointer-events-none",
                 "filter-[drop-shadow(1px_0_0_var(--border))_drop-shadow(-1px_0_0_var(--border))_drop-shadow(0_1px_0_var(--border))_drop-shadow(0_-1px_0_var(--border))]",
                 className,
             )}

@@ -47,6 +47,7 @@ import {
 import { SettingCard, SettingRow, SettingSection, SettingSelect, SettingSwitch, SETTING_CONTROL_BTN } from "../shared/controls";
 import { ComposioHandoff } from "./composio-handoff";
 import { Skeleton } from "@/features/git/ui/shared/skeletons";
+import { SphereOrbit } from "@/features/chat/ui/shell/sphere-orbit";
 
 const APPROVAL_OPTIONS: Array<{ value: AutoRunModeSetting; label: string }> = [
     { value: "ask", label: "Ask every time" },
@@ -217,6 +218,49 @@ function PluginActionsSkeleton() {
             ))}
         </div>
     );
+}
+
+const PLUGIN_EXAMPLES = ["Gmail", "Slack", "Linear", "Notion", "Google Calendar", "Figma"];
+
+function useTypedExample(active: boolean) {
+    const [text, setText] = useState(PLUGIN_EXAMPLES[0] ?? "");
+    useEffect(() => {
+        if (!active) return;
+        if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+            setText(PLUGIN_EXAMPLES[0] ?? "");
+            return;
+        }
+        let word = 0;
+        let count = 0;
+        let deleting = false;
+        let timer = 0;
+        const tick = () => {
+            const example = PLUGIN_EXAMPLES[word % PLUGIN_EXAMPLES.length] ?? "";
+            if (!deleting) {
+                count += 1;
+                setText(example.slice(0, count));
+                if (count >= example.length) {
+                    deleting = true;
+                    timer = window.setTimeout(tick, 1400);
+                    return;
+                }
+                timer = window.setTimeout(tick, 72);
+                return;
+            }
+            count -= 1;
+            setText(example.slice(0, Math.max(0, count)));
+            if (count <= 0) {
+                deleting = false;
+                word += 1;
+                timer = window.setTimeout(tick, 280);
+                return;
+            }
+            timer = window.setTimeout(tick, 36);
+        };
+        timer = window.setTimeout(tick, 400);
+        return () => window.clearTimeout(timer);
+    }, [active]);
+    return text;
 }
 
 function pickByToolkit(plugins: PluginRow[], slugs: string[]): PluginRow[] {
@@ -554,6 +598,8 @@ export function PluginsSettingsView() {
     const [category, setCategory] = useState("all");
     const [openToolkit, setOpenToolkit] = useState<string | null>(null);
     const [handoff, setHandoff] = useState<{ name: string; url: string } | null>(null);
+    const heroHoleRef = useRef<HTMLDivElement>(null);
+    const example = useTypedExample(!openToolkit && !query.trim());
 
     const load = useCallback(
         async (force = false, quiet = false) => {
@@ -694,39 +740,72 @@ export function PluginsSettingsView() {
                     />
                 ) : (
                     <div className="mx-auto w-full max-w-5xl">
-                        <h1 className="text-2xl font-medium text-text-primary">Plugins</h1>
-                        <div className="mt-4 flex items-center gap-2">
-                            <DropdownMenu>
-                                <DropdownMenuTrigger asChild>
-                                    <Button
-                                        variant="ghost"
-                                        size="sm"
-                                        className={SETTING_CONTROL_BTN}
-                                    >
-                                        {categoryLabel}
-                                        <Icon icon={ChevronDown20Regular} className="shrink-0 text-text-muted" />
-                                    </Button>
-                                </DropdownMenuTrigger>
-                                <DropdownMenuContent align="start" className="min-w-40">
-                                    <DropdownMenuRadioGroup value={category} onValueChange={setCategory}>
-                                        <DropdownMenuRadioItem value="all">All</DropdownMenuRadioItem>
-                                        {categories.map((c) => (
-                                            <DropdownMenuRadioItem key={c} value={c}>
-                                                {c}
-                                            </DropdownMenuRadioItem>
-                                        ))}
-                                    </DropdownMenuRadioGroup>
-                                </DropdownMenuContent>
-                            </DropdownMenu>
-                            <SearchInput
-                                placeholder="Search plugins"
-                                value={query}
-                                onChange={(e) => setQuery(e.target.value)}
-                                className="min-w-0 flex-1"
-                            />
+                        <div className="relative">
+                            <div
+                                className="pointer-events-none absolute inset-x-0 top-0 h-[28rem] overflow-hidden"
+                                style={{
+                                    maskImage: "linear-gradient(to bottom, #000 42%, transparent)",
+                                    WebkitMaskImage: "linear-gradient(to bottom, #000 42%, transparent)",
+                                }}
+                            >
+                                <SphereOrbit
+                                    holeRef={heroHoleRef}
+                                    query={query.trim() || example}
+                                    className="absolute inset-0"
+                                />
+                            </div>
+                            <div ref={heroHoleRef} className="relative z-10 mx-auto flex w-full max-w-xl flex-col items-center px-2 pt-16 pb-6">
+                                <h1 className="text-center text-4xl font-medium leading-[1.15] text-text-primary">
+                                    Explore what people are
+                                    <br />
+                                    using for skills
+                                </h1>
+                                <div className="relative mt-8 flex h-14 w-full items-center gap-2 squircle-2xl border border-border-subtle bg-surface-2 pr-2">
+                                    <div className="relative min-w-0 flex-1">
+                                        <SearchInput
+                                            borderless
+                                            stickyFade={false}
+                                            clearable
+                                            aria-label="Search skills"
+                                            placeholder=""
+                                            value={query}
+                                            onChange={(e) => setQuery(e.target.value)}
+                                            className="h-14 border-0 bg-transparent"
+                                        />
+                                        {!query ? (
+                                            <span className="pointer-events-none absolute top-1/2 left-9 -translate-y-1/2 text-sm text-text-muted">
+                                                {example}
+                                                <span className="ml-px inline-block h-4 w-px translate-y-0.5 bg-text-muted motion-safe:animate-pulse" />
+                                            </span>
+                                        ) : null}
+                                    </div>
+                                    <DropdownMenu>
+                                        <DropdownMenuTrigger asChild>
+                                            <Button
+                                                variant="ghost"
+                                                size="sm"
+                                                className={cn(SETTING_CONTROL_BTN, "shrink-0")}
+                                            >
+                                                {categoryLabel}
+                                                <Icon icon={ChevronDown20Regular} className="shrink-0 text-text-muted" />
+                                            </Button>
+                                        </DropdownMenuTrigger>
+                                        <DropdownMenuContent align="end" className="min-w-40">
+                                            <DropdownMenuRadioGroup value={category} onValueChange={setCategory}>
+                                                <DropdownMenuRadioItem value="all">All</DropdownMenuRadioItem>
+                                                {categories.map((c) => (
+                                                    <DropdownMenuRadioItem key={c} value={c}>
+                                                        {c}
+                                                    </DropdownMenuRadioItem>
+                                                ))}
+                                            </DropdownMenuRadioGroup>
+                                        </DropdownMenuContent>
+                                    </DropdownMenu>
+                                </div>
+                            </div>
                         </div>
 
-                        <div className="mt-6 space-y-8">
+                        <div className="relative z-10 mt-2 space-y-8">
                             {!pluginsAvailable ? (
                                 <div className="squircle-2xl bg-surface-2 px-4 py-10 text-center text-sm text-text-muted">
                                     {auth.loggedIn

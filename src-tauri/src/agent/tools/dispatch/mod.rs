@@ -202,6 +202,8 @@ pub async fn execute_tool(name: &str, args_json: &str, ctx: &ToolCtx<'_>) -> Too
         "create_file" => files::tool_create_file(&args, ctx).await,
         "save_media" => files::tool_save_media(&args, ctx).await,
         "send_file" => files::tool_send_file(&args, ctx),
+        "show_files" => files::tool_show_files(&args, ctx),
+        "request_access" => files::tool_request_access(&args, ctx),
         "edit_file" => files::tool_edit_file(&args, ctx).await,
         "apply_patch" => files::tool_apply_patch(&args, ctx).await,
         "read_lints" => files::tool_read_lints(&args, ctx),

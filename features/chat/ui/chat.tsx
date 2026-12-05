@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo } from "react";
+import React, { useEffect, useMemo } from "react";
 import { cn } from "@/lib/utils";
 import { useChatSession } from "../lib/use-chat-session";
 import { groupChatMessages } from "../lib/chat-session-utils";
@@ -10,6 +10,7 @@ import { ChatInput } from "./composer/input";
 import { ChatMessageList } from "./message/list";
 import { ChatErrorDialog } from "./blocks/error";
 import { ChatEmptyState } from "./shell/empty";
+import { SphereOrbit } from "./shell/sphere-orbit";
 import { isTalkWorkspace, useWorkspaceMode } from "@/lib/ui/workspace-mode";
 import { parseMessageContent } from "./md/renderer";
 import type { ComposerTaskItem } from "./composer/activity";
@@ -99,6 +100,15 @@ export default function Chat({
     embedWindowControls?: React.ReactNode;
 }) {
     const session = useChatSession();
+    useEffect(() => {
+        if (process.env.NODE_ENV === "production") return;
+        const onError = (event: Event) => {
+            const detail = (event as CustomEvent<string>).detail;
+            session.setSendError(detail || "Something went wrong.");
+        };
+        window.addEventListener("shape-dev-chat-error", onError);
+        return () => window.removeEventListener("shape-dev-chat-error", onError);
+    }, [session]);
     const workspaceModeId = useWorkspaceMode();
     const talk = isTalkWorkspace(workspaceModeId);
     const talkMark = null;
@@ -379,6 +389,8 @@ export default function Chat({
             optimizingPrompt={session.optimizingPrompt}
             reasoningEffort={session.reasoningEffort}
             setReasoningEffort={session.setReasoningEffort}
+            modelEfforts={session.modelEfforts}
+            setModelEffort={session.setModelEffort}
             historyMessages={session.messages}
             pendingEdits={session.pendingEdits}
             onAcceptAllEdits={() => void session.handleAcceptAll()}
@@ -400,7 +412,7 @@ export default function Chat({
     );
 
     const insetX = embedded ? "px-2" : "px-5 md:px-6";
-    const columnWidth = embedded ? "max-w-none" : "max-w-4xl";
+    const columnWidth = embedded ? "w-full max-w-none" : "w-full max-w-4xl";
 
     const chatColumn = (
         <>
@@ -476,11 +488,12 @@ export default function Chat({
             {emptyStage ? (
                 <div
                     ref={emptyStageRef}
-                    className={cn("relative flex min-h-0 flex-1 flex-col items-center overflow-hidden", insetX)}
+                    className="relative flex min-h-0 flex-1 flex-col items-center overflow-hidden"
                 >
+                    <SphereOrbit holeRef={emptyStackRef} query={session.inputValue} className="absolute inset-0 z-0" />
                     <div
                         ref={emptyStackRef}
-                        className={cn("relative z-10 flex w-full shrink-0 flex-col items-center gap-4", columnWidth)}
+                        className={cn("relative z-10 flex w-full shrink-0 flex-col items-center gap-4", insetX, columnWidth)}
                         style={{
                             marginTop: emptyTop,
                             transition: emptyTopMotion.current
@@ -488,7 +501,7 @@ export default function Chat({
                                 : "none",
                         }}
                     >
-                        <ChatEmptyState />
+                        <ChatEmptyState modelId={session.selectedModel} />
                         <div className="w-full">
                             {composer}
                         </div>

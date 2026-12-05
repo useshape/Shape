@@ -39,6 +39,7 @@ import { AiSettingsPanel } from "./sections/ai";
 import { AccountSettingsPanel, GitHubAccountSection } from "./sections/account";
 import { applyTelemetryPreference } from "@/lib/telemetry";
 import { setMockChats, useMockChats } from "@/lib/dev/mock-chats";
+import { DevSurfaces } from "./sections/dev-surfaces";
 import { nativeChromeKind, setChromePreview, useChromePreviewOverride } from "@/lib/ui/chrome-platform";
 import { clearRepoHistory } from "@/lib/workspace/repo-history";
 import { SHAPE_API_BASE } from "@/lib/cloud/api";
@@ -612,9 +613,18 @@ function DeveloperSettings({ settings }: { settings: ShapeSettings }) {
                     />
                 </SettingRow>
                 {process.env.NODE_ENV !== "production" ? (
-                    <SettingRow title="Screenshot chats" description="Replace the session list with sample conversations. Nothing is saved.">
-                        <SettingSwitch checked={mockChats} onChange={setMockChats} />
-                    </SettingRow>
+                    <>
+                        <SettingRow title="Screenshot chats" description="Replace the session list with sample conversations. Nothing is saved.">
+                            <SettingSwitch checked={mockChats} onChange={setMockChats} />
+                        </SettingRow>
+                        <SettingRow
+                            stack
+                            title="Try a surface"
+                            description="Open dialogs, toasts, and panels that otherwise show up only on a specific path. Turn on screenshot chats to read the Notes session."
+                        >
+                            <DevSurfaces />
+                        </SettingRow>
+                    </>
                 ) : null}
             </SettingSection>
         </>
