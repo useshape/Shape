@@ -21,24 +21,34 @@ const STORAGE_KEY = "shape.catalog.v1";
 /** Long enough to cover a relaunch, short enough that a plan change is not stuck for a day. */
 const SHOW_FOR_MS = 30 * 60 * 1000;
 
-function readStoredCatalog(): ShapeCatalog | null {
+function catalogTokenKey(token?: string | null): string | null {
+  const trimmed = token?.trim();
+  return trimmed ? trimmed : null;
+}
+
+function readStoredCatalog(token: string | null): ShapeCatalog | null {
   try {
     if (typeof localStorage === "undefined") return null;
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return null;
-    const parsed = JSON.parse(raw) as { savedAt?: number; catalog?: ShapeCatalog };
+    const parsed = JSON.parse(raw) as { savedAt?: number; token?: unknown; catalog?: ShapeCatalog };
     if (!parsed.catalog?.models?.length || typeof parsed.savedAt !== "number") return null;
     if (Date.now() - parsed.savedAt > SHOW_FOR_MS) return null;
+    const storedToken = typeof parsed.token === "string" ? catalogTokenKey(parsed.token) : null;
+    if (storedToken !== token) return null;
     return parsed.catalog;
   } catch {
     return null;
   }
 }
 
-function writeStoredCatalog(catalog: ShapeCatalog) {
+function writeStoredCatalog(token: string | null, catalog: ShapeCatalog) {
   try {
     if (typeof localStorage === "undefined" || catalog.models.length === 0) return;
-    localStorage.setItem(STORAGE_KEY, JSON.stringify({ savedAt: Date.now(), catalog }));
+    localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({ savedAt: Date.now(), token, catalog }),
+    );
   } catch {
     /* private mode */
   }
@@ -52,8 +62,7 @@ function clearStoredCatalog() {
   }
 }
 
-const stored = readStoredCatalog();
-let state: CatalogState = { catalog: stored, loading: !stored, error: null };
+let state: CatalogState = { catalog: null, loading: true, error: null };
 let generation = 0;
 
 function retryableCatalogError(error: unknown): boolean {
@@ -103,13 +112,15 @@ export function isCatalogModelAllowed(modelId: string): boolean {
 
 export async function refreshShapeCatalog(token?: string | null): Promise<ShapeCatalog> {
   const gen = ++generation;
-  setState({ loading: true, error: null });
+  const tokenKey = catalogTokenKey(token);
+  const remembered = readStoredCatalog(tokenKey);
+  setState({ catalog: remembered, loading: true, error: null });
   let last: unknown;
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
       const catalog = await fetchCatalog(token);
       if (gen !== generation) return catalog;
-      writeStoredCatalog(catalog);
+      writeStoredCatalog(tokenKey, catalog);
       setState({ catalog, loading: false, error: null });
       try {
         const { getSettings, updateSettingSection } = await import("@/lib/settings");

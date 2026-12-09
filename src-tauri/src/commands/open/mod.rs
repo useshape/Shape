@@ -1,7 +1,7 @@
 use crate::core::error::AppError;
 
-/// http(s), mailto, and tel only. Rejects quotes and control characters so a
-/// link cannot break out of `cmd /c start` on Windows.
+/// http(s), mailto, and tel only. Quotes and control characters are rejected so
+/// a link cannot smuggle a second command into a shell opener.
 pub fn external_url_allowed(url: &str) -> bool {
     let url = url.trim();
     if url.is_empty() || url.chars().any(|c| c.is_control() || c == '"') {
@@ -30,16 +30,8 @@ pub fn open_url_external(url: String) -> Result<(), AppError> {
     }
     #[cfg(target_os = "windows")]
     {
-        use std::os::windows::process::CommandExt;
-        // CREATE_NO_WINDOW avoids a console flash. Quote the URL so cmd does not
-        // treat `&` query separators as additional commands (breaks OAuth).
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        let cmdline = format!("/c start \"\" \"{url}\"");
-        std::process::Command::new("cmd")
-            .raw_arg(cmdline)
-            .creation_flags(CREATE_NO_WINDOW)
-            .spawn()
-            .map_err(AppError::Io)?;
+    // ShellExecuteW opens the link. It does not parse the URL as a shell command.
+        open_with_shell(url)?;
     }
     #[cfg(target_os = "macos")]
     std::process::Command::new("open")
@@ -51,6 +43,35 @@ pub fn open_url_external(url: String) -> Result<(), AppError> {
         .arg(&url)
         .spawn()
         .map_err(AppError::Io)?;
+    Ok(())
+}
+
+#[cfg(target_os = "windows")]
+fn open_with_shell(url: &str) -> Result<(), AppError> {
+    use std::ffi::OsStr;
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::UI::Shell::ShellExecuteW;
+    use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+
+    fn wide(value: &str) -> Vec<u16> {
+        OsStr::new(value).encode_wide().chain(std::iter::once(0)).collect()
+    }
+
+    let file = wide(url);
+    let verb = wide("open");
+    let code = unsafe {
+        ShellExecuteW(
+            std::ptr::null_mut(),
+            verb.as_ptr(),
+            file.as_ptr(),
+            std::ptr::null(),
+            std::ptr::null(),
+            SW_SHOWNORMAL,
+        )
+    };
+    if (code as isize) <= 32 {
+        return Err(AppError::Message("Could not open the link.".into()));
+    }
     Ok(())
 }
 
@@ -88,14 +109,11 @@ pub fn pin_to_taskbar() -> Result<(), AppError> {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn oauth_url_stays_one_cmd_argument() {
+    fn oauth_query_stays_an_allowed_link() {
         let url = "https://example.com/oauth/authorize?redirect_uri=shape://x&state=abc&scope=openid&code_challenge=xyz&code_challenge_method=S256";
-        let safe = url.replace('"', "");
-        let cmdline = format!("/c start \"\" \"{safe}\"");
-        assert!(cmdline.contains("&state=abc"));
-        assert!(!cmdline.contains("\" &"));
-        assert!(cmdline.ends_with("\""));
+        assert!(url.contains("&state=abc"));
         assert!(super::external_url_allowed(url));
+        assert!(!super::external_url_allowed(&format!("{url}\ncalc.exe")));
     }
 
     #[test]

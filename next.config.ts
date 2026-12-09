@@ -16,6 +16,8 @@ const watchIgnored = [
 ];
 
 const nextConfig: NextConfig = {
+  // e2e opens 127.0.0.1. Next blocks that host from dev resources unless it is listed.
+  allowedDevOrigins: ["127.0.0.1"],
   output: isProd ? "export" : undefined,
   // Use root-absolute asset URLs so secondary windows (/settings/, /git/, etc.)
   // load CSS/JS from /_next/... instead of broken nested /_next/... paths.

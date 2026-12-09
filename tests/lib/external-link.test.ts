@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { classifyHref, hrefForExternalOpen } from "@/lib/ui/external-link";
+import { classifyHref, hrefForExternalOpen, isExternalHref } from "@/lib/ui/external-link";
 
 describe("classifyHref", () => {
     it("opens web and mail links, including uppercase schemes", () => {
@@ -8,6 +8,8 @@ describe("classifyHref", () => {
         expect(classifyHref("mailto:dev@example.com")).toBe("mail");
         expect(classifyHref("tel:+441234567890")).toBe("tel");
         expect(hrefForExternalOpen("//cdn.example.com/a.png")).toBe("https://cdn.example.com/a.png");
+        expect(isExternalHref("//cdn.example.com/a.png")).toBe(true);
+        expect(classifyHref("//cdn.example.com/a.png")).toBe("web");
     });
 
     it("keeps project paths as files, including Windows drives", () => {

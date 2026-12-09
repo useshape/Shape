@@ -41,6 +41,7 @@ type CatalogCache = {
 };
 
 let cache: CatalogCache | null = null;
+let cacheEpoch = 0;
 const CACHE_MS = 5 * 60 * 1000;
 
 function catalogTokenKey(token?: string | null): string | null {
@@ -48,13 +49,15 @@ function catalogTokenKey(token?: string | null): string | null {
   return trimmed ? trimmed : null;
 }
 
-/** Drop the in-memory catalog so the next fetch cannot reuse another session. */
+/** Drop the in-memory catalog so a finished request cannot restore it. */
 export function invalidateCatalogCache() {
   cache = null;
+  cacheEpoch += 1;
 }
 
 export async function fetchCatalog(token?: string | null): Promise<ShapeCatalog> {
   const key = catalogTokenKey(token);
+  const epoch = cacheEpoch;
   const now = Date.now();
   if (cache && cache.token === key && now - cache.at < CACHE_MS) {
     return cache.catalog;
@@ -75,10 +78,14 @@ export async function fetchCatalog(token?: string | null): Promise<ShapeCatalog>
     if (!Array.isArray(data.models) || data.models.length === 0) {
       throw new Error("Catalog response did not include models");
     }
-    cache = { token: key, catalog: data, at: now };
+    if (epoch === cacheEpoch) {
+      cache = { token: key, catalog: data, at: now };
+    }
     return data;
   } catch (err) {
-    if (cache?.token === key && cache.catalog.models.length > 0) return cache.catalog;
+    if (epoch === cacheEpoch && cache?.token === key && cache.catalog.models.length > 0) {
+      return cache.catalog;
+    }
     throw err instanceof Error ? err : new Error("Catalog request failed");
   }
 }

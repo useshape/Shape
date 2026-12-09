@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { fetchCatalog, invalidateCatalogCache, type ShapeCatalog } from "@/lib/catalog";
-import { clearShapeCatalog } from "@/lib/catalog/store";
+import { clearShapeCatalog, getShapeCatalog, refreshShapeCatalog } from "@/lib/catalog/store";
 
 function catalog(id: string, allowed: string[]): ShapeCatalog {
     return {
@@ -95,5 +95,91 @@ describe("fetchCatalog account cache", () => {
 
         expect(next.userTier).toBe("after");
         expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+
+    it("does not refill memory when a fetch finishes after sign-out", async () => {
+        let release: (value: Response) => void = () => {
+            throw new Error("the catalog request was not started");
+        };
+        const fetchMock = vi.fn().mockImplementation(
+            () => new Promise<Response>((resolve) => {
+                release = resolve;
+            }),
+        );
+        vi.stubGlobal("fetch", fetchMock);
+
+        const pending = fetchCatalog("token-flight");
+        clearShapeCatalog();
+        release(jsonResponse(catalog("alpha", ["alpha"])));
+        await pending;
+
+        fetchMock.mockResolvedValueOnce(jsonResponse(catalog("after", ["after"])));
+        const next = await fetchCatalog("token-flight");
+
+        expect(next.userTier).toBe("after");
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+
+    it("does not show a stored catalog for another token", async () => {
+        clearShapeCatalog();
+        localStorage.setItem("shape.catalog.v1", JSON.stringify({
+            savedAt: Date.now(),
+            token: "token-a",
+            catalog: catalog("alpha", ["alpha"]),
+        }));
+        let release: (value: Response) => void = () => {
+            throw new Error("the catalog request was not started");
+        };
+        const fetchMock = vi.fn().mockImplementation(
+            () => new Promise<Response>((resolve) => {
+                release = resolve;
+            }),
+        );
+        vi.stubGlobal("fetch", fetchMock);
+
+        const pending = refreshShapeCatalog("token-b");
+        await Promise.resolve();
+
+        expect(getShapeCatalog()?.userTier).not.toBe("alpha");
+        release(jsonResponse(catalog("beta", ["beta"])));
+        await pending;
+        expect(getShapeCatalog()?.userTier).toBe("beta");
+    });
+
+    it("shows a stored catalog only after the same token is loaded", async () => {
+        clearShapeCatalog();
+        invalidateCatalogCache();
+        localStorage.setItem("shape.catalog.v1", JSON.stringify({
+            savedAt: Date.now(),
+            catalog: catalog("orphan", ["orphan"]),
+        }));
+        let release: (value: Response) => void = () => {
+            throw new Error("the catalog request was not started");
+        };
+        const fetchMock = vi.fn().mockImplementation(
+            () => new Promise<Response>((resolve) => {
+                release = resolve;
+            }),
+        );
+        vi.stubGlobal("fetch", fetchMock);
+
+        const unsigned = refreshShapeCatalog("token-owned");
+        await Promise.resolve();
+        expect(getShapeCatalog()?.userTier).not.toBe("orphan");
+        release(jsonResponse(catalog("owned", ["owned"])));
+        await unsigned;
+
+        clearShapeCatalog();
+        invalidateCatalogCache();
+        localStorage.setItem("shape.catalog.v1", JSON.stringify({
+            savedAt: Date.now(),
+            token: "token-owned",
+            catalog: catalog("alpha", ["alpha"]),
+        }));
+        const matched = refreshShapeCatalog("token-owned");
+        await Promise.resolve();
+        expect(getShapeCatalog()?.userTier).toBe("alpha");
+        release(jsonResponse(catalog("alpha", ["alpha"])));
+        await matched;
     });
 });

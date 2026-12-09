@@ -293,7 +293,7 @@ fn steer_pack_for(name: &str) -> Option<&'static str> {
         | "git_worktree" => Some("git_write"),
         "run_terminal" | "wait" => Some("terminal"),
         "generate_svg" | "generate_image" | "generate_audio" | "edit_image" | "save_media"
-        | "inspect_computer" | "show_images" | "system_diagnostics"
+        | "inspect_computer" | "screenshot_desktop" | "show_images" | "system_diagnostics"
         | "profile_processes" | "inspect_ports" | "inspect_sqlite" | "inspect_archive"
         | "inspect_font" | "render_design_previews" => Some("media"),
         _ => None,
@@ -534,7 +534,7 @@ pub fn deferred_pack_guide() -> &'static str {
     "Tools for the common case are already listed. If the request needs something that is not listed, call load_tools with that pack before you say you cannot do it.\n\
 explore: map or search this codebase, check that the work is finished, call an HTTP API, read a trace, or send a file.\n\
 browse: open a site, click through it, screenshot that page, or read its console and network. visit_url only fetches text and is not a browser.\n\
-media: draw or edit a picture, chart, icon, or sound, or inspect this machine (processes, ports, a local database, an archive, a font). screenshot_desktop is already listed. A capture or generated picture is a card in the chat.\n\
+media: draw or edit a picture, chart, icon, or sound, screenshot this desktop, or inspect this machine (processes, ports, a local database, an archive, a font). A capture or generated picture is a card in the chat.\n\
 plugins: do something in a connected app, such as chat, email, issues, or docs.\n\
 git: commit, branch, push, or recover commits lost after a checkout or merge. Status, diff, and log are already listed.\n\
 workspace, terminal, and web are already listed. catalog lists every tool name. all loads every pack this turn allows."
@@ -2067,7 +2067,7 @@ mod tests {
         let bytes = serde_json::to_string(&tools).unwrap().len();
         let full = serde_json::to_string(&stable_tools(ModelFamily::OpenAi)).unwrap().len();
         assert!(
-            names.len() <= 25,
+            names.len() <= 24,
             "fresh turn listed {} tools / {bytes} schema bytes (full catalog {full}): {names:?}",
             names.len()
         );
@@ -2481,7 +2481,8 @@ mod tests {
             "Code",
             false,
         ));
-        assert!(off.contains(&"screenshot_desktop".to_string()));
+        assert!(off.contains(&"run_terminal".to_string()));
+        assert!(!off.contains(&"screenshot_desktop".to_string()));
         assert!(!off.iter().any(|name| name.starts_with("re_") || name.starts_with("mod_")));
     }
 }

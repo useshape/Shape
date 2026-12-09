@@ -9,7 +9,7 @@ import { oneDark } from 'react-syntax-highlighter/dist/esm/styles/prism';
 import { cn } from "@/lib/utils";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { commands } from "@/lib/backend";
-import { classifyHref } from "@/lib/ui/external-link";
+import { classifyHref, hrefForExternalOpen, isExternalHref } from "@/lib/ui/external-link";
 import { notificationStore } from "@/features/notifications";
 import { MarkdownToolbar, type MarkdownSelection } from "./markdown-toolbar";
 import {
@@ -34,10 +34,6 @@ interface MarkdownPreviewProps {
 
 const LARGE_MARKDOWN_CHARS = 80_000;
 const LARGE_CODE_BLOCK_CHARS = 4_000;
-
-function isExternalHref(href: string): boolean {
-    return /^(https?:|mailto:|tel:)/i.test(href);
-}
 
 export const MarkdownPreview = React.forwardRef<HTMLDivElement, MarkdownPreviewProps>
     (({ content, className, filePath, projectPath, onApplyContent }, ref) => {
@@ -190,7 +186,7 @@ export const MarkdownPreview = React.forwardRef<HTMLDivElement, MarkdownPreviewP
             if (isExternalHref(trimmed)) {
                 e.preventDefault();
                 e.stopPropagation();
-                void commands.openUrlExternal(trimmed);
+                void commands.openUrlExternal(hrefForExternalOpen(trimmed));
                 return;
             }
 

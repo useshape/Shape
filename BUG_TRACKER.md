@@ -8,7 +8,7 @@
 
 Reproduced by `tests/lib/catalog-cache.test.ts` before the fix (second account received `allowedModelIds: ["alpha"]`, and a signed-out request did not reject).
 
-Fix: cache key is the token. A network failure may reuse only that same token's last catalog. `clearShapeCatalog` drops the memory cache. A tier change drops it before the next refresh.
+Fix: the memory cache is keyed by token, and `invalidateCatalogCache` bumps an epoch so a request that finishes after `clearShapeCatalog` does not write the cache back. `tests/lib/catalog-cache.test.ts` covers that in-flight case. A stored catalog is not shown until `refreshShapeCatalog` is called with the same token that was saved with it. A record with no token is ignored. The module no longer paints `localStorage` at startup.
 
 ### Auto used the DeepSeek mark
 
@@ -26,13 +26,11 @@ Reproduced by `tests/features/composer-files.test.ts` (`isAllowedComposerFile` w
 
 Fix: the code allow list also matches the file's base name. The `accept` attribute still cannot name an extensionless file, so the system dialog's filtered view will not highlight `Dockerfile`. Choosing all files, or dropping the file, now keeps it.
 
-### External links could break `cmd /c start`
+### External links
 
-`open_url_external` on Windows builds `cmd /c start "" "<url>"`. A newline in the URL starts a second command. The function also accepted any scheme. Chat links treated `HTTPS://...` as a project file (`startsWith("http")` is case-sensitive) and treated `javascript:` as a file path.
+Windows `open_url_external` uses `ShellExecuteW`. It does not build a `cmd` command line. Quotes and control characters are still rejected, and the scheme must be `http`, `https`, `mailto`, or `tel`. `cargo test --lib commands::open` passed those checks (2 tests).
 
-The Windows opener built `cmd /c start "" "<url>"` with only `"` stripped, so a newline leaves the quoted argument. Chat links used `startsWith("http")`, so `HTTPS://...` was treated as a project file, and `javascript:` was too. `tests/lib/external-link.test.ts` and `commands::open::tests` pass after the change. The link classifier was new, so those tests were not run against the old chip.
-
-Fix: only `http`, `https`, `mailto`, and `tel` are opened, after rejecting quotes and control characters. Chat, GitHub markdown, and the editor preview use `classifyHref` and do not open a blocked scheme.
+Chat, GitHub markdown, and the editor preview share `classifyHref` / `isExternalHref` / `hrefForExternalOpen`. A protocol-relative `//` link is web, and the editor opens `https:` plus that link. `tests/lib/external-link.test.ts` covers the classifier. Those tests were added with the helper, not run against the old chip.
 
 ### Browse cards dropped uppercase image URLs
 
@@ -42,11 +40,9 @@ Reproduced by reading the old predicate: `startsWith("http")` and `startsWith("d
 
 Fix: the scheme check is case-insensitive.
 
-### Fresh code turn listed 25 tools against a cap of 24
+### Fresh hello included `screenshot_desktop`
 
-`cargo test --lib` failed `a_fresh_code_turn_does_not_ship_specialist_schemas`. The turn listed 25 tools and 13589 schema bytes. `screenshot_desktop` is in that list, and `removed_reverse_tools_are_not_advertised` requires it even when the media pack is off. The byte cap (14000) and the banned specialist names still held. The count cap was one short.
-
-Fix: the count cap is 25. Re-run of that test passed, then the full library suite passed 337.
+`a_fresh_code_turn_does_not_ship_specialist_schemas` failed when the turn listed 25 tools. `screenshot_desktop` was a core tool, so it shipped on a hello even with the media pack off. The cap was put back to 24. `screenshot_desktop` is now in the media pack, and the pack guide no longer says it is already listed. `reverse_and_mod_tools_are_not_offered` expects it to be absent when media is off. Those three schema tests passed, then `cargo test --lib` passed 337.
 
 ### Typecheck: dead props and a dead menu clause
 
@@ -56,17 +52,23 @@ Fix: the count cap is 25. Re-run of that test passed, then the full library suit
 
 ## Open
 
-### `next build` typecheck and the Bun fixtures
+### Project open, chat send, and the Tauri window
 
-`npx tsc --noEmit` and `npx next build` both fail on `validation/frontier-harness/tasks/bun-sourcemap-leak`. The errors are `Cannot find name 'Bun'` and missing modules under `tests/fixtures/variant_sources`. The Next compile step itself succeeded (`Compiled successfully in 19.9s`). These files are harness fixtures, not the desktop UI. They were not changed. Excluding them from `tsconfig.json` would make the build green without fixing a product bug, so the include was left as it is.
+On the fresh dev server, a signed-out `/` is the onboarding gate (`Authorize your account`), not the welcome actions. Opening a folder calls `set_project_path`, which throws in the browser because there is no Tauri invoke. A journey that seeded `C:\Users\User\Desktop\shape-monorepo\shape` as a recent folder never reached an open workspace. Chat send was not run. The Tauri window was not started.
 
-### Catalog on disk is not tied to an account id
+Signed-in catalog refresh did run, against mocks, not production. `tests/catalog-session.e2e.ts` passed: the settings page showed `Audit User`, and `shape.catalog.v1` contained `audit-model` and `e2e-audit-token`. The same file opened `/git` while signed in and saw `Open a project in Shape to use Git Manager.`
 
-The 30 minute `localStorage` catalog is cleared on sign-out. It is still shown before the async token load on a cold start. A same-token plan change that does not change `account.tier` can stay cached for up to 5 minutes. A tier change invalidates the memory cache.
+### Typecheck scope
+
+The Bun errors were gitignored eval fixtures under `validation/frontier-harness/tasks`, not a sourcemap leak in the app. `tsconfig.json` excludes that directory. `npx tsc --noEmit` then exited 0. That is build scope, not a product fix. `next build` was not re-run after the exclude.
+
+### Same-token catalog lag
+
+A plan change that keeps the same token can still use the 5 minute memory cache. A tier change still drops that cache before refresh.
 
 ### Lint
 
-Scoped `npx eslint` on the edited files reported existing `react-hooks/set-state-in-effect` errors in `git-manager.tsx`, `input.tsx`, and `browse-frame.tsx`. Those effects were already there. They were not rewritten.
+`react-hooks/set-state-in-effect` on `git-manager.tsx`, `input.tsx`, and `browse-frame.tsx` is the compiler rule on effects that sync from the URL or run a timer. They were not rewritten. No incorrect state update was reproduced from them.
 
 ## Cleanup kept with the same behavior
 
