@@ -13,6 +13,7 @@ import {
   websiteProviderSignInUrl,
 } from "./api";
 import type { ShapeAuthState, ShapeTier } from "./types";
+import { invalidateCatalogCache } from "@/lib/catalog";
 import { clearShapeCatalog, refreshShapeCatalog } from "@/lib/catalog/store";
 import { refreshShapeRuntime } from "@/lib/runtime/store";
 import { identifyTelemetryUser } from "@/lib/telemetry";
@@ -421,6 +422,7 @@ async function applyToken(token: string | null, allowRefresh = true) {
         applyTelemetryPreference(getSettings().privacy.telemetryEnabled);
       },
     );
+    if (account.tier !== prevTier) invalidateCatalogCache();
     void refreshShapeCatalog(token).catch(() => undefined);
     if (account.tier !== prevTier || !cached) {
       void refreshShapeRuntime({ userId: account.id, tier: account.tier }).catch(() => undefined);

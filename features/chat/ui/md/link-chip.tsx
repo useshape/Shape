@@ -4,6 +4,7 @@ import React from "react";
 import { FileIcon } from "@/components/ui/file-icon";
 import { Favicon } from "@/components/ui/favicon";
 import { commands } from "@/lib/backend";
+import { classifyHref, hrefForExternalOpen } from "@/lib/ui/external-link";
 import { openProjectFile } from "@/lib/window/open-project-file";
 import { cn } from "@/lib/utils";
 
@@ -16,14 +17,12 @@ export function ChatLinkChip({
     children?: React.ReactNode;
     className?: string;
 }) {
-    if (!href) {
+    const kind = classifyHref(href ?? "");
+    if (!href || kind === "anchor" || kind === "blocked") {
         return <span className={cn("text-accent-text", className)}>{children}</span>;
     }
 
-    const isLocalFile =
-        !href.startsWith("http") && !href.startsWith("mailto:") && !href.startsWith("#");
-
-    if (isLocalFile) {
+    if (kind === "file") {
         const name = href.split(/[\\/]/).pop() || href;
         return (
             <span
@@ -43,20 +42,21 @@ export function ChatLinkChip({
         );
     }
 
-    const isHttp = /^https?:\/\//i.test(href);
+    const openHref = hrefForExternalOpen(href);
+    const isHttp = /^https?:\/\//i.test(openHref);
     return (
         <a
-            href={href}
+            href={openHref}
             className={cn("chat-link-chip cursor-pointer", className)}
             onClick={(e) => {
                 e.preventDefault();
                 e.stopPropagation();
-                void commands.openUrlExternal(href);
+                void commands.openUrlExternal(openHref);
             }}
         >
             {isHttp ? (
                 <span className="chat-link-favicon">
-                    <Favicon url={href} size={12} />
+                    <Favicon url={openHref} size={12} />
                 </span>
             ) : null}
             <span className="truncate">{children}</span>

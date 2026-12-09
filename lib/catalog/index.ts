@@ -34,14 +34,30 @@ export const FALLBACK_CATALOG: ShapeCatalog = {
   defaultEnabledModelIds: [],
 };
 
-let cached: ShapeCatalog | null = null;
-let cachedAt = 0;
+type CatalogCache = {
+  token: string | null;
+  catalog: ShapeCatalog;
+  at: number;
+};
+
+let cache: CatalogCache | null = null;
 const CACHE_MS = 5 * 60 * 1000;
 
+function catalogTokenKey(token?: string | null): string | null {
+  const trimmed = token?.trim();
+  return trimmed ? trimmed : null;
+}
+
+/** Drop the in-memory catalog so the next fetch cannot reuse another session. */
+export function invalidateCatalogCache() {
+  cache = null;
+}
+
 export async function fetchCatalog(token?: string | null): Promise<ShapeCatalog> {
+  const key = catalogTokenKey(token);
   const now = Date.now();
-  if (cached && now - cachedAt < CACHE_MS && (!token || cached.allowedModelIds)) {
-    return cached;
+  if (cache && cache.token === key && now - cache.at < CACHE_MS) {
+    return cache.catalog;
   }
 
   try {
@@ -59,11 +75,10 @@ export async function fetchCatalog(token?: string | null): Promise<ShapeCatalog>
     if (!Array.isArray(data.models) || data.models.length === 0) {
       throw new Error("Catalog response did not include models");
     }
-    cached = data;
-    cachedAt = now;
+    cache = { token: key, catalog: data, at: now };
     return data;
   } catch (err) {
-    if (cached?.models?.length) return cached;
+    if (cache?.token === key && cache.catalog.models.length > 0) return cache.catalog;
     throw err instanceof Error ? err : new Error("Catalog request failed");
   }
 }

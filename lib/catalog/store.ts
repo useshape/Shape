@@ -5,6 +5,7 @@ import {
   catalogModelsAsModelInfo,
   FALLBACK_CATALOG,
   fetchCatalog,
+  invalidateCatalogCache,
   isModelAllowedInCatalog,
   type ShapeCatalog,
 } from "@/lib/catalog";
@@ -16,7 +17,49 @@ type CatalogState = {
   error: string | null;
 };
 
-let state: CatalogState = { catalog: null, loading: false, error: null };
+const STORAGE_KEY = "shape.catalog.v1";
+/** Long enough to cover a relaunch, short enough that a plan change is not stuck for a day. */
+const SHOW_FOR_MS = 30 * 60 * 1000;
+
+function readStoredCatalog(): ShapeCatalog | null {
+  try {
+    if (typeof localStorage === "undefined") return null;
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { savedAt?: number; catalog?: ShapeCatalog };
+    if (!parsed.catalog?.models?.length || typeof parsed.savedAt !== "number") return null;
+    if (Date.now() - parsed.savedAt > SHOW_FOR_MS) return null;
+    return parsed.catalog;
+  } catch {
+    return null;
+  }
+}
+
+function writeStoredCatalog(catalog: ShapeCatalog) {
+  try {
+    if (typeof localStorage === "undefined" || catalog.models.length === 0) return;
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ savedAt: Date.now(), catalog }));
+  } catch {
+    /* private mode */
+  }
+}
+
+function clearStoredCatalog() {
+  try {
+    localStorage?.removeItem(STORAGE_KEY);
+  } catch {
+    /* private mode */
+  }
+}
+
+const stored = readStoredCatalog();
+let state: CatalogState = { catalog: stored, loading: !stored, error: null };
+let generation = 0;
+
+function retryableCatalogError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  return !/\(4\d\d\)/.test(message);
+}
 const listeners = new Set<() => void>();
 
 function emit() {
@@ -59,32 +102,46 @@ export function isCatalogModelAllowed(modelId: string): boolean {
 }
 
 export async function refreshShapeCatalog(token?: string | null): Promise<ShapeCatalog> {
+  const gen = ++generation;
   setState({ loading: true, error: null });
-  try {
-    const catalog = await fetchCatalog(token);
-    setState({ catalog, loading: false });
+  let last: unknown;
+  for (let attempt = 0; attempt < 3; attempt++) {
     try {
-      const { getSettings, updateSettingSection } = await import("@/lib/settings");
-      const { sanitizeEnabledModels } = await import("@/lib/settings/models");
-      const ids = catalog.models.map((m) => m.id);
-      const current = getSettings().ai.enabledModels;
-      const next = sanitizeEnabledModels(
-        current,
-        ids,
-        catalog.defaultEnabledModelIds ?? ["auto"],
-      );
-      if (next.length !== current.length || next.some((id, i) => id !== current[i])) {
-        updateSettingSection("ai", { enabledModels: next });
+      const catalog = await fetchCatalog(token);
+      if (gen !== generation) return catalog;
+      writeStoredCatalog(catalog);
+      setState({ catalog, loading: false, error: null });
+      try {
+        const { getSettings, updateSettingSection } = await import("@/lib/settings");
+        const { sanitizeEnabledModels } = await import("@/lib/settings/models");
+        const ids = catalog.models.map((m) => m.id);
+        const current = getSettings().ai.enabledModels;
+        const next = sanitizeEnabledModels(
+          current,
+          ids,
+          catalog.defaultEnabledModelIds ?? ["auto"],
+        );
+        if (next.length !== current.length || next.some((id, i) => id !== current[i])) {
+          updateSettingSection("ai", { enabledModels: next });
+        }
+      } catch {
+        /* settings hydrate is best-effort */
       }
-    } catch {
-      /* settings hydrate is best-effort */
+      return catalog;
+    } catch (err) {
+      last = err;
+      if (!retryableCatalogError(err) || attempt === 2 || gen !== generation) break;
+      await new Promise((resolve) => setTimeout(resolve, 400 * (attempt + 1)));
     }
-    return catalog;
-  } catch (err) {
-    const message = err instanceof Error ? err.message : "Failed to load catalog";
-    setState({ loading: false, error: message });
-    throw err;
   }
+  if (gen === generation) {
+    const message = last instanceof Error ? last.message : "Failed to load catalog";
+    setState({
+      loading: false,
+      error: state.catalog?.models?.length ? null : message,
+    });
+  }
+  throw last instanceof Error ? last : new Error("Failed to load catalog");
 }
 
 export function useShapeCatalog() {
@@ -92,5 +149,8 @@ export function useShapeCatalog() {
 }
 
 export function clearShapeCatalog() {
+  generation += 1;
+  invalidateCatalogCache();
+  clearStoredCatalog();
   setState({ catalog: FALLBACK_CATALOG, loading: false, error: null });
 }

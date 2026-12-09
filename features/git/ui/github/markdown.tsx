@@ -8,6 +8,7 @@ import remarkGfm from "remark-gfm";
 import rehypeRaw from "rehype-raw";
 import { cn } from "@/lib/utils";
 import { commands } from "@/lib/backend";
+import { classifyHref, hrefForExternalOpen } from "@/lib/ui/external-link";
 import { openProjectFile } from "@/lib/window/open-project-file";
 import { FileIcon } from "@/components/ui/file-icon";
 
@@ -36,12 +37,10 @@ export async function openGitHubHref(
     const raw = href.trim();
     if (!raw || raw.startsWith("#")) return;
 
-    if (/^https?:\/\//i.test(raw) || raw.startsWith("mailto:")) {
-        await commands.openUrlExternal(raw);
-        return;
-    }
-    if (raw.startsWith("//")) {
-        await commands.openUrlExternal(`https:${raw}`);
+    const kind = classifyHref(raw);
+    if (kind === "blocked" || kind === "anchor") return;
+    if (kind === "web" || kind === "mail" || kind === "tel") {
+        await commands.openUrlExternal(hrefForExternalOpen(raw));
         return;
     }
     // Site-absolute GitHub paths: /owner/repo/pull/1

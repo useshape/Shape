@@ -606,7 +606,7 @@ export function AgentLayout({ children }: { children: React.ReactNode }) {
                                     />
                                 </div>
                             ) : (
-                                <div className="h-full overflow-hidden bg-transparent" data-tauri-drag-region>
+                                <div className="h-full overflow-hidden bg-transparent">
                                     {children}
                                 </div>
                             )}

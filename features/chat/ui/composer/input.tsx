@@ -53,7 +53,8 @@ import {
     type ComposerTaskItem,
 } from "./activity";
 import { QueuedMessagesPanel, type QueuedMessage } from "./queue";
-import { ComposerAttachments, isImageFile, isAudioFile, type ComposerAttachment } from "./attachments";
+import { ComposerAttachments, type ComposerAttachment } from "./attachments";
+import { composerAcceptAttribute, isAllowedComposerFile } from "./files";
 import { MediaLightbox } from "../blocks/lightbox";
 import { formatMentionToken, mentionDisplayLabel, mentionRanges, shortenMentionTokensInText } from "@/lib/chat/mentions";
 import {
@@ -67,6 +68,7 @@ import {
 import { slashCommandRanges } from "@/lib/chat/workflows";
 import { revealComposerCaret, syncComposerOverlayScroll } from "@/lib/chat/composer-scroll";
 import { listSkills, subscribeSkills, type Skill } from "@/lib/chat/skills";
+import { modelMenuNotice } from "@/lib/catalog/menu";
 import { getVisibleModels, isApiModel, resolveChatModels, sanitizeEnabledModels, type ModelInfo } from "@/lib/settings/models";
 import {
     getCatalogDefaultEnabledIds,
@@ -340,53 +342,6 @@ const ModelItem = ({
     );
 };
 
-// Allowed file extensions for upload
-const IMAGE_EXTENSIONS = new Set([
-    'png', 'jpg', 'jpeg', 'gif', 'bmp', 'webp', 'svg', 'ico', 'tiff', 'tif', 'avif', 'heic', 'heif'
-]);
-
-const CODE_EXTENSIONS = new Set([
-    'ts', 'tsx', 'js', 'jsx', 'rs', 'py', 'go', 'java', 'c', 'cpp', 'h', 'hpp',
-    'css', 'scss', 'less', 'html', 'xml', 'svg', 'json', 'toml', 'yaml', 'yml',
-    'md', 'mdx', 'sh', 'bat', 'ps1', 'rb', 'php', 'swift', 'kt', 'kts', 'dart',
-    'lua', 'r', 'sql', 'graphql', 'gql', 'proto', 'dockerfile', 'makefile',
-    'gitignore', 'env', 'ini', 'cfg', 'conf', 'txt', 'log', 'csv', 'lock'
-]);
-
-/** Binary assets the agent can write into the project (fonts, icons, etc.). */
-const ASSET_EXTENSIONS = new Set([
-    'ttf', 'otf', 'woff', 'woff2', 'eot',
-    'ico', 'icns',
-    'pdf',
-]);
-
-const VIDEO_EXTENSIONS = new Set([
-    'mp4', 'mov', 'webm', 'avi', 'mkv', 'm4v', 'wmv', 'flv', 'mpeg', 'mpg',
-]);
-
-function getFileExtension(name: string): string {
-    const parts = name.split('.');
-    return parts.length > 1 ? parts.pop()!.toLowerCase() : '';
-}
-
-function isCodeFile(file: File): boolean {
-    return CODE_EXTENSIONS.has(getFileExtension(file.name));
-}
-
-function isAssetFile(file: File): boolean {
-    return ASSET_EXTENSIONS.has(getFileExtension(file.name));
-}
-
-function isVideoFile(file: File): boolean {
-    if (file.type.startsWith("video/")) return true;
-    return VIDEO_EXTENSIONS.has(getFileExtension(file.name));
-}
-
-function isAllowedFile(file: File): boolean {
-    if (isVideoFile(file)) return false;
-    return isImageFile(file) || isCodeFile(file) || isAudioFile(file) || isAssetFile(file);
-}
-
 /** Same chip as a sent message, laid over the raw token so the caret stays put. */
 function ComposerMirrorChip({ raw, icon, label }: { raw: string; icon: React.ReactNode; label: string }) {
     return (
@@ -565,7 +520,8 @@ export function ChatInput({
     const settings = useSettings();
     const shapeAuth = useShapeAuth();
     const { project_path } = useProjectState();
-    const { catalog } = useShapeCatalog();
+    const catalogState = useShapeCatalog();
+    const { catalog } = catalogState;
     const allModels = resolveChatModels(getCatalogModels());
     const textareaRef = React.useRef<HTMLTextAreaElement>(null);
     const mentionOverlayRef = React.useRef<HTMLDivElement>(null);
@@ -763,7 +719,7 @@ export function ChatInput({
             const item = items[i];
             if (item.kind === 'file') {
                 const file = item.getAsFile();
-                if (file && isAllowedFile(file)) {
+                if (file && isAllowedComposerFile(file)) {
                     filesToAdd.push(file);
                 }
             }
@@ -822,7 +778,7 @@ export function ChatInput({
                 /* fall through to files */
             }
         }
-        const files = Array.from(e.dataTransfer.files).filter(isAllowedFile);
+        const files = Array.from(e.dataTransfer.files).filter(isAllowedComposerFile);
         if (files.length > 0) {
             addUploadedFiles(files);
         }
@@ -851,7 +807,7 @@ export function ChatInput({
     // Filter file uploads to only allowed types
     const handleFilteredFileUpload = React.useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
         if (e.target.files) {
-            const allowed = Array.from(e.target.files).filter(isAllowedFile);
+            const allowed = Array.from(e.target.files).filter(isAllowedComposerFile);
             if (allowed.length > 0) {
                 addUploadedFiles(allowed);
             }
@@ -971,18 +927,7 @@ export function ChatInput({
         }
     }, [allModels, selectedModel, setSelectedModel]);
 
-    // Build the accept string for the file input
-    const acceptString = [
-        ...Array.from(IMAGE_EXTENSIONS).map((ext) => `.${ext}`),
-        ...Array.from(CODE_EXTENSIONS).map((ext) => `.${ext}`),
-        ...Array.from(ASSET_EXTENSIONS).map((ext) => `.${ext}`),
-        ".mp3",
-        ".wav",
-        ".m4a",
-        ".ogg",
-        ".flac",
-        ".aac",
-    ].join(",");
+    const acceptString = composerAcceptAttribute();
 
     const [mediaViewer, setMediaViewer] = React.useState<{
         src?: string;
@@ -1562,13 +1507,7 @@ export function ChatInput({
                                                                         onCheckedChange={(checked) => {
                                                                             if (!allowed) return;
                                                                             if (checked) {
-                                                                                if (selectedModel === "auto" || !selectedWorkerModels.length) {
-                                                                                    if (selectedModel !== m.id) {
-                                                                                        setSelectedWorkerModels?.(
-                                                                                            [...selectedWorkerModels.filter((id) => id !== m.id), m.id],
-                                                                                        );
-                                                                                    }
-                                                                                } else if (selectedModel !== m.id) {
+                                                                                if (selectedModel !== m.id) {
                                                                                     setSelectedWorkerModels?.(
                                                                                         [...selectedWorkerModels.filter((id) => id !== m.id), m.id],
                                                                                     );
@@ -1607,11 +1546,19 @@ export function ChatInput({
                                                     </div>
                                                 );
                                             })}
-                                            {!MODELS.some(modelMatches) ? (
-                                                <div className="px-2.5 py-3 text-sm text-text-muted">
-                                                    No models match
-                                                </div>
-                                            ) : null}
+                                            {(() => {
+                                                const notice = modelMenuNotice({
+                                                    matching: MODELS.filter(modelMatches).length,
+                                                    query: modelQuery,
+                                                    loading: catalogState.loading && MODELS.length === 0,
+                                                    failed: Boolean(catalogState.error) && MODELS.length === 0,
+                                                });
+                                                return notice ? (
+                                                    <div className="px-2.5 py-3 text-sm text-text-muted">
+                                                        {notice}
+                                                    </div>
+                                                ) : null;
+                                            })()}
                                         </div>
                             </DropdownMenuContent>
                         </DropdownMenu>

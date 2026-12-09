@@ -79,8 +79,9 @@ function BrandIcon({ icon, size }: { icon: IconModule; size: number }) {
 }
 
 function providerFromModelId(modelId: string): string {
-    const prefix = modelId.split("/")[0]?.toLowerCase() || "";
-    if (prefix === "auto" || prefix === "openrouter") return "deepseek";
+    const id = modelId.trim().toLowerCase();
+    if (id === "auto" || id === "openrouter/auto") return "shape";
+    const prefix = id.split("/")[0] || "";
     if (prefix === "meta-llama") return "meta";
     if (prefix === "moonshot") return "moonshotai";
     if (prefix === "mistral") return "mistralai";

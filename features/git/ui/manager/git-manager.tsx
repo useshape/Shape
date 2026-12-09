@@ -2,7 +2,6 @@
 
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
-import Image from "next/image";
 import { usePathname, useSearchParams } from "next/navigation";
 import { listen } from "@tauri-apps/api/event";
 import { ShapeLogo } from "@/components/ui/shape-logo";
@@ -84,75 +83,6 @@ function initialSection(pathname: string | null, query: string | null): GitSecti
 
 type GitEmptyReason = "no-project" | "no-repo" | "no-commits";
 
-const INTRO_SEEN_KEY = "shape-git-manager-intro-seen";
-
-function GitManagerIntro({ children }: { children: React.ReactNode }) {
-    // Always start false so SSR + first paint match; skip splash after mount if already seen.
-    const [ready, setReady] = useState(false);
-    const [visible, setVisible] = useState(false);
-
-    useEffect(() => {
-        let cancelled = false;
-        let t1: number | undefined;
-        let t2: number | undefined;
-
-        try {
-            if (sessionStorage.getItem(INTRO_SEEN_KEY) === "1") {
-                setReady(true);
-                return;
-            }
-        } catch {
-            /* ignore */
-        }
-
-        const fadeIn = requestAnimationFrame(() => {
-            if (!cancelled) setVisible(true);
-        });
-
-        t1 = window.setTimeout(() => {
-            if (cancelled) return;
-            setVisible(false);
-            t2 = window.setTimeout(() => {
-                if (cancelled) return;
-                try {
-                    sessionStorage.setItem(INTRO_SEEN_KEY, "1");
-                } catch {
-                    /* ignore */
-                }
-                setReady(true);
-            }, 450);
-        }, 1200);
-
-        return () => {
-            cancelled = true;
-            cancelAnimationFrame(fadeIn);
-            if (t1 !== undefined) window.clearTimeout(t1);
-            if (t2 !== undefined) window.clearTimeout(t2);
-        };
-    }, []);
-
-    if (!ready) {
-        return (
-            <div className="flex h-full items-center justify-center bg-background">
-                <Image
-                    src="/logos/logo.svg"
-                    alt="Shape"
-                    width={46}
-                    height={56}
-                    priority
-                    style={{ width: 46, height: "auto" }}
-                    className={cn(
-                        "logo-invert transition-opacity duration-500 ease-out",
-                        visible ? "opacity-100" : "opacity-0",
-                    )}
-                />
-            </div>
-        );
-    }
-
-    return <>{children}</>;
-}
-
 function GitManagerEmpty({ reason }: { reason: GitEmptyReason }) {
     const detail =
         reason === "no-project"
@@ -207,8 +137,10 @@ function GitManagerGate() {
     const { project_path } = useProjectState();
     const { repos, activeRepoPath, loading } = useGitRepos(project_path);
     const { navPortalTarget } = useContext(GitEmbedCtx);
-    const [emptyReason, setEmptyReason] = useState<GitEmptyReason | null>(null);
-    const [checking, setChecking] = useState(true);
+    const [emptyReason, setEmptyReason] = useState<GitEmptyReason | null>(
+        project_path ? null : "no-project",
+    );
+    const [checking, setChecking] = useState(Boolean(project_path));
     const [refreshToken, setRefreshToken] = useState(0);
 
     const repoPath = activeRepoPath ?? repos[0]?.path ?? null;
@@ -506,26 +438,17 @@ function ManagerShell() {
 }
 
 export function GitManager({
-    embedded = false,
     navPortalTarget,
     sidebarExpanded = true,
     onClose,
 }: {
-    embedded?: boolean;
     navPortalTarget?: HTMLElement | null;
     sidebarExpanded?: boolean;
     onClose?: () => void;
 }) {
-    const body = embedded ? (
-        <GitManagerGate />
-    ) : (
-        <GitManagerIntro>
-            <GitManagerGate />
-        </GitManagerIntro>
-    );
     return (
         <GitEmbedCtx.Provider value={{ navPortalTarget, sidebarExpanded, onClose }}>
-            {body}
+            <GitManagerGate />
         </GitEmbedCtx.Provider>
     );
 }

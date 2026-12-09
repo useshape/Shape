@@ -358,7 +358,6 @@ function ChatMessageItemInner({
         || formatMessageUsageRows(shownStats, shownModel).length
         || shownStats
         || shownModel
-        || hasContextWindowData(shownStats?.contextBreakdown, shownStats?.inputTokens, shownStats?.outputTokens),
     );
 
     React.useEffect(() => {

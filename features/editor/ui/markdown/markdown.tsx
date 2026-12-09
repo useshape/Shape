@@ -9,6 +9,7 @@ import { oneDark } from 'react-syntax-highlighter/dist/esm/styles/prism';
 import { cn } from "@/lib/utils";
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { commands } from "@/lib/backend";
+import { classifyHref } from "@/lib/ui/external-link";
 import { notificationStore } from "@/features/notifications";
 import { MarkdownToolbar, type MarkdownSelection } from "./markdown-toolbar";
 import {
@@ -167,6 +168,10 @@ export const MarkdownPreview = React.forwardRef<HTMLDivElement, MarkdownPreviewP
             if (!href) return;
             const trimmed = href.trim();
             if (!trimmed || trimmed === "#") {
+                e.preventDefault();
+                return;
+            }
+            if (classifyHref(trimmed) === "blocked") {
                 e.preventDefault();
                 return;
             }

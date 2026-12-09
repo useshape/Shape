@@ -14,11 +14,7 @@ import { type IconGlyph, Icon } from "@/components/ui/icon";
 
 import { cn } from "@/lib/utils";
 import { Tooltip } from "@/components/ui/tooltip";
-const IMAGE_EXTENSIONS = new Set([
-    "png", "jpg", "jpeg", "gif", "bmp", "webp", "svg", "ico", "tiff", "tif", "avif", "heic", "heif",
-]);
-
-const AUDIO_EXTENSIONS = new Set(["mp3", "wav", "m4a", "ogg", "flac", "aac", "wma"]);
+import { fileExtension, isAudioFile, isImageFile } from "./files";
 
 export type AttachmentKind = "image" | "audio" | "file" | "terminal" | "code";
 
@@ -38,18 +34,7 @@ export type ComposerAttachment = {
 };
 
 function getFileExtension(name: string): string {
-    const parts = name.split(".");
-    return parts.length > 1 ? parts.pop()!.toLowerCase() : "";
-}
-
-export function isImageFile(file: File): boolean {
-    if (file.type.startsWith("image/")) return true;
-    return IMAGE_EXTENSIONS.has(getFileExtension(file.name));
-}
-
-export function isAudioFile(file: File): boolean {
-    if (file.type.startsWith("audio/")) return true;
-    return AUDIO_EXTENSIONS.has(getFileExtension(file.name));
+    return fileExtension(name);
 }
 
 export function attachmentKind(file: File): AttachmentKind {

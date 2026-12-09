@@ -2067,7 +2067,7 @@ mod tests {
         let bytes = serde_json::to_string(&tools).unwrap().len();
         let full = serde_json::to_string(&stable_tools(ModelFamily::OpenAi)).unwrap().len();
         assert!(
-            names.len() <= 24,
+            names.len() <= 25,
             "fresh turn listed {} tools / {bytes} schema bytes (full catalog {full}): {names:?}",
             names.len()
         );

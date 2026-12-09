@@ -17,6 +17,7 @@
     "test:rust": "cargo test --manifest-path src-tauri/Cargo.toml",
     "test:idle": "node scripts/idle-resources.mjs",
     "test:all": "npm run test && npm run test:rust",
+    "test:e2e": "e2e run",
     "validate:fast": "cargo test --manifest-path src-tauri/Cargo.toml --lib agent:: -- --test-threads=8",
     "validate:prompt": "node validation/run.mjs",
     "validate:tune": "node validation/run.mjs --exclude-holdout",
@@ -101,6 +102,7 @@
     "typescript": "^6.0.3"
   },
   "devDependencies": {
+    "@e2e-dev/web": "^0.17.2",
     "@iconify-json/vscode-icons": "^1.2.83",
     "@iconify/utils": "^3.1.7",
     "@tailwindcss/postcss": "^4",
@@ -110,6 +112,7 @@
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "@vitest/coverage-v8": "^4.1.11",
+    "e2e": "^0.26.1",
     "esbuild": "^0.28.2",
     "eslint": "^9",
     "eslint-config-next": "^16.4.6",

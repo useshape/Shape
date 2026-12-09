@@ -199,9 +199,9 @@ export function BrowseStage({
     );
 }
 
-function usableImage(src?: string): boolean {
+export function usableImage(src?: string): boolean {
     const value = src?.trim() || "";
-    return value.startsWith("data:") || value.startsWith("http") || value.startsWith("blob:") || value.startsWith("asset:");
+    return /^data:/i.test(value) || /^https?:/i.test(value) || value.startsWith("blob:") || value.startsWith("asset:");
 }
 
 function bytesToUrl(bytes: number[], mime: string): string {

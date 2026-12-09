@@ -214,8 +214,6 @@ function OpenedRow({ step }: { step: TrailStep }) {
             action="Opened"
             detail={many ? `${pages.length} pages` : one?.title || step.query}
             favicons={urls}
-            markTotal={pages.length}
-            marksFirst
             menu={
                 many ? (
                     <DropdownMenuContent align="start" sideOffset={6} className="min-w-56 max-w-80">

@@ -10,7 +10,7 @@ import {
 } from "./welcome-dialogs";
 import { WelcomeScreen, useRecentFolders } from "./welcome-screen";
 import { loginGitHub } from "@/lib/github/store";
-import { getProjectSnapshot } from "@/lib/backend";
+import { isTauriRuntime } from "@/lib/window/tauri-window";
 
 /**
  * Agent window home — welcome when idle.
@@ -21,19 +21,19 @@ export default function Home() {
     const [cloneOpen, setCloneOpen] = useState(false);
     const [sshOpen, setSshOpen] = useState(false);
     const recentFolders = useRecentFolders();
-    const [restoringProject, setRestoringProject] = useState(
-        () => !getProjectSnapshot().project_path,
-    );
+    // Browser has no project to restore. The desktop app holds the welcome
+    // screen for a moment so a reopened folder does not flash past.
+    const [restoringProject, setRestoringProject] = useState(false);
 
     useEffect(() => {
-        if (project_path) setRestoringProject(false);
-    }, [project_path]);
-
-    useEffect(() => {
-        // Brief wait for Main's restore; then show welcome if still empty.
+        if (project_path || !isTauriRuntime()) {
+            setRestoringProject(false);
+            return;
+        }
+        setRestoringProject(true);
         const t = window.setTimeout(() => setRestoringProject(false), 800);
         return () => window.clearTimeout(t);
-    }, []);
+    }, [project_path]);
 
     const handleOpen = useCallback((path: string) => {
         void openProject(path);

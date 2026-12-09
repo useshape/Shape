@@ -1,14 +1,40 @@
 use crate::core::error::AppError;
 
+/// http(s), mailto, and tel only. Rejects quotes and control characters so a
+/// link cannot break out of `cmd /c start` on Windows.
+pub fn external_url_allowed(url: &str) -> bool {
+    let url = url.trim();
+    if url.is_empty() || url.chars().any(|c| c.is_control() || c == '"') {
+        return false;
+    }
+    let Some((scheme, rest)) = url.split_once(':') else {
+        return false;
+    };
+    if rest.is_empty() {
+        return false;
+    }
+    let scheme = scheme.to_ascii_lowercase();
+    match scheme.as_str() {
+        "mailto" | "tel" => true,
+        "http" | "https" => rest.starts_with("//"),
+        _ => false,
+    }
+}
+
 pub fn open_url_external(url: String) -> Result<(), AppError> {
+    let url = url.trim();
+    if !external_url_allowed(url) {
+        return Err(AppError::Message(
+            "Only http, https, mailto, and tel links can be opened.".into(),
+        ));
+    }
     #[cfg(target_os = "windows")]
     {
         use std::os::windows::process::CommandExt;
         // CREATE_NO_WINDOW avoids a console flash. Quote the URL so cmd does not
         // treat `&` query separators as additional commands (breaks OAuth).
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        let safe = url.replace('"', "");
-        let cmdline = format!("/c start \"\" \"{safe}\"");
+        let cmdline = format!("/c start \"\" \"{url}\"");
         std::process::Command::new("cmd")
             .raw_arg(cmdline)
             .creation_flags(CREATE_NO_WINDOW)
@@ -69,5 +95,19 @@ mod tests {
         assert!(cmdline.contains("&state=abc"));
         assert!(!cmdline.contains("\" &"));
         assert!(cmdline.ends_with("\""));
+        assert!(super::external_url_allowed(url));
+    }
+
+    #[test]
+    fn rejects_links_that_would_escape_the_shell_or_the_browser() {
+        assert!(super::external_url_allowed("https://example.com/a&b=1"));
+        assert!(super::external_url_allowed("HTTPS://Example.com/path"));
+        assert!(super::external_url_allowed("mailto:dev@example.com"));
+        assert!(super::external_url_allowed("tel:+441234567890"));
+        assert!(!super::external_url_allowed("https://example.com/\ncalc.exe"));
+        assert!(!super::external_url_allowed("https://example.com/\"&calc"));
+        assert!(!super::external_url_allowed("javascript:alert(1)"));
+        assert!(!super::external_url_allowed("file:///C:/Windows/win.ini"));
+        assert!(!super::external_url_allowed(""));
     }
 }
