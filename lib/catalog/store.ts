@@ -3,6 +3,7 @@
 import { useSyncExternalStore } from "react";
 import {
   catalogModelsAsModelInfo,
+  catalogTokenKey,
   FALLBACK_CATALOG,
   fetchCatalog,
   invalidateCatalogCache,
@@ -20,11 +21,6 @@ type CatalogState = {
 const STORAGE_KEY = "shape.catalog.v1";
 /** Long enough to cover a relaunch, short enough that a plan change is not stuck for a day. */
 const SHOW_FOR_MS = 30 * 60 * 1000;
-
-function catalogTokenKey(token?: string | null): string | null {
-  const trimmed = token?.trim();
-  return trimmed ? trimmed : null;
-}
 
 function readStoredCatalog(token: string | null): ShapeCatalog | null {
   try {
@@ -102,7 +98,7 @@ export function getCatalogProviderOrder(): readonly string[] {
 }
 
 export function getCatalogDefaultEnabledIds(): string[] {
-  return (state.catalog ?? FALLBACK_CATALOG).defaultEnabledModelIds ?? ["auto"];
+  return (state.catalog ?? FALLBACK_CATALOG).defaultEnabledModelIds ?? [];
 }
 
 export function isCatalogModelAllowed(modelId: string): boolean {
@@ -124,16 +120,21 @@ export async function refreshShapeCatalog(token?: string | null): Promise<ShapeC
       setState({ catalog, loading: false, error: null });
       try {
         const { getSettings, updateSettingSection } = await import("@/lib/settings");
-        const { sanitizeEnabledModels } = await import("@/lib/settings/models");
+        const { sanitizeEnabledModels, legacyAutoSettingsPatch } = await import("@/lib/settings/models");
         const ids = catalog.models.map((m) => m.id);
-        const current = getSettings().ai.enabledModels;
+        const current = getSettings().ai;
         const next = sanitizeEnabledModels(
-          current,
+          current.enabledModels,
           ids,
-          catalog.defaultEnabledModelIds ?? ["auto"],
+          catalog.defaultEnabledModelIds ?? [],
         );
-        if (next.length !== current.length || next.some((id, i) => id !== current[i])) {
-          updateSettingSection("ai", { enabledModels: next });
+        const legacy = legacyAutoSettingsPatch(current, catalog.models);
+        const enabledChanged = next.length !== current.enabledModels.length || next.some((id, i) => id !== current.enabledModels[i]);
+        if (enabledChanged || legacy) {
+          updateSettingSection("ai", {
+            ...(enabledChanged ? { enabledModels: next } : {}),
+            ...legacy,
+          });
         }
       } catch {
         /* settings hydrate is best-effort */

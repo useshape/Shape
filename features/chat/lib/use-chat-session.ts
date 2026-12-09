@@ -34,7 +34,7 @@ import {
     groupChatMessages,
 } from "./chat-session-utils";
 import { getSettings } from "@/lib/settings";
-import { getVisibleModels, resolveChatModels, sanitizeEnabledModels, subagentModelsForSend } from "@/lib/settings/models";
+import { getVisibleModels, resolveChatModels, resolveDefaultModel, sanitizeEnabledModels, subagentModelsForSend } from "@/lib/settings/models";
 import { getCatalogDefaultEnabledIds, getCatalogModels, isCatalogModelAllowed, useShapeCatalog } from "@/lib/catalog/store";
 import { useShapeAuth } from "@/lib/cloud/store";
 import { notify } from "@/features/notifications";
@@ -1667,14 +1667,10 @@ export function useChatSession() {
         const visible = getVisibleModels(keyed, enabled);
         const current = selectedModelRef.current;
         if (keyed.some((m) => m.id === current)) return;
-        if (!appliedDefaultModelRef.current && visible.some((m) => m.id === ai.defaultModel)) {
-            appliedDefaultModelRef.current = true;
-            setSelectedModel(ai.defaultModel);
-            return;
-        }
+        const preferred = resolveDefaultModel(ai.defaultModel, visible);
         appliedDefaultModelRef.current = true;
-        if (visible.some((m) => m.id === ai.defaultModel)) {
-            setSelectedModel(ai.defaultModel);
+        if (preferred && visible.some((m) => m.id === preferred)) {
+            setSelectedModel(preferred);
         } else if (visible.length > 0) {
             setSelectedModel(visible[0]!.id);
         }

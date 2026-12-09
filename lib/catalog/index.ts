@@ -44,7 +44,7 @@ let cache: CatalogCache | null = null;
 let cacheEpoch = 0;
 const CACHE_MS = 5 * 60 * 1000;
 
-function catalogTokenKey(token?: string | null): string | null {
+export function catalogTokenKey(token?: string | null): string | null {
   const trimmed = token?.trim();
   return trimmed ? trimmed : null;
 }

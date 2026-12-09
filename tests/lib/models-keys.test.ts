@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { resolveChatModels, sanitizeEnabledModels, sanitizeSubagentModels, resolveSubagentDefaultModel, subagentModelsForSend, type ModelInfo } from "@/lib/settings/models";
+import { resolveChatModels, sanitizeEnabledModels, sanitizeSubagentModels, resolveSubagentDefaultModel, subagentModelsForSend, defaultFreeModelId, resolveDefaultModel, legacyAutoSettingsPatch, type ModelInfo } from "@/lib/settings/models";
 
 function model(partial: Partial<ModelInfo> & Pick<ModelInfo, "id" | "name" | "provider">): ModelInfo {
     return {
@@ -18,6 +18,42 @@ const list: ModelInfo[] = [
     model({ id: "openai/gpt-4o", name: "GPT-4o", provider: "OpenAI", viaApi: true }),
     model({ id: "anthropic/claude-sonnet-4.6", name: "Claude", provider: "Anthropic", viaApi: true }),
 ];
+
+describe("default free model", () => {
+    const withAuto: ModelInfo[] = [
+        model({ id: "auto", name: "Auto", provider: "Auto", minTier: "free" }),
+        model({ id: "openai/gpt-oss-20b", name: "GPT-OSS 20B", provider: "Free Models", minTier: "free" }),
+        model({ id: "deepseek/deepseek-v4-flash", name: "DeepSeek V4 Flash", provider: "Free Models", minTier: "free" }),
+        model({ id: "openai/gpt-4o", name: "GPT-4o", provider: "OpenAI", viaApi: true }),
+    ];
+
+    it("uses the first real free catalog model, not the legacy auto row", () => {
+        expect(defaultFreeModelId(withAuto)).toBe("openai/gpt-oss-20b");
+        expect(resolveDefaultModel("auto", withAuto)).toBe("openai/gpt-oss-20b");
+        expect(resolveDefaultModel("openrouter/auto", withAuto)).toBe("openai/gpt-oss-20b");
+        expect(resolveDefaultModel("openai/gpt-4o", withAuto)).toBe("openai/gpt-4o");
+    });
+
+    it("rewrites saved auto defaults onto that free model", () => {
+        expect(
+            legacyAutoSettingsPatch(
+                { defaultModel: "auto", subagentDefaultModel: "openrouter/auto", subagentModels: ["auto", "openai/gpt-4o"] },
+                withAuto,
+            ),
+        ).toEqual({
+            defaultModel: "openai/gpt-oss-20b",
+            subagentDefaultModel: "openai/gpt-oss-20b",
+            subagentModels: ["openai/gpt-oss-20b", "openai/gpt-4o"],
+        });
+    });
+
+    it("does not put the legacy auto id back into the subagent list", () => {
+        expect(sanitizeSubagentModels(["auto"], withAuto)).toEqual([
+            "openai/gpt-oss-20b",
+            "deepseek/deepseek-v4-flash",
+        ]);
+    });
+});
 
 describe("resolveChatModels", () => {
     it("lists the catalog without inventing an Auto row", () => {

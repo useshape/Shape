@@ -15,7 +15,7 @@ import {
     useShapeCatalog,
 } from "@/lib/catalog/store";
 
-import { getVisibleModels, isApiModel, isModelEnabled, isSubagentModelEnabled, resolveChatModels, resolveSubagentDefaultModel, sanitizeEnabledModels, sanitizeSubagentModels, type ModelInfo } from "@/lib/settings/models";
+import { getVisibleModels, isApiModel, isModelEnabled, isSubagentModelEnabled, resolveChatModels, resolveDefaultModel, resolveSubagentDefaultModel, sanitizeEnabledModels, sanitizeSubagentModels, type ModelInfo } from "@/lib/settings/models";
 import { getShapeAccessToken } from "@/lib/cloud/store";
 import {
     type AutoRunModeSetting,
@@ -343,7 +343,7 @@ export function AiSettingsPanel({
             <SettingSection title="Default">
                 <SettingRow title="Default model" description="Used when a chat is set to a free model.">
                     <SettingSelect
-                        value={a.defaultModel}
+                        value={resolveDefaultModel(a.defaultModel, visibleModels)}
                         options={visibleModels.map((m) => ({ value: m.id, label: m.name }))}
                         onChange={(v) => updateSettingSection("ai", { defaultModel: v })}
                     />

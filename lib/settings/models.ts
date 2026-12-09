@@ -28,8 +28,52 @@ export function resolveChatModels(catalog: ModelInfo[]): ModelInfo[] {
     return [...byId.values()];
 }
 
-function isLegacyAuto(id: string): boolean {
+function isLegacyAuto(id: string | null | undefined): boolean {
     return id === "auto" || id === "openrouter/auto";
+}
+
+/**
+ * First real free model in the catalog. Matches the website `defaultFreeModel`:
+ * `minTier === "free"`, skipping the legacy `auto` rows. Provider "Free Models"
+ * counts too, for a catalog that marks the row that way.
+ */
+export function defaultFreeModelId(
+    models: Array<{ id: string; minTier?: string; provider?: string }>,
+): string {
+    return models.find((model) => !isLegacyAuto(model.id) && isIncludedModel(model))?.id ?? "";
+}
+
+/** Saved `auto` means the catalog's free model. A concrete id is kept when it is still listed. */
+export function resolveDefaultModel(
+    stored: string | null | undefined,
+    models: Array<{ id: string; minTier?: string; provider?: string }>,
+): string {
+    if (stored && !isLegacyAuto(stored) && models.some((model) => model.id === stored)) return stored;
+    return defaultFreeModelId(models);
+}
+
+export function legacyAutoSettingsPatch(
+    ai: { defaultModel?: string; subagentDefaultModel?: string; subagentModels?: string[] },
+    models: Array<{ id: string; minTier?: string; provider?: string }>,
+): { defaultModel?: string; subagentDefaultModel?: string; subagentModels?: string[] } | null {
+    const free = defaultFreeModelId(models);
+    if (!free) return null;
+    const patch: { defaultModel?: string; subagentDefaultModel?: string; subagentModels?: string[] } = {};
+    if (isLegacyAuto(ai.defaultModel)) patch.defaultModel = free;
+    if (isLegacyAuto(ai.subagentDefaultModel)) patch.subagentDefaultModel = free;
+    const workers = ai.subagentModels ?? [];
+    if (workers.some((id) => isLegacyAuto(id))) {
+        const next: string[] = [];
+        const seen = new Set<string>();
+        for (const id of workers) {
+            const concrete = isLegacyAuto(id) ? free : id;
+            if (seen.has(concrete)) continue;
+            seen.add(concrete);
+            next.push(concrete);
+        }
+        patch.subagentModels = next;
+    }
+    return Object.keys(patch).length > 0 ? patch : null;
 }
 
 /** Drop catalog ids that no longer exist. Empty means every model. */
@@ -70,7 +114,7 @@ export function sanitizeSubagentModels(
         kept.push(raw);
     }
     if (kept.length > 0) return kept;
-    return catalog.filter(isIncludedModel).map((model) => model.id);
+    return catalog.filter((model) => isIncludedModel(model) && !isLegacyAuto(model.id)).map((model) => model.id);
 }
 
 export function isSubagentModelEnabled(modelId: string, enabled: string[]): boolean {

@@ -70,7 +70,7 @@ import { planComposerKeyDown } from "@/lib/chat/composer-keydown";
 import { revealComposerCaret, syncComposerOverlayScroll, withCaretPreserved } from "@/lib/chat/composer-scroll";
 import { listSkills, subscribeSkills, type Skill } from "@/lib/chat/skills";
 import { modelMenuNotice } from "@/lib/catalog/menu";
-import { getVisibleModels, isApiModel, resolveChatModels, sanitizeEnabledModels, type ModelInfo } from "@/lib/settings/models";
+import { defaultFreeModelId, getVisibleModels, isApiModel, resolveChatModels, sanitizeEnabledModels, type ModelInfo } from "@/lib/settings/models";
 import {
     getCatalogDefaultEnabledIds,
     getCatalogModels,
@@ -831,7 +831,8 @@ export function ChatInput({
         getCatalogDefaultEnabledIds(),
     );
     const MODELS = getVisibleModels(allModels, enabled);
-    const freeModel = allModels.find((model) => model.minTier === "free" || model.provider === "Free Models");
+    const freeId = defaultFreeModelId(getCatalogModels());
+    const freeModel = allModels.find((model) => model.id === freeId);
     const modelInfo = MODELS.find((m) => m.id === selectedModel) ?? freeModel ?? allModels[0] ?? {
         id: selectedModel,
         name: selectedModel && selectedModel !== "auto" ? selectedModel.split("/").at(-1) || "Model" : "Auto",
@@ -930,11 +931,11 @@ export function ChatInput({
     React.useEffect(() => subscribeSkills(() => setSkills(listSkills())), []);
 
     React.useEffect(() => {
-        if (!freeModel) return;
+        if (!freeId) return;
         if (selectedModel === "auto" || selectedModel === "openrouter/auto" || !allModels.some((m) => m.id === selectedModel)) {
-            setSelectedModel(freeModel.id);
+            setSelectedModel(freeId);
         }
-    }, [allModels, selectedModel, setSelectedModel]);
+    }, [allModels, freeId, selectedModel, setSelectedModel]);
 
     const acceptString = composerAcceptAttribute();
 
