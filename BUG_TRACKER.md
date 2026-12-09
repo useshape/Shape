@@ -16,6 +16,14 @@ Tauri created a second webview at process start for the legacy onboarding window
 
 `tests/lib/startup-windows.test.ts` expects the configured windows to be `main` only. `browser::webview_debug::tests::debug_inspector_does_not_force_a_renderer_per_site` expects the inspector flags to omit `--site-per-process`.
 
+### Reload stayed blank until the process restarted
+
+`reload_main` posted `CoreWebView2.Reload` and then, because `with_webview` returns before that callback runs, also ran `location.reload()`. The second navigation cancels the first (`WebErrorStatus` 14). The view stays blank, and another reload does the same thing. A failed load also never tried the server again, so a blip that cleared in a few seconds still needed a full restart.
+
+A posted controller reload is the only reload. Connection failures (status 6, 7, 9–13) navigate again every 500ms until 4 seconds, then the reconnect event fires. A canceled navigation is ignored.
+
+`core::webview_recovery::tests` (2) and `core::diagnostics::tests::a_posted_controller_reload_does_not_also_reload_the_script`.
+
 ### Catalog from one account reused for another
 
 `fetchCatalog` kept one in-memory catalog for 5 minutes and returned it for any missing token, and for any other token once `allowedModelIds` was set. A failed refresh did the same. Sign-out called `clearShapeCatalog` but left that memory cache in place, so the next fetch could write the previous account back.

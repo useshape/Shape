@@ -1,4 +1,94 @@
-//! Notify the UI when the Next.js origin fails to load in the webview.
+//! When the Next.js origin fails to load, retry for a few seconds.
+//! A page reload does not restart this process, so a connection blip has to
+//! be retried from the webview host. After the budget, the UI can show reconnect.
+
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+/// Nathan's bound: the dev server should be back within this, without a process restart.
+pub const NAV_RETRY_BUDGET_MS: u64 = 4_000;
+pub const NAV_RETRY_EVERY_MS: u64 = 500;
+
+/// WebView2 `COREWEBVIEW2_WEB_ERROR_STATUS` values for "the server is not there yet".
+pub fn navigation_failure_is_retryable(status: i32) -> bool {
+    matches!(status, 6 | 7 | 9 | 10 | 11 | 12 | 13)
+}
+
+pub fn should_retry_navigation(elapsed_ms: u64) -> bool {
+    elapsed_ms < NAV_RETRY_BUDGET_MS
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FailAction {
+    /// A retry is already posted, or the navigation was canceled by that retry.
+    Ignore,
+    Retry,
+    GiveUp,
+}
+
+pub fn fail_action(status: i32, elapsed_ms: u64, retry_pending: bool) -> FailAction {
+    if status == 14 {
+        return FailAction::Ignore;
+    }
+    if !navigation_failure_is_retryable(status) {
+        return FailAction::GiveUp;
+    }
+    if retry_pending {
+        return FailAction::Ignore;
+    }
+    if should_retry_navigation(elapsed_ms) {
+        FailAction::Retry
+    } else {
+        FailAction::GiveUp
+    }
+}
+
+struct RetryState {
+    started: Option<Instant>,
+    pending: bool,
+}
+
+static RETRY: Mutex<RetryState> = Mutex::new(RetryState {
+    started: None,
+    pending: false,
+});
+
+fn retry_lock() -> std::sync::MutexGuard<'static, RetryState> {
+    RETRY.lock().unwrap_or_else(|poison| poison.into_inner())
+}
+
+fn note_success() {
+    let mut state = retry_lock();
+    state.started = None;
+    state.pending = false;
+}
+
+fn decide(status: i32) -> FailAction {
+    let mut state = retry_lock();
+    let elapsed = state
+        .started
+        .map(|start| start.elapsed().as_millis() as u64)
+        .unwrap_or(0);
+    let action = fail_action(status, elapsed, state.pending);
+    match action {
+        FailAction::Retry => {
+            if state.started.is_none() {
+                state.started = Some(Instant::now());
+            }
+            state.pending = true;
+        }
+        FailAction::GiveUp => {
+            state.started = None;
+            state.pending = false;
+        }
+        FailAction::Ignore => {}
+    }
+    action
+}
+
+fn clear_pending() {
+    retry_lock().pending = false;
+}
 
 #[cfg(windows)]
 pub fn install(app: &tauri::AppHandle) {
@@ -20,6 +110,7 @@ pub fn install(app: &tauri::AppHandle) {
         let Ok(core) = webview.controller().CoreWebView2() else {
             return;
         };
+        let core_for_events = core.clone();
         let handler = NavigationCompletedEventHandler::create(Box::new(move |_, args| {
             let Some(args) = args else {
                 return Ok(());
@@ -27,9 +118,29 @@ pub fn install(app: &tauri::AppHandle) {
             let mut ok = windows_core::BOOL(1);
             args.IsSuccess(&mut ok)?;
             if ok.as_bool() {
+                note_success();
                 return Ok(());
             }
-            let _ = handle.emit("webview-load-failed", ());
+            let mut status = Default::default();
+            args.WebErrorStatus(&mut status)?;
+            match decide(status.0) {
+                FailAction::Ignore => {}
+                FailAction::GiveUp => {
+                    let _ = handle.emit("webview-load-failed", ());
+                }
+                FailAction::Retry => {
+                    let url = page_url(&core_for_events);
+                    let app = handle.clone();
+                    std::thread::spawn(move || {
+                        std::thread::sleep(Duration::from_millis(NAV_RETRY_EVERY_MS));
+                        clear_pending();
+                        if url.is_empty() {
+                            return;
+                        }
+                        navigate_main(&app, &url);
+                    });
+                }
+            }
             Ok(())
         }));
         let mut token = 0i64;
@@ -38,5 +149,58 @@ pub fn install(app: &tauri::AppHandle) {
     });
 }
 
+#[cfg(windows)]
+fn page_url(core: &webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2) -> String {
+    unsafe {
+        let mut ptr = windows_core::PWSTR::null();
+        if core.Source(&mut ptr).is_err() || ptr.is_null() {
+            return String::new();
+        }
+        let url = ptr.to_string().unwrap_or_default();
+        windows_core::imp::CoTaskMemFree(ptr.as_ptr() as *const _);
+        if url.starts_with("http://") || url.starts_with("https://") {
+            url
+        } else {
+            String::new()
+        }
+    }
+}
+
+#[cfg(windows)]
+fn navigate_main(app: &tauri::AppHandle, url: &str) {
+    use tauri::Manager;
+    let Some(window) = app.get_webview_window("main") else {
+        return;
+    };
+    let target = url.to_string();
+    let _ = window.with_webview(move |webview| unsafe {
+        let Ok(core) = webview.controller().CoreWebView2() else {
+            return;
+        };
+        let wide: Vec<u16> = target.encode_utf16().chain(std::iter::once(0)).collect();
+        let _ = core.Stop();
+        let _ = core.Navigate(windows_core::PCWSTR(wide.as_ptr()));
+    });
+}
+
 #[cfg(not(windows))]
 pub fn install(_app: &tauri::AppHandle) {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_down_server_is_retried_for_four_seconds_and_then_surfaced() {
+        assert_eq!(fail_action(12, 0, false), FailAction::Retry);
+        assert_eq!(fail_action(12, 3_500, false), FailAction::Retry);
+        assert_eq!(fail_action(12, 0, true), FailAction::Ignore);
+        assert_eq!(fail_action(12, NAV_RETRY_BUDGET_MS, false), FailAction::GiveUp);
+    }
+
+    #[test]
+    fn a_canceled_navigation_is_not_a_failed_load() {
+        assert_eq!(fail_action(14, 0, false), FailAction::Ignore);
+        assert_eq!(fail_action(1, 0, false), FailAction::GiveUp);
+    }
+}

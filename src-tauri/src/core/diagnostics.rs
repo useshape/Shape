@@ -469,32 +469,43 @@ fn windows_choice(text: &str, allow_cancel: bool) -> ReportChoice {
     }
 }
 
+/// `with_webview` returns before the UI thread runs the callback. A script
+/// reload on top of `CoreWebView2.Reload` cancels that navigation, and the
+/// view stays blank through further reloads until the process restarts.
+pub fn should_script_reload(controller_posted: bool) -> bool {
+    !controller_posted
+}
+
 fn reload_main(app: &tauri::AppHandle) {
     use tauri::Manager;
     let Some(window) = app.get_webview_window("main") else {
         return;
     };
     #[cfg(windows)]
-    {
-        let reloaded = std::sync::Arc::new(AtomicBool::new(false));
-        let flag = reloaded.clone();
-        let _ = window.with_webview(move |webview| unsafe {
+    let posted = window
+        .with_webview(|webview| unsafe {
             if let Ok(core) = webview.controller().CoreWebView2() {
-                if core.Reload().is_ok() {
-                    flag.store(true, Ordering::Relaxed);
-                }
+                let _ = core.Stop();
+                let _ = core.Reload();
             }
-        });
-        if reloaded.load(Ordering::Relaxed) {
-            return;
-        }
+        })
+        .is_ok();
+    #[cfg(not(windows))]
+    let posted = false;
+    if should_script_reload(posted) {
+        let _ = window.eval("window.location.reload()");
     }
-    let _ = window.eval("window.location.reload()");
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_posted_controller_reload_does_not_also_reload_the_script() {
+        assert!(!should_script_reload(true));
+        assert!(should_script_reload(false));
+    }
 
     fn quiet() -> Usage {
         Usage { ws_mb: 200, private_mb: 180, gdi: 40, children_ws_mb: 400, children_gdi: 80 }
