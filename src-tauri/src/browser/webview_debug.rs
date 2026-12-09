@@ -18,6 +18,14 @@ pub fn base_url() -> String {
     format!("http://127.0.0.1:{}", port())
 }
 
+/// Debug inspector flags. No `--site-per-process`: that keeps a renderer alive per origin while idle.
+pub fn extra_browser_flags(port: u16) -> Vec<String> {
+    vec![
+        format!("--remote-debugging-port={port}"),
+        "--remote-debugging-address=127.0.0.1".to_string(),
+    ]
+}
+
 /// Must run before the Tauri webview is created.
 /// Remote-debugging flags stay debug-only — WebView2 docs warn not to ship them.
 pub fn install_env() {
@@ -27,14 +35,9 @@ pub fn install_env() {
         if port == 0 {
             return;
         }
-        let port_flag = format!("--remote-debugging-port={port}");
-        let flags = [
-            port_flag.as_str(),
-            "--remote-debugging-address=127.0.0.1",
-            "--site-per-process",
-        ];
+        let flags = extra_browser_flags(port);
         let mut existing = std::env::var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS").unwrap_or_default();
-        for flag in flags {
+        for flag in &flags {
             let present = if flag.starts_with("--remote-debugging-port=") {
                 existing.contains("remote-debugging-port")
             } else {
@@ -60,5 +63,17 @@ pub fn install_env() {
             existing = format!("{existing} {origin}");
         }
         std::env::set_var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", existing.trim());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::extra_browser_flags;
+
+    #[test]
+    fn debug_inspector_does_not_force_a_renderer_per_site() {
+        let flags = extra_browser_flags(9222);
+        assert!(flags.iter().all(|flag| flag != "--site-per-process"));
+        assert!(flags.iter().any(|flag| flag == "--remote-debugging-port=9222"));
     }
 }

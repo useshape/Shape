@@ -10,6 +10,12 @@ Dragging the window fired `tauri://resize` every frame. Each event asked the OS 
 
 `tests/lib/input-jitter.test.ts` (5 tests): a letter does not sample the caret, height measurement restores a moved caret, identical steer packs do not count as a change, and a burst of 30 resizes runs one chrome sync. Also `tests/lib/composer-scroll.test.ts`.
 
+### Idle WebView2 stayed up for a window the app no longer uses
+
+Tauri created a second webview at process start for the legacy onboarding window (`visible: false`, `/onboarding/`). That window shares the WebView2 browser process and adds a renderer, which is the extra `msedgewebview2` process in an idle ram-debug line. Debug builds also passed `--site-per-process`, so each origin kept its own renderer. The 10s `ram-debug.log` sampler is unchanged.
+
+`tests/lib/startup-windows.test.ts` expects the configured windows to be `main` only. `browser::webview_debug::tests::debug_inspector_does_not_force_a_renderer_per_site` expects the inspector flags to omit `--site-per-process`.
+
 ### Catalog from one account reused for another
 
 `fetchCatalog` kept one in-memory catalog for 5 minutes and returned it for any missing token, and for any other token once `allowedModelIds` was set. A failed refresh did the same. Sign-out called `clearShapeCatalog` but left that memory cache in place, so the next fetch could write the previous account back.

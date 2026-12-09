@@ -24,19 +24,6 @@
         "decorations": false,
         "transparent": true,
         "dragDropEnabled": false
-      },
-      {
-        "label": "onboarding",
-        "title": "Welcome to Shape Code",
-        "url": "/onboarding/",
-        "width": 900,
-        "height": 600,
-        "maximizable": false,
-        "resizable": false,
-        "decorations": false,
-        "transparent": true,
-        "center": true,
-        "visible": false
       }
     ],
     "security": {
