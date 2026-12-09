@@ -3,9 +3,6 @@
 import { BranchRequest20Regular } from "@fluentui/react-icons/headless/svg/branch-request";
 import { Add20Regular } from "@fluentui/react-icons/headless/svg/add";
 import { Dismiss20Regular } from "@fluentui/react-icons/headless/svg/dismiss";
-import { Document20Regular } from "@fluentui/react-icons/headless/svg/document";
-
-
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
 import { arrayMove, useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
@@ -185,6 +182,104 @@ function SortableWorkspaceTab({
     );
 }
 
+const PANE_KINDS = [
+    ["files", "Files"],
+    ["graph", "Graph"],
+    ["prs", "Pull requests"],
+] as const;
+
+function TabGlyph({ tab }: { tab: WorkspaceTab }) {
+    if (tab.kind === "browser" && tab.url) return <Favicon url={tab.url} src={tab.favicon} size={16} />;
+    if (tab.kind === "file" || tab.kind === "diff") return <FileIcon name={tab.title} className="size-4" />;
+    return <Icon icon={iconFor(tab.kind)} className="text-text-muted" />;
+}
+
+function DockTabs({
+    tabs,
+    activeId,
+    onSelect,
+    onClose,
+    onNew,
+    query,
+    onQuery,
+    className,
+}: {
+    tabs: WorkspaceTab[];
+    activeId: string;
+    onSelect: (id: string) => void;
+    onClose: (id: string) => void;
+    onNew: (kind: TabKind) => void;
+    query: string;
+    onQuery: (value: string) => void;
+    className?: string;
+}) {
+    return (
+        <div className={cn("flex h-12 min-w-0 flex-1 items-center gap-1.5", className)}>
+            <div
+                role="tablist"
+                className="flex h-12 min-w-0 flex-1 items-center rounded-full border border-border/20 bg-surface-5 p-1"
+            >
+                {tabs.length === 0 ? (
+                    <input
+                        value={query}
+                        onChange={(event) => onQuery(event.target.value)}
+                        placeholder="Search"
+                        aria-label="Search"
+                        className="h-full min-w-0 flex-1 bg-transparent px-3 text-sm text-text-primary outline-none placeholder:text-text-muted"
+                    />
+                ) : (
+                    tabs.map((tab) => {
+                        const active = tab.id === activeId;
+                        return (
+                            <div
+                                key={tab.id}
+                                role="tab"
+                                aria-selected={active}
+                                onClick={() => onSelect(tab.id)}
+                                className={cn(
+                                    "group relative flex h-full min-w-0 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-full px-3 pr-8 text-sm",
+                                    active
+                                        ? "bg-white/10 text-text-primary"
+                                        : "text-text-muted hover:text-text-primary",
+                                )}
+                            >
+                                <TabGlyph tab={tab} />
+                                <span className="min-w-0 truncate">{tab.title}</span>
+                                <button
+                                    type="button"
+                                    aria-label={`Close ${tab.title}`}
+                                    onClick={(event) => {
+                                        event.stopPropagation();
+                                        onClose(tab.id);
+                                    }}
+                                    className="absolute right-2 top-1/2 flex -translate-y-1/2 text-text-muted opacity-0 hover:text-text-primary group-hover:opacity-100"
+                                >
+                                    <Icon icon={Dismiss20Regular} className="icon-sm" />
+                                </button>
+                            </div>
+                        );
+                    })
+                )}
+                <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                        <button type="button" className={cn(WORKBENCH_TAB_ACTION_BUTTON_CLASS, "size-10 shrink-0 rounded-full")} aria-label="New tab">
+                            <Icon icon={Add20Regular} />
+                        </button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end">
+                        {PANE_KINDS.map(([kind, label]) => (
+                            <DropdownMenuItem key={kind} onSelect={() => onNew(kind)}>
+                                <Icon icon={iconFor(kind)} className="size-4" />
+                                {label}
+                            </DropdownMenuItem>
+                        ))}
+                    </DropdownMenuContent>
+                </DropdownMenu>
+            </div>
+        </div>
+    );
+}
+
 export function WorkspaceTabs({
     tabs,
     activeId,
@@ -192,8 +287,11 @@ export function WorkspaceTabs({
     onClose,
     onNew,
     onReorder,
+    query = "",
+    onQuery,
     className,
     fade,
+    dock = false,
 }: {
     tabs: WorkspaceTab[];
     activeId: string;
@@ -201,8 +299,11 @@ export function WorkspaceTabs({
     onClose: (id: string) => void;
     onNew: (kind: TabKind) => void;
     onReorder: (next: WorkspaceTab[]) => void;
+    query?: string;
+    onQuery?: (value: string) => void;
     className?: string;
     fade?: boolean;
+    dock?: boolean;
 }) {
     const { project_path } = useProjectState();
     useEffect(() => {
@@ -229,6 +330,21 @@ export function WorkspaceTabs({
         },
         [onReorder, uniqueTabs],
     );
+
+    if (dock) {
+        return (
+            <DockTabs
+                tabs={uniqueTabs}
+                activeId={activeId}
+                onSelect={onSelect}
+                onClose={onClose}
+                onNew={onNew}
+                query={query}
+                onQuery={onQuery ?? (() => {})}
+                className={className}
+            />
+        );
+    }
 
     const newMenu = (
         <DropdownMenu>

@@ -451,7 +451,7 @@ fn windows_choice(text: &str, allow_cancel: bool) -> ReportChoice {
         MessageBoxW(
             std::ptr::null_mut(),
             wide(text).as_ptr(),
-            wide("Shape").as_ptr(),
+            wide("Shape Code").as_ptr(),
             flags,
         )
     };

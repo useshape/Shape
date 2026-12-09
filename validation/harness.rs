@@ -331,6 +331,7 @@ async fn send_one(
         None,
         None,
         None,
+        None, // conversation_id
         app.state::<AgentState>(),
         app.state::<AppState>(),
         app.state::<crate::agent::index::IndexState>(),

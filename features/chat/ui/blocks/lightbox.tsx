@@ -1,18 +1,43 @@
 "use client";
 
+import { Add20Regular } from "@fluentui/react-icons/headless/svg/add";
 import { Dismiss20Regular } from "@fluentui/react-icons/headless/svg/dismiss";
-
-
+import { Subtract20Regular } from "@fluentui/react-icons/headless/svg/subtract";
+import * as Lightbox from "@ramka/react/lightbox";
 import React from "react";
-import { createPortal } from "react-dom";
+import { Icon } from "@/components/ui/icon";
+import { WINDOWS_CONTROLS_WIDTH, useChromeKind } from "@/lib/ui/chrome-platform";
 import { mediaSrc } from "@/lib/ui/media-src";
 import { cn } from "@/lib/utils";
-import { Icon } from "@/components/ui/icon";
-
 import type { DesignPreviewItem } from "./gallery";
 
-function resolveSrc(path: string): string {
-    return mediaSrc(path);
+export function useLightboxHandle() {
+    const handle = React.useRef<ReturnType<typeof Lightbox.createHandle> | null>(null);
+    if (!handle.current) handle.current = Lightbox.createHandle();
+    return handle.current;
+}
+
+/** The picture the viewer grows out of. Same handle as `MediaLightbox`. */
+export function LightboxOrigin({
+    handle,
+    itemId,
+    className,
+    style,
+    children,
+    onClick,
+}: {
+    handle: ReturnType<typeof Lightbox.createHandle>;
+    itemId: string;
+    className?: string;
+    style?: React.CSSProperties;
+    children: (imageRef: (node: HTMLImageElement | null) => void) => React.ReactNode;
+    onClick?: () => void;
+}) {
+    return (
+        <Lightbox.Trigger handle={handle} itemId={itemId} className={className} style={style} onClick={onClick}>
+            {({ imageRef }) => children(imageRef)}
+        </Lightbox.Trigger>
+    );
 }
 
 function isHtml(item: { path: string; kind?: string }): boolean {
@@ -21,9 +46,52 @@ function isHtml(item: { path: string; kind?: string }): boolean {
     return /\.html?$/i.test(item.path);
 }
 
+type Slide = { id: string; src: string; title: string; html: boolean };
+
+/** Glass pill from the Ramka default preset. The app is dark, so the dark recipe is the resting style. */
+const controlClass = cn(
+    "inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-full",
+    "border border-white/25 bg-neutral-900/45 text-white",
+    "shadow-[0_0_0_0.5px_#000,0_0.5px_1px_rgb(0_0_0/0.45),inset_0_0.5px_0_rgb(255_255_255/0.14)]",
+    "backdrop-blur-[40px] backdrop-saturate-150",
+    "outline-none hover:bg-white/10 active:scale-[0.96]",
+    "disabled:pointer-events-none disabled:opacity-30",
+    "[&_svg]:size-4",
+);
+
+function FitImage({ src, alt }: { src: string; alt: string }) {
+    const [dims, setDims] = React.useState<{ width: number; height: number } | null>(null);
+    return (
+        <Lightbox.Media
+            width={dims?.width}
+            height={dims?.height}
+            className={cn(
+                "overflow-hidden rounded-lg",
+                "after:pointer-events-none after:absolute after:inset-0 after:z-10 after:rounded-[inherit]",
+                "after:shadow-[inset_0_0_0_0.5px_rgb(255_255_255/0.12)]",
+            )}
+        >
+            <img
+                src={src}
+                alt={alt}
+                width={dims?.width}
+                height={dims?.height}
+                draggable={false}
+                className="object-contain select-none"
+                onLoad={(event) => {
+                    const img = event.currentTarget;
+                    if (img.naturalWidth > 0) {
+                        setDims({ width: img.naturalWidth, height: img.naturalHeight });
+                    }
+                }}
+            />
+        </Lightbox.Media>
+    );
+}
+
 /**
- * Simple media / design preview viewer.
- * Designs: fullscreen image/iframe + 3-dot pager only (select lives in chat).
+ * Photo viewer styled like the Ramka default preset. The published package is
+ * headless; the site examples are this chrome on top of it.
  */
 export function MediaLightbox({
     open,
@@ -34,122 +102,187 @@ export function MediaLightbox({
     designs,
     images,
     initialIndex = 0,
+    handle,
+    onOpen,
 }: {
     open: boolean;
     onClose: () => void;
+    onOpen?: () => void;
     src?: string;
     title?: string;
     kind?: "image" | "html";
     designs?: DesignPreviewItem[];
     images?: { src: string; title?: string }[];
     initialIndex?: number;
+    handle?: ReturnType<typeof Lightbox.createHandle>;
 }) {
     const [index, setIndex] = React.useState(initialIndex);
-
-    const gallerySize = designs?.length || images?.length || 0;
+    const slides = React.useMemo<Slide[]>(() => {
+        if (designs?.length) {
+            return designs.map((design) => ({
+                id: design.id,
+                src: mediaSrc(design.path),
+                title: design.name || "Preview",
+                html: isHtml(design),
+            }));
+        }
+        if (images?.length) {
+            return images.map((image, i) => ({
+                id: image.src || `photo-${i}`,
+                src: mediaSrc(image.src),
+                title: image.title || "Photo",
+                html: false,
+            }));
+        }
+        if (!src) return [];
+        return [{
+            id: src,
+            src: mediaSrc(src),
+            title: title || "Preview",
+            html: kind === "html",
+        }];
+    }, [designs, images, src, title, kind]);
 
     React.useEffect(() => {
         if (open) setIndex(initialIndex);
-    }, [open, initialIndex, gallerySize]);
+    }, [open, initialIndex, slides.length]);
 
-    React.useEffect(() => {
-        if (!open) return;
-        const onKey = (e: KeyboardEvent) => {
-            if (e.key === "Escape") onClose();
-            if (e.key === "ArrowRight" && gallerySize > 1) {
-                setIndex((current) => (current + 1) % gallerySize);
-            }
-            if (e.key === "ArrowLeft" && gallerySize > 1) {
-                setIndex((current) => (current - 1 + gallerySize) % gallerySize);
-            }
-        };
-        window.addEventListener("keydown", onKey);
-        return () => window.removeEventListener("keydown", onKey);
-    }, [open, onClose, gallerySize]);
+    const chrome = useChromeKind();
+    const controlsRight = chrome === "windows" ? WINDOWS_CONTROLS_WIDTH + 8 : 12;
+    if (slides.length === 0) return null;
+    const current = slides[Math.min(index, slides.length - 1)] ?? slides[0];
+    const solo = slides.length <= 1;
 
-    if (!open) return null;
-
-    const design = designs?.[index];
-    const galleryImage = !design ? images?.[index] : undefined;
-    const rawSrc = design ? "" : galleryImage?.src || src || "";
-    const resolved = design
-        ? resolveSrc(design.path)
-        : rawSrc
-          ? mediaSrc(rawSrc)
-          : "";
-    if (!resolved) return null;
-
-    const showHtml = design ? isHtml(design) : kind === "html";
-    const label = design?.name || galleryImage?.title || title || "Preview";
-
-    const host = typeof document === "undefined" ? null : document.getElementById("shape-overlays") ?? document.body;
-    if (!host) return null;
-
-    return createPortal(
-        <div
-            className="fixed inset-0 z-[200] flex flex-col items-center justify-center gap-4 bg-black/70 p-6"
-            role="dialog"
-            aria-modal="true"
-            aria-label={label}
-            onClick={onClose}
+    return (
+        <Lightbox.Root
+            handle={handle}
+            open={open}
+            onOpenChange={(next) => {
+                if (next) onOpen?.();
+                else onClose();
+            }}
+            defaultValue={current.id}
+            value={handle ? undefined : current.id}
+            itemIds={slides.map((slide) => slide.id)}
+            onValueChange={(id) => {
+                const next = slides.findIndex((slide) => slide.id === id);
+                if (next >= 0) setIndex(next);
+            }}
+            scrollTriggerIntoView={{ type: "onClose", behavior: "instant" }}
         >
-            <div
-                className="relative flex max-h-[85vh] max-w-[92vw] flex-col overflow-hidden rounded-xl bg-white shadow-md"
-                onClick={(e) => e.stopPropagation()}
-            >
-                <button
-                    type="button"
-                    className="absolute top-2 right-2 z-10 flex h-8 w-8 items-center justify-center rounded-md bg-black/55 text-white hover:bg-black/70"
-                    onClick={onClose}
-                    aria-label="Close"
+            <Lightbox.Portal className="z-[9000] [--lb-ease-out-expo:cubic-bezier(0.16,1,0.3,1)]">
+                <Lightbox.Backdrop
+                    className={cn(
+                        "fixed inset-0 bg-black opacity-0 transition-opacity",
+                        "duration-[var(--lightbox-vt-duration,360ms)] ease-(--lb-ease-out-expo)",
+                        "data-open:opacity-100",
+                    )}
+                />
+                <Lightbox.Content
+                    aria-label={current.title}
+                    className={cn(
+                        "group/lb fixed inset-0 z-[1] flex flex-col overscroll-contain opacity-0 outline-none",
+                        "transition-opacity duration-[var(--lightbox-vt-duration,360ms)] ease-(--lb-ease-out-expo)",
+                        "data-open:opacity-100",
+                        "[--lb-inset-top:calc(4.5rem_+_env(safe-area-inset-top,0px))]",
+                        solo
+                            ? "[--lb-inset-bottom:calc(4.5rem_+_env(safe-area-inset-bottom,0px))]"
+                            : "[--lb-inset-bottom:calc(8.625rem_+_env(safe-area-inset-bottom,0px))]",
+                        "[--lb-inset-inline:3rem]",
+                    )}
                 >
-                    <Icon icon={Dismiss20Regular} />
-                </button>
+                    <div
+                        className="absolute top-[calc(0.75rem_+_env(safe-area-inset-top,0px))] z-[3] flex gap-2"
+                        style={{ right: controlsRight }}
+                    >
+                        <div className="inline-flex items-stretch overflow-hidden rounded-full border border-white/25 bg-neutral-900/45 backdrop-blur-[40px]">
+                            <Lightbox.ZoomOut aria-label="Zoom out" className={cn(controlClass, "rounded-none border-0 bg-transparent shadow-none")}>
+                                <Icon icon={Subtract20Regular} />
+                            </Lightbox.ZoomOut>
+                            <Lightbox.ZoomIn aria-label="Zoom in" className={cn(controlClass, "rounded-none border-0 bg-transparent shadow-none")}>
+                                <Icon icon={Add20Regular} />
+                            </Lightbox.ZoomIn>
+                        </div>
+                        <Lightbox.Close aria-label="Close" className={controlClass}>
+                            <Icon icon={Dismiss20Regular} />
+                        </Lightbox.Close>
+                    </div>
 
-                {showHtml ? (
-                    <iframe
-                        key={design?.id || resolved}
-                        title={label}
-                        src={resolved}
-                        className="h-[min(80vh,900px)] w-[min(92vw,1200px)] border-0 bg-white"
-                        sandbox="allow-scripts"
-                    />
-                ) : (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img
-                        key={`${index}-${design?.id || resolved}`}
-                        src={resolved}
-                        alt={label}
-                        className="max-h-[80vh] max-w-[92vw] object-contain"
-                        draggable={false}
-                    />
-                )}
-            </div>
+                    <Lightbox.Slides
+                        aria-label="Photos"
+                        aria-roledescription="carousel"
+                        preload={2}
+                        className="min-h-0 flex-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+                    >
+                        {slides.map((slide, slideIndex) => (
+                            <Lightbox.Slide
+                                key={slide.id}
+                                className="h-full min-w-full flex-[0_0_100%] px-(--lb-inset-inline) pt-(--lb-inset-top) pb-(--lb-inset-bottom)"
+                            >
+                                <Lightbox.Item
+                                    itemId={slide.id}
+                                    index={slideIndex}
+                                    caption={slide.title}
+                                    aria-roledescription="slide"
+                                    aria-label={`${slideIndex + 1} of ${slides.length}`}
+                                >
+                                    <Lightbox.Zoom maxZoom={6}>
+                                        {slide.html ? (
+                                            <Lightbox.Media width={1200} height={800} className="overflow-hidden rounded-lg bg-white">
+                                                <iframe
+                                                    title={slide.title}
+                                                    src={slide.src}
+                                                    className="h-full w-full border-0"
+                                                    sandbox="allow-scripts"
+                                                />
+                                            </Lightbox.Media>
+                                        ) : (
+                                            <FitImage src={slide.src} alt={slide.title} />
+                                        )}
+                                    </Lightbox.Zoom>
+                                </Lightbox.Item>
+                            </Lightbox.Slide>
+                        ))}
+                        {solo ? null : (
+                            <div className="pointer-events-none sticky inset-x-0 z-[2] order-first flex w-[100cqw] flex-none self-end px-3 pb-[calc(1rem_+_env(safe-area-inset-bottom,0px))] me-[calc(-100cqw)]">
+                                <Lightbox.ThumbnailStrip className="pointer-events-auto w-full py-1 [--lb-thumb-size:4.5rem]">
+                                    <Lightbox.ThumbnailStripTrack aria-label="Photo thumbnails" className="flex w-max items-center gap-2.5">
+                                        {slides.map((slide, slideIndex) => (
+                                            <Lightbox.Thumbnail
+                                                key={slide.id}
+                                                index={slideIndex}
+                                                className="relative block size-(--lb-thumb-size) shrink-0 cursor-pointer overflow-hidden rounded-lg"
+                                            >
+                                                {slide.html ? (
+                                                    <span className="flex size-full items-center justify-center bg-neutral-800 text-xs text-white">HTML</span>
+                                                ) : (
+                                                    <img src={slide.src} alt="" draggable={false} className="size-full object-cover" />
+                                                )}
+                                            </Lightbox.Thumbnail>
+                                        ))}
+                                    </Lightbox.ThumbnailStripTrack>
+                                </Lightbox.ThumbnailStrip>
+                            </div>
+                        )}
+                    </Lightbox.Slides>
 
-            {design ? (
-                <p className="max-w-[90vw] truncate text-sm text-white/90" onClick={(e) => e.stopPropagation()}>
-                    {design.name}
-                </p>
-            ) : null}
-
-            {gallerySize > 1 ? (
-                <div className="flex items-center gap-2.5" onClick={(e) => e.stopPropagation()}>
-                    {Array.from({ length: gallerySize }, (_, i) => (
-                        <button
-                            key={designs?.[i]?.id || images?.[i]?.src || i}
-                            type="button"
-                            aria-label={`Show photo ${i + 1}`}
-                            aria-current={i === index}
-                            className={cn(
-                                "size-2 rounded-full transition-colors",
-                                i === index ? "bg-white" : "bg-white/35 hover:bg-white/55",
-                            )}
-                            onClick={() => setIndex(i)}
-                        />
-                    ))}
-                </div>
-            ) : null}
-        </div>,
-        host,
+                    <div
+                        className={cn(
+                            "pointer-events-none absolute inset-x-0 bottom-0 z-[1] flex flex-col items-center px-3",
+                            solo
+                                ? "min-h-(--lb-inset-bottom) justify-center"
+                                : "pb-[calc(6.875rem_+_env(safe-area-inset-bottom,0px))]",
+                        )}
+                    >
+                        <Lightbox.Caption className="pointer-events-auto block max-w-full truncate text-[0.8125rem] leading-tight font-medium text-neutral-50" />
+                        {solo ? null : (
+                            <Lightbox.Counter className="text-[0.6875rem] text-neutral-400 tabular-nums">
+                                {({ current, total }) => `${current} of ${total}`}
+                            </Lightbox.Counter>
+                        )}
+                    </div>
+                </Lightbox.Content>
+            </Lightbox.Portal>
+        </Lightbox.Root>
     );
 }

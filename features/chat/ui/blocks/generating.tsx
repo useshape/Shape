@@ -69,6 +69,55 @@ const PHRASES = [
     "Making a suspicious amount of progress.",
 ] as const;
 
+/** Only while an image is actually being generated. */
+const IMAGE_PHRASES = [
+    "Generating the image.",
+    "The picture is being made.",
+    "Rendering an actual image.",
+    "This one is a picture, not a paragraph.",
+    "Painting it, pixel by pixel.",
+    "The image is coming into focus.",
+    "Drawing the thing you asked for.",
+    "Warming up the canvas.",
+    "Generating the photo now.",
+    "The picture is on the easel.",
+    "Rendering. The image is the reply.",
+    "Mixing light until it looks like something.",
+    "The image is taking shape.",
+    "Pixels, assembling into a picture.",
+    "Generating the image you asked for.",
+] as const;
+
+const SVG_PHRASES = [
+    "Generating the SVG.",
+    "Drawing it in vectors.",
+    "The graphic is being built.",
+    "Curves, not pixels.",
+    "Generating a real SVG.",
+    "The illustration is taking shape.",
+    "Plotting the paths.",
+    "This one is a drawing.",
+] as const;
+
+const AUDIO_PHRASES = [
+    "Generating the audio.",
+    "The sound is being made.",
+    "Rendering actual audio.",
+    "This one you hear, not read.",
+    "The clip is coming together.",
+    "Generating the audio you asked for.",
+    "Mixing it down.",
+    "The sound is taking shape.",
+] as const;
+
+function activityPhrases(label?: string | null): readonly string[] | null {
+    const text = (label || "").toLowerCase();
+    if (/\bsvg\b/.test(text)) return SVG_PHRASES;
+    if (/\baudio\b/.test(text)) return AUDIO_PHRASES;
+    if (/\b(image|picture|photo)\b/.test(text)) return IMAGE_PHRASES;
+    return null;
+}
+
 function browsePhrases(host: string): readonly string[] {
     const site = host.replace(/^www\./, "") || "the page";
     return [
@@ -115,7 +164,6 @@ function browsePhrases(host: string): readonly string[] {
     ];
 }
 
-const LONGEST = PHRASES.reduce((a, b) => (a.length >= b.length ? a : b));
 const SWAP_MS = 180;
 const HOLD_MS = 2800;
 
@@ -132,7 +180,7 @@ function waitingPhrase(label?: string | null): string | null {
  */
 export function AgentStatus({ label, browsing }: { label?: string | null; browsing?: string | null }) {
     const fixed = waitingPhrase(label);
-    const phrases = browsing ? browsePhrases(browsing) : PHRASES;
+    const phrases = activityPhrases(label) ?? (browsing ? browsePhrases(browsing) : PHRASES);
     const [index, setIndex] = useState(0);
     const [shown, setShown] = useState(true);
     const text = fixed ?? phrases[index % phrases.length];
@@ -158,7 +206,7 @@ export function AgentStatus({ label, browsing }: { label?: string | null; browsi
             <ActivityOrb label={label} browsing={browsing} className="shrink-0" />
             <span className="relative inline-flex h-5 items-center">
                 <span className="invisible whitespace-nowrap" aria-hidden>
-                    {fixed ?? (browsing ? browsePhrases(browsing).reduce((a, b) => (a.length >= b.length ? a : b)) : LONGEST)}
+                    {fixed ?? phrases.reduce((a, b) => (a.length >= b.length ? a : b))}
                 </span>
                 <span
                     className={cn(

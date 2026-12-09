@@ -205,11 +205,39 @@ pub fn push_page_screenshot_followup(api_messages: &mut Vec<Value>, tag: &str, m
     }
 }
 
-const CLEARED_TOOL_RESULT: &str = "[cleared to save context — re-call the tool only if you still need this]";
+const CLEARED_TOOL_RESULT: &str = "[cleared to save context. Do not call this tool again unless the file or command changed.]";
 const CLEARED_SCREENSHOT_RESULT: &str =
     "[screenshot omitted to save context. Do not call screenshot_page again for this page. Continue from the capture you already used.]";
 const TRIMMED_TOOL_RESULT_SUFFIX: &str =
-    "\n[middle omitted to save context — re-read only the specific lines you still need]";
+    "\n[middle omitted to save context — use this excerpt. Do not re-read the file unless it changed.]";
+
+fn is_cleared_note(content: &str) -> bool {
+    content == CLEARED_TOOL_RESULT
+        || content == CLEARED_SCREENSHOT_RESULT
+        || content.starts_with("[cleared ")
+        || content.starts_with("[screenshot omitted")
+}
+
+/// Keep the first fact so a later turn does not pay to rediscover it.
+pub(crate) fn cleared_tool_note(name: &str, content: &str) -> String {
+    if name == "screenshot_page" {
+        return CLEARED_SCREENSHOT_RESULT.to_string();
+    }
+    let head: String = content
+        .lines()
+        .map(str::trim)
+        .find(|line| !line.is_empty())
+        .unwrap_or("")
+        .chars()
+        .take(160)
+        .collect();
+    if head.is_empty() {
+        return format!("[cleared {name} to save context. Do not call {name} again unless the file or command changed.]");
+    }
+    format!(
+        "[cleared {name} to save context. Already known: {head}. Do not call {name} again unless the file or command changed.]"
+    )
+}
 
 /// Soft budget (~30k tokens): trim old tool results only after a long turn.
 /// Lower values rewrote the prompt prefix every loop and busted Gemini/OpenAI cache.
@@ -454,8 +482,7 @@ pub fn clear_old_tool_results(api_messages: &mut [Value]) -> bool {
                 continue;
             };
             if content.len() <= TOOL_RESULT_TRIM_CHARS
-                || content == CLEARED_TOOL_RESULT
-                || content == CLEARED_SCREENSHOT_RESULT
+                || is_cleared_note(content)
                 || content.ends_with(TRIMMED_TOOL_RESULT_SUFFIX)
             {
                 continue;
@@ -480,15 +507,16 @@ pub fn clear_old_tool_results(api_messages: &mut [Value]) -> bool {
             break;
         }
         if msg.get("role").and_then(|r| r.as_str()) == Some("tool") {
+            let existing = msg.get("content").and_then(|c| c.as_str()).unwrap_or("");
+            if is_cleared_note(existing) {
+                continue;
+            }
             let len = content_len(msg);
             let was_read = is_read(msg);
-            let note = if msg.get("name").and_then(|n| n.as_str()) == Some("screenshot_page") {
-                CLEARED_SCREENSHOT_RESULT
-            } else {
-                CLEARED_TOOL_RESULT
-            };
+            let name = msg.get("name").and_then(|n| n.as_str()).unwrap_or("tool");
+            let note = cleared_tool_note(name, existing);
             if let Some(obj) = msg.as_object_mut() {
-                obj.insert("content".to_string(), Value::String(note.to_string()));
+                obj.insert("content".to_string(), Value::String(note.clone()));
                 total = total.saturating_sub(len) + note.len();
                 pruned_read |= was_read;
             }
@@ -925,6 +953,29 @@ mod tests {
         let shot = api[1]["content"].as_str().unwrap();
         assert!(shot.contains("Do not call screenshot_page again"));
         assert!(!shot.contains("re-call the tool"));
+    }
+
+    #[test]
+    fn cleared_read_keeps_the_first_fact() {
+        let mut api = vec![json!({"role":"user","content":"fix it"})];
+        api.push(json!({"role":"assistant","tool_calls":[{"id":"1"}]}));
+        api.push(json!({
+            "role": "tool",
+            "name": "grep",
+            "content": format!("found the handler in src/login.ts\n{}", "y".repeat(20_000))
+        }));
+        for i in 0..8 {
+            api.push(json!({"role":"assistant","tool_calls":[{"id": format!("a{i}")}]}));
+            api.push(json!({
+                "role": "tool",
+                "name": "read_file",
+                "content": "z".repeat(30_000)
+            }));
+        }
+        clear_old_tool_results(&mut api);
+        let note = api[2]["content"].as_str().unwrap();
+        assert!(note.contains("Already known: found the handler in src/login.ts"));
+        assert!(note.contains("Do not call grep again"));
     }
 
     #[test]

@@ -15,7 +15,7 @@ import {
 import { cn } from "@/lib/utils";
 import { commands } from "@/lib/backend/commands";
 import { saveDownloadBytesOrNotify, saveDownloadOrNotify } from "@/lib/ui/save-download";
-import { MediaLightbox } from "./lightbox";
+import { LightboxOrigin, MediaLightbox, useLightboxHandle } from "./lightbox";
 import { GeneratingMediaFrame } from "./border-glow";
 import { WaveIn } from "./activity-orb";
 
@@ -79,6 +79,7 @@ export function GeneratedMediaCard({
     const [loading, setLoading] = useState(Boolean(mediaId) || !usableSrc(src));
     const [missing, setMissing] = useState(false);
     const [open, setOpen] = useState(false);
+    const lightbox = useLightboxHandle();
     const hasMedia = useRef(Boolean(mediaId));
     hasMedia.current = Boolean(mediaId);
 
@@ -168,19 +169,22 @@ export function GeneratedMediaCard({
                 }}
             />
         ) : (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img
-                src={resolvedSrc}
-                alt={prompt || ""}
-                className={cn(
-                    "block h-auto w-full max-w-[360px] cursor-zoom-in rounded-[18px]",
-                    kind === "svg" ? "max-h-[420px] object-contain" : "max-h-[420px] object-contain",
+            <LightboxOrigin handle={lightbox} itemId={resolvedSrc} className="block border-0 bg-transparent p-0">
+                {(imageRef) => (
+                    <img
+                        ref={imageRef}
+                        src={resolvedSrc}
+                        alt={prompt || ""}
+                        className={cn(
+                            "block h-auto w-full max-w-[360px] cursor-zoom-in rounded-[18px]",
+                            kind === "svg" ? "max-h-[420px] object-contain" : "max-h-[420px] object-contain",
+                        )}
+                        onError={() => {
+                            if (!hasMedia.current) setMissing(true);
+                        }}
+                    />
                 )}
-                onClick={() => setOpen(true)}
-                onError={() => {
-                    if (!hasMedia.current) setMissing(true);
-                }}
-            />
+            </LightboxOrigin>
         );
 
     const frame = (
@@ -193,7 +197,7 @@ export function GeneratedMediaCard({
                             type="button"
                             aria-label="Expand"
                             className="flex size-7 items-center justify-center rounded-full bg-black/70 text-white"
-                            onClick={() => setOpen(true)}
+                            onClick={() => lightbox.open(resolvedSrc)}
                         >
                             <Icon icon={ArrowMaximize20Regular} />
                         </button>
@@ -220,18 +224,22 @@ export function GeneratedMediaCard({
                     Download
                 </Button>
             )}
+        </div>
+    );
+    return (
+        <>
+            <WaveIn token={mediaId || "shown"}>
+                {frame}
+            </WaveIn>
             <MediaLightbox
+                handle={lightbox}
                 open={open}
+                onOpen={() => setOpen(true)}
                 onClose={() => setOpen(false)}
                 src={resolvedSrc}
                 title={prompt || fileName}
                 kind="image"
             />
-        </div>
-    );
-    return (
-        <WaveIn token={mediaId || "shown"}>
-            {frame}
-        </WaveIn>
+        </>
     );
 }

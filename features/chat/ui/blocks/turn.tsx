@@ -41,6 +41,12 @@ import { ApprovalCard } from "./approval";
 import { humanizeToolName } from "@/lib/mcp/oauth";
 import { BrowseChatCard } from "./browse-frame";
 import { upsertSubagent } from "@/features/agent/subagents/store";
+import {
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuItem,
+    DropdownMenuTrigger,
+} from "@/components/ui/dropdown";
 
 function estimateThoughtSeconds(content: string): number {
     const words = content.trim().split(/\s+/).filter(Boolean).length;
@@ -99,47 +105,42 @@ function openSpawnedAgent(block: Chunk) {
     window.dispatchEvent(new CustomEvent("shape-open-subagent", { detail: { id } }));
 }
 
-function SubagentCardBody({ block }: { block: Chunk }) {
-    const name = block.query || "Agent";
-    const task = (block.type === "subagent_ref" ? block.content : "")?.trim();
-    const note = block.type === "subagent" ? (block.content || "").trim() : "";
-    const status = block.commandStatus || "running";
+function SubagentMenu({ blocks }: { blocks: Chunk[] }) {
+    const count = blocks.length;
+    const detail = count === 1 ? (blocks[0]?.query || "1 agent") : `${count} agents`;
     return (
-        <button
-            type="button"
-            onClick={() => openSpawnedAgent(block)}
-            className="block w-full px-3 py-2.5 text-left hover:bg-panel-hover"
-        >
-            <div className="flex items-baseline gap-2">
-                <span className="text-sm font-medium text-text-primary">{name}</span>
-                <span className="text-xs text-text-muted">{status}</span>
-            </div>
-            {task ? <p className="mt-1 text-xs text-text-muted">{task}</p> : null}
-            {note ? <p className="mt-2 line-clamp-4 text-sm leading-5 text-text-secondary">{note}</p> : null}
-        </button>
+        <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+                <button
+                    type="button"
+                    className="flex w-fit max-w-full items-center gap-1.5 py-0.5 text-left chat-text font-normal text-text-secondary hover:text-text-primary"
+                >
+                    <span>Spawning</span>
+                    <span className="min-w-0 truncate text-text-muted">{detail}</span>
+                    <Icon icon={ChevronRight20Regular} className="icon-sm shrink-0 text-text-muted" />
+                </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start" className="min-w-56">
+                {blocks.map((block, index) => (
+                    <DropdownMenuItem
+                        key={`${block.type}-${block.file || block.query}-${index}`}
+                        onSelect={() => openSpawnedAgent(block)}
+                    >
+                        <span className="min-w-0 flex-1 truncate">{block.query || "Agent"}</span>
+                        <span className="shrink-0 text-text-muted">{block.commandStatus || "running"}</span>
+                    </DropdownMenuItem>
+                ))}
+            </DropdownMenuContent>
+        </DropdownMenu>
     );
 }
 
 function SubagentRow({ block }: { block: Chunk }) {
-    const name = block.query || "agent";
-    return (
-        <ActionLine action="Thread" detail={name} defaultOpen body="card">
-            <SubagentCardBody block={block} />
-        </ActionLine>
-    );
+    return <SubagentMenu blocks={[block]} />;
 }
 
 function SubagentSpawnGroup({ blocks }: { blocks: Chunk[] }) {
-    const count = blocks.length;
-    return (
-        <ActionLine action="Spawning" detail={count === 1 ? "1 agent" : `${count} agents`} defaultOpen body="card">
-            <div className="divide-y divide-border-subtle">
-                {blocks.map((block, index) => (
-                    <SubagentCardBody key={`${block.type}-${block.file || block.query}-${index}`} block={block} />
-                ))}
-            </div>
-        </ActionLine>
-    );
+    return <SubagentMenu blocks={blocks} />;
 }
 
 function editDelta(block: Chunk): { add: number; del: number } {

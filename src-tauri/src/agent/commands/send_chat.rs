@@ -90,6 +90,7 @@ pub async fn send_chat_message(
     command_timeout_sec: Option<u64>,
     allow_capability_upgrade: Option<bool>,
     max_context_lines: Option<u32>,
+    conversation_id: Option<String>,
     state: tauri::State<'_, AgentState>,
     app_state: tauri::State<'_, AppState>,
     index_state: tauri::State<'_, crate::agent::index::IndexState>,
@@ -130,6 +131,22 @@ pub async fn send_chat_message(
     };
     let client = Client::new();
     let current_proj_path = app_state.0.lock()?.project_path.clone();
+    // The open thread is whatever the user is looking at. A late metadata
+    // refresh must not leave the backend on the previous chat.
+    if let Some(requested) = conversation_id
+        .as_deref()
+        .map(str::trim)
+        .filter(|id| !id.is_empty() && !id.starts_with("__"))
+    {
+        let current = state.current_conversation_id.lock()?.clone();
+        if current.as_deref() != Some(requested) {
+            crate::agent::commands::conversation::apply_focus_conversation(
+                &state,
+                requested,
+                current_proj_path.clone(),
+            )?;
+        }
+    }
     let store_path = Some(history::conversation_store(
         talk,
         current_proj_path.as_deref(),
@@ -355,6 +372,10 @@ pub async fn send_chat_message(
         command_timeout_sec: command_timeout_sec.unwrap_or(600).clamp(30, 1800),
         allow_capability_upgrade: allow_capability_upgrade.unwrap_or(true),
         max_context_lines: max_context_lines.unwrap_or(200).clamp(40, 2000),
+        // A new task starts closed. A grant earlier in this chat does not carry over,
+        // and no setting can open environment files.
+        env_keys: false,
+        env_values: false,
     };
     state.set_turn_policy_for(&owned_conversation_id, turn_policy);
     if !state.try_begin_in_flight(turn_id.clone(), Some(owned_conversation_id.clone())) {
@@ -1226,6 +1247,26 @@ pub fn update_turn_policy(
     } else {
         state.set_turn_policy(policy);
     }
+    Ok(())
+}
+
+/// The access card calls this. It does not change settings. The waiting tool
+/// applies the grant to this task only.
+#[tauri::command]
+pub fn resolve_access_request(
+    state: tauri::State<'_, AgentState>,
+    id: String,
+    granted: bool,
+) -> Result<(), String> {
+    let id = id.trim();
+    if id.is_empty() {
+        return Err("missing access request id".to_string());
+    }
+    state
+        .access_decisions
+        .lock()
+        .map_err(|e| e.to_string())?
+        .insert(id.to_string(), granted);
     Ok(())
 }
 

@@ -248,7 +248,7 @@ pub(crate) fn shape_proxy_request(
     if matches!(ctx.provider, LlmProvider::OpenRouter) {
         builder = builder
             .header("HTTP-Referer", "https://shape.ai")
-            .header("X-Title", "Shape");
+            .header("X-Title", "Shape Code");
     }
 
     if matches!(ctx.provider, LlmProvider::Shape) {

@@ -54,13 +54,11 @@ function searchWords(text: string): string {
 }
 
 async function searchImages(query: string, page: number): Promise<string[]> {
-    const url = `https://api.openverse.org/v1/images/?q=${encodeURIComponent(query)}&page_size=30&page=${page}&mature=false`;
-    const response = await fetch(url);
+    const local = `/api/orbit-images?q=${encodeURIComponent(query)}&page=${page}`;
+    const response = await fetch(local);
     if (!response.ok) return [];
-    const data = await response.json() as { results?: { thumbnail?: string; url?: string }[] };
-    return (data.results ?? [])
-        .map((item) => item.thumbnail || item.url)
-        .filter((item): item is string => Boolean(item));
+    const data = (await response.json()) as { urls?: string[] };
+    return (data.urls ?? []).filter((item) => item.startsWith("https://"));
 }
 
 type OrbitItem = { ring: number; index: number; kind: number };
@@ -73,31 +71,24 @@ const ITEMS: OrbitItem[] = ORBIT.rings.flatMap((ring, ringIndex) =>
     })),
 );
 
-function PageCard({ kind, src }: { kind: number; src?: string }) {
-    if (src) {
-        return <img src={src} alt="" draggable={false} className="h-full w-full object-cover" />;
-    }
-    const accent = ["#d4534a", "#3c6dff", "#2f7a52", "#c6a15a"][kind % 4];
-    const lines = [
-        [88, 64, 76, 42],
-        [54, 90, 70, 48],
-        [80, 80, 46, 62],
-    ][kind % 3] ?? [80, 60, 70, 40];
+function PhotoCard({ src, pool }: { src?: string; pool: string[] }) {
+    const [current, setCurrent] = useState(src);
+    useEffect(() => {
+        setCurrent(src);
+    }, [src]);
+    if (!current) return null;
     return (
-        <div className="flex h-full w-full flex-col bg-[#f3f3f1] p-1.5">
-            <div className="mb-1 flex items-center gap-1">
-                <span className="size-1.5 shrink-0 rounded-full" style={{ background: accent }} />
-                <span className="h-1 flex-1 rounded-full bg-black/10" />
-            </div>
-            {kind % 3 === 1 ? (
-                <div className="mb-1 h-4 rounded-[3px]" style={{ background: accent, opacity: 0.88 }} />
-            ) : null}
-            <div className="flex min-h-0 flex-1 flex-col justify-center gap-1">
-                {lines.map((width, index) => (
-                    <span key={index} className="h-1 rounded-full bg-black/15" style={{ width: `${width}%` }} />
-                ))}
-            </div>
-        </div>
+        <img
+            src={current}
+            alt=""
+            draggable={false}
+            referrerPolicy="no-referrer"
+            className="h-full w-full object-cover"
+            onError={() => {
+                const next = pool.find((item) => item !== current);
+                setCurrent(next);
+            }}
+        />
     );
 }
 
@@ -144,7 +135,8 @@ export function SphereOrbit({
 
     useEffect(() => {
         if (!bleedTop) return;
-        const found = anchorRef.current?.closest("[data-agent-panel]");
+        const found = anchorRef.current?.closest("[data-orbit-stage]")
+            ?? anchorRef.current?.closest("[data-agent-panel]");
         if (!(found instanceof HTMLElement)) return;
         panelRef.current = found;
         setPanel(found);
@@ -231,7 +223,7 @@ export function SphereOrbit({
     const layer = (
         <div
             ref={rootRef}
-            className={cn("pointer-events-none", bleedTop && panel ? "absolute z-0" : className)}
+            className={cn("pointer-events-none", bleedTop && panel ? "absolute z-[1]" : className)}
             style={{ perspective: "980px" }}
             aria-hidden
         >
@@ -244,7 +236,7 @@ export function SphereOrbit({
                     className="absolute top-0 left-0 overflow-hidden rounded-none will-change-transform"
                     style={{ width: ORBIT.cardWidth, height: ORBIT.cardHeight, opacity: 0 }}
                 >
-                    <PageCard kind={item.kind} src={photos.length > 0 ? photos[item.kind % photos.length] : undefined} />
+                    <PhotoCard src={photos.length > 0 ? photos[item.kind % photos.length] : undefined} pool={photos} />
                 </div>
             ))}
         </div>

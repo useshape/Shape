@@ -12,6 +12,7 @@
   --surface-2: #1b1b1b;
   --surface-3: #202020;
   --surface-4: #1F1F1F;
+  --surface-5: rgb(41, 41, 41);
   --settings-card: #2a2a2a;
 
   /* ── Role surfaces (Cursor-like: chrome recessed, canvas elevated) ── */
@@ -197,7 +198,7 @@
   --z-modal: 200;
   --z-overlay: 1000;
   --z-overlay-content: 1001;
-  --z-titlebar-controls: 1100;
+  --z-titlebar-controls: 100000;
   --z-tooltip: 1200;
   --z-notification: 1300;
 
@@ -243,6 +244,7 @@
   --color-surface-2: var(--surface-2);
   --color-surface-3: var(--surface-3);
   --color-surface-4: var(--surface-4);
+  --color-surface-5: var(--surface-5);
   --color-settings-card: var(--settings-card);
   --color-incognito: var(--incognito);
 
@@ -1934,43 +1936,4 @@ html[data-chrome="macos"] [data-chrome-leading="true"] {
   scroll-behavior: smooth;
 }
 
-/* Curved file tree. One vertical line, with a rounded elbow into each row. */
-.file-tree,
-.file-tree ul {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.file-tree li {
-  position: relative;
-  padding: 2px 0 2px 1.15rem;
-}
-.file-tree li::before,
-.file-tree li::after {
-  content: "";
-  position: absolute;
-  left: 0;
-  border-left: 1px solid color-mix(in srgb, var(--text-primary) 32%, transparent);
-}
-.file-tree li::before {
-  top: 0;
-  width: 0.85rem;
-  height: 0.95rem;
-  border-bottom: 1px solid color-mix(in srgb, var(--text-primary) 32%, transparent);
-  border-bottom-left-radius: 0.7rem;
-}
-.file-tree li::after {
-  top: 0.95rem;
-  bottom: 0;
-}
-.file-tree li:last-child::after {
-  display: none;
-}
-.file-tree-row {
-  display: flex;
-  align-items: center;
-  gap: 0.4rem;
-  min-width: 0;
-  line-height: 1.35;
-}
 

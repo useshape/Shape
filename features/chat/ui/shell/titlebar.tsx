@@ -9,11 +9,10 @@ import { createPortal } from "react-dom";
 import { Icon } from "@/components/ui/icon";
 
 
-import { Tooltip } from "@/components/ui/tooltip";
 import { Breadcrumb, BreadcrumbItem } from "@/components/ui/breadcrumb";
 import { getRepoName } from "@/lib/workspace/repo-history";
 import { useProjectState } from "@/lib/backend";
-import { AGENT_CHROME_ACTIONS_SLOT, AGENT_TABS_SLOT } from "@/features/agent/chrome";
+import { AGENT_CHROME_ACTIONS_SLOT, AGENT_TABS_SLOT, ChromeIconButton, ChromePill } from "@/features/agent/chrome";
 import {
     DropdownMenu,
     DropdownMenuContent,
@@ -154,20 +153,13 @@ export function ChatTitlebar({
     };
 
     const actions = (
-        <div className="flex items-center gap-2">
-            <Tooltip content={terminalOpen ? "Hide terminal" : "Show terminal"}>
-                <button
-                    type="button"
-                    aria-label={terminalOpen ? "Hide terminal" : "Show terminal"}
-                    aria-pressed={terminalOpen}
-                    onClick={toggleTerminal}
-                    className="flex size-12 items-center justify-center bg-sidebar border border-border-subtle rounded-full text-text-muted hover:bg-panel-hover hover:text-text-primary data-[active=true]:text-text-primary"
-                    data-active={terminalOpen}
-                >
-                    <Icon icon={PanelBottom20Filled} />
-                </button>
-            </Tooltip>
-        </div>
+        <ChromeIconButton
+            label={terminalOpen ? "Hide terminal" : "Show terminal"}
+            active={terminalOpen}
+            onClick={toggleTerminal}
+        >
+            <Icon icon={PanelBottom20Filled} />
+        </ChromeIconButton>
     );
 
     const openListedThread = (card: SubagentCard) => {
@@ -246,10 +238,7 @@ export function ChatTitlebar({
 
     const crumb = (
         <>
-            <div
-                className="pointer-events-auto flex h-12 max-w-[min(36rem,calc(100%-26rem))] items-center overflow-hidden rounded-full border border-border-subtle bg-sidebar px-3"
-                data-no-drag
-            >
+            <ChromePill className="max-w-[min(36rem,calc(100%-11rem))]">
                 <Breadcrumb className="w-auto min-w-0 max-w-full overflow-hidden" aria-label="Project">
                     {repo ? (
                         <BreadcrumbItem onClick={() => window.dispatchEvent(new Event("shape-open-project-pick"))}>
@@ -276,7 +265,7 @@ export function ChatTitlebar({
                         </BreadcrumbItem>
                     ) : null}
                 </Breadcrumb>
-            </div>
+            </ChromePill>
             {actionsSlot && actionsSlot.isConnected ? createPortal(actions, actionsSlot) : null}
         </>
     );

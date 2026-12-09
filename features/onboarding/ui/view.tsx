@@ -13,10 +13,10 @@ export default function Onboarding() {
         >
             <OnboardingWindowChrome />
             <div className="relative z-10 flex min-h-0 flex-1 items-center justify-center overflow-hidden px-8 py-10">
-                <div className="flex w-full max-w-sm flex-col items-center text-center">
+                <div className="flex w-full max-w-full flex-col items-center text-center">
                     <ShapeLogo size={90} />
                     <h1 className="mt-6 text-3xl font-normal tracking-tight text-text-primary">
-                        Get started with Shape
+                        Get started with Shape Code
                     </h1>
                     <div className="w-full">
                         <LoginPanel finishing={false} onSignedIn={() => {}} />

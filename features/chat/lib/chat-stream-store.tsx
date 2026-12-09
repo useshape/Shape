@@ -142,6 +142,30 @@ const defaultState: ChatStreamState = {
 
 const ChatStreamContext = React.createContext<ChatStreamContextValue | null>(null);
 
+function flipTaggedStatus(content: string, tag: string, id: string, status: string): string {
+    const re = new RegExp(`<${tag}\\b[^>]*\\bid="${id}"[^>]*>`, "g");
+    return content.replace(re, (open) =>
+        open.includes("status=")
+            ? open.replace(/status="[^"]*"/, `status="${status}"`)
+            : open.replace(/>$/, ` status="${status}">`),
+    );
+}
+
+function clearApprovalInMessages(messages: ChatMessage[], id: string | undefined, approved: boolean, kind: "edit" | "command"): ChatMessage[] {
+    if (!id) return messages;
+    const next = approved ? (kind === "edit" ? "applied" : "running") : "rejected";
+    return messages.map((message) => {
+        if (message.role !== "assistant" || !message.content.includes(id)) return message;
+        let content = message.content;
+        if (kind === "edit") content = flipTaggedStatus(content, "edit_pending", id, next);
+        else {
+            content = flipTaggedStatus(content, "terminal_command", id, next);
+            content = flipTaggedStatus(content, "plugin_call", id, approved ? "ok" : "rejected");
+        }
+        return content === message.content ? message : { ...message, content };
+    });
+}
+
 function appendAssistantChunk(prev: ChatMessage[], chunk: string): ChatMessage[] {
     const latest = prev[prev.length - 1];
     if (latest && latest.role === "assistant") {
@@ -195,6 +219,8 @@ export function ChatStreamProvider({ children }: { children: React.ReactNode }) 
     const [sendError, setSendError] = React.useState<string | null>(null);
     const [contextSummarized, setContextSummarized] = React.useState(false);
     const viewingIdRef = React.useRef<string | null>(null);
+    /** Which chat the current `messages` state belongs to. A switch updates the view before React replaces the list. */
+    const displayedForRef = React.useRef<string | null>(null);
     const snapshotsRef = React.useRef(new Map<string, ChatMessage[]>());
     const liveTurnsRef = React.useRef<Map<string, LiveTurn>>(new Map());
     const messagesRef = React.useRef<ChatMessage[]>(messages);
@@ -226,11 +252,22 @@ export function ChatStreamProvider({ children }: { children: React.ReactNode }) 
     }, []);
 
     const setViewingConversation = React.useCallback((id: string | null) => {
+        const previous = viewingIdRef.current;
+        if (
+            previous
+            && previous !== id
+            && !previous.startsWith("__")
+            && displayedForRef.current === previous
+            && messagesRef.current.length > 0
+        ) {
+            snapshotsRef.current.set(previous, messagesRef.current);
+        }
         viewingIdRef.current = id;
         const live = id
             ? liveTurnsRef.current.get(id) ?? null
             : liveTurnsRef.current.get(PENDING_KEY) ?? null;
         if (live) {
+            displayedForRef.current = id;
             applyLive(live);
             return;
         }
@@ -242,9 +279,13 @@ export function ChatStreamProvider({ children }: { children: React.ReactNode }) 
     }, [applyLive]);
 
     React.useEffect(() => {
-        const id = viewingIdRef.current;
-        if (!id || id.startsWith("__") || messages.length === 0) return;
-        snapshotsRef.current.set(id, messages);
+        messagesRef.current = messages;
+        const viewing = viewingIdRef.current;
+        if (!viewing || viewing.startsWith("__") || messages.length === 0) return;
+        // Messages that arrive after a switch belong to the chat now on screen.
+        // The previous chat was snapshotted in setViewingConversation before the id moved.
+        displayedForRef.current = viewing;
+        snapshotsRef.current.set(viewing, messages);
     }, [messages]);
 
     const peekSnapshot = React.useCallback((id: string) => {
@@ -256,6 +297,7 @@ export function ChatStreamProvider({ children }: { children: React.ReactNode }) 
         const live = liveTurnsRef.current.get(id);
         if (!live) return false;
         viewingIdRef.current = id;
+        displayedForRef.current = id;
         applyLive(live);
         return true;
     }, [applyLive]);
@@ -313,7 +355,17 @@ export function ChatStreamProvider({ children }: { children: React.ReactNode }) 
     }, [applyLive, liveForView]);
 
     const startDraftChat = React.useCallback(() => {
+        const previous = viewingIdRef.current;
+        if (
+            previous
+            && !previous.startsWith("__")
+            && displayedForRef.current === previous
+            && messagesRef.current.length > 0
+        ) {
+            snapshotsRef.current.set(previous, messagesRef.current);
+        }
         viewingIdRef.current = "__draft__";
+        displayedForRef.current = "__draft__";
         turnIdRef.current = null;
         setIsLoading(false);
         setMessages([]);
@@ -339,13 +391,20 @@ export function ChatStreamProvider({ children }: { children: React.ReactNode }) 
 
     const appendUserOptimistic = React.useCallback((userMsg: string) => {
         const optimisticTs = Date.now() / 1000;
+        const id = viewingIdRef.current;
+        const unbound = isPlaceholderView(id);
+        const key = unbound ? PENDING_KEY : id || PENDING_KEY;
+        const onScreen = !unbound && displayedForRef.current === id ? messagesRef.current : null;
+        const base = liveTurnsRef.current.get(key)?.messages
+            ?? (id && !unbound ? snapshotsRef.current.get(id) : undefined)
+            ?? onScreen
+            ?? [];
         const next = [
-            ...messagesRef.current,
+            ...base,
             { role: "user" as const, content: userMsg, timestamp: optimisticTs },
             { role: "assistant" as const, content: "", timestamp: optimisticTs + 0.001 },
         ];
-        const unbound = isPlaceholderView(viewingIdRef.current);
-        const key = unbound ? PENDING_KEY : viewingIdRef.current || PENDING_KEY;
+        displayedForRef.current = id;
         ignoredIdsRef.current.delete(key);
         liveTurnsRef.current.set(key, {
             conversationId: unbound ? null : viewingIdRef.current,
@@ -380,6 +439,7 @@ export function ChatStreamProvider({ children }: { children: React.ReactNode }) 
             paintFrame = 0;
             const live = liveForView();
             if (!live) return;
+            displayedForRef.current = viewingIdRef.current;
             setMessages(live.messages);
             setIsLoading(true);
             setActivityLabel(live.activityLabel);
@@ -442,7 +502,11 @@ export function ChatStreamProvider({ children }: { children: React.ReactNode }) 
                     && !threadStart;
                 const existing = threadStart ? named : named ?? pending ?? viewLive;
                 const viewingThis = viewing === convId || claimPending;
-                let snapshot = existing?.messages ?? (viewingThis ? messagesRef.current : []);
+                const screenIsThisChat = claimPending || displayedForRef.current === convId;
+                let snapshot = existing?.messages
+                    ?? (convId ? snapshotsRef.current.get(convId) : undefined)
+                    ?? (viewingThis && screenIsThisChat ? messagesRef.current : [])
+                    ?? [];
                 if (startedModel) {
                     const latest = snapshot[snapshot.length - 1];
                     if (latest?.role === "assistant") {
@@ -742,18 +806,20 @@ export function ChatStreamProvider({ children }: { children: React.ReactNode }) 
 
         // Clear sticky approval labels once the user resolves the gate.
         register(
-            listen<{ id?: string; approved?: boolean }>("agent-command-resolved", () => {
+            listen<{ id?: string; approved?: boolean }>("agent-command-resolved", (event) => {
                 patchLive(undefined, (live) => {
                     live.turnPhase = "running_command";
-                    live.activityLabel = "Running command";
+                    live.activityLabel = event.payload?.approved === false ? "Working" : "Running command";
+                    live.messages = clearApprovalInMessages(live.messages, event.payload?.id, event.payload?.approved !== false, "command");
                 });
             }),
         );
         register(
-            listen<{ id?: string; approved?: boolean }>("agent-edit-resolved", () => {
+            listen<{ id?: string; approved?: boolean }>("agent-edit-resolved", (event) => {
                 patchLive(undefined, (live) => {
                     live.turnPhase = "editing";
-                    live.activityLabel = "Editing file";
+                    live.activityLabel = event.payload?.approved === false ? "Working" : "Editing file";
+                    live.messages = clearApprovalInMessages(live.messages, event.payload?.id, event.payload?.approved !== false, "edit");
                 });
             }),
         );

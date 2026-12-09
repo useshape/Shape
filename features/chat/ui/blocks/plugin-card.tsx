@@ -225,12 +225,12 @@ export function PluginActivityCard({
     const meta = summary.facts.slice(0, 3);
 
     return (
-        <div className={cn("my-1 overflow-hidden squircle-2xl border border-border", failed && "opacity-80")}>
+        <div className={cn("my-1 overflow-hidden squircle-2xl w-100 border border-border/20 bg-surface-3 text-text-primary", failed && "opacity-80")}>
             <div className="flex items-center gap-3 px-3 py-2.5">
                 <span className="relative shrink-0">
-                    <PluginLogo toolkit={toolkit} name={toolkitName} slug={slug} size={28} />
-                    <span className="absolute -bottom-1 -right-1 flex size-4 items-center justify-center rounded-full bg-surface-1 text-text-secondary">
-                        <Icon icon={taskIcon(slug, label)} />
+                    <PluginLogo toolkit={toolkit} name={toolkitName} slug={slug} size={32} />
+                    <span className="absolute -bottom-2 -right-2 flex size-7 items-center justify-center rounded-full bg-surface-5 text-text-secondary">
+                        <Icon icon={taskIcon(slug, label)} className="icon-sm" />
                     </span>
                 </span>
                 <button
@@ -257,10 +257,10 @@ export function PluginActivityCard({
                 </button>
                 {pending ? (
                     <span className="flex shrink-0 items-center gap-1">
-                        <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={onReject}>
+                        <Button type="button" variant="secondary" size="lg" disabled={busy} onClick={onReject}>
                             Skip
                         </Button>
-                        <Button type="button" variant="default" size="sm" disabled={busy} onClick={onAllow}>
+                        <Button type="button" variant="default" size="lg" className="w-20" disabled={busy} onClick={onAllow}>
                             Allow
                         </Button>
                     </span>

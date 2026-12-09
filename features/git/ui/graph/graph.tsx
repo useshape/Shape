@@ -99,7 +99,7 @@ export default function Graph({
 
     const scrollContainerRef = useRef<HTMLDivElement | null>(null);
     const [isLoadingNext, setIsLoadingNext] = useState(false);
-    const isInitialLoading = !cached;
+    const isInitialLoading = Boolean(gitRepo) && !cached;
 
     // Virtual scroll state
     const [scrollTop, setScrollTop] = useState(cached?.scrollTop || 0);
@@ -700,8 +700,9 @@ export default function Graph({
                     ))}
                 </div>
             ) : (
-                <div className="flex h-full flex-1 items-center justify-center text-xs text-text-muted">
-                    No commits found
+                <div className="flex h-full flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
+                    <img src="/logos/logo.svg" alt="" width={52} height={64} className="logo-invert h-16 w-auto" />
+                    <p className="text-sm text-text-muted">{gitRepo ? "No commits" : "Git isn’t connected"}</p>
                 </div>
             )}
         </div>
@@ -937,14 +938,14 @@ export default function Graph({
             />
             )}
 
-            {hideHeader ? (
-                <div className="shrink-0 px-2 pb-1 pt-2">
+            {hideHeader && gitRepo && (isInitialLoading || gitLogs.length > 0) ? (
+                <div className="flex shrink-0 items-center px-2 pt-2">
                     <input
                         value={localSearch}
                         onChange={(event) => setLocalSearch(event.target.value)}
                         placeholder="Search commits"
                         aria-label="Search commits"
-                        className="h-8 w-full rounded-lg bg-panel-hover px-2.5 text-sm text-text-primary outline-none placeholder:text-text-muted"
+                        className="h-9 w-full rounded-full border border-border/20 bg-surface-5 px-4 text-sm text-text-primary outline-none placeholder:text-text-muted"
                     />
                 </div>
             ) : null}
@@ -967,7 +968,7 @@ export default function Graph({
             ref={rootRef}
             className={cn(
                 "flex h-full w-full relative flex-col select-none",
-                surface === "editor" ? "bg-editor" : hideHeader ? "bg-transparent" : "bg-panel",
+                surface === "editor" ? "bg-editor" : hideHeader ? "bg-sidebar" : "bg-panel",
                 className,
             )}
             style={{

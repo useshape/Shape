@@ -112,6 +112,13 @@ async fn approve_capture(query: &str, ctx: &ToolCtx<'_>) -> Option<ToolOutcome> 
                 "The user rejected the window capture. Do not retry it.",
             ))
         }
+        ApprovalDecision::TimedOut => {
+            emit_command_resolved(ctx, &cmd_id, false);
+            Some(error_outcome(
+                "inspect_computer",
+                &format!("The window capture was not approved. {}", super::common::APPROVAL_MOVED_ON),
+            ))
+        }
         ApprovalDecision::Cancelled => Some(error_outcome(
             "inspect_computer",
             "The turn was cancelled while waiting for capture approval.",

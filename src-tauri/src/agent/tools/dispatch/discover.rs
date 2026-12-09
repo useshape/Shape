@@ -59,6 +59,18 @@ pub(super) async fn tool_grep(args: &Value, ctx: &ToolCtx<'_>) -> ToolOutcome {
             .and_then(|v| v.as_u64())
             .unwrap_or(80) as usize,
     };
+    if opts.path.as_deref().is_some_and(|p| {
+        std::path::Path::new(p)
+            .file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(crate::agent::security::paths::is_env_file_name)
+    }) {
+        return ToolOutcome {
+            tool_result: "BLOCKED: environment files stay closed until this task grants them. Use read_file, which asks with request_access scope env and hides values until scope env_values. No setting opens an environment file.".to_string(),
+            ui_chunk: "\n<tool_result>\n[grep] BLOCKED: environment file needs access\n</tool_result>\n".to_string(),
+            side_effect: None,
+        };
+    }
     let proj_opt = Some(ctx.project_path.to_string());
     let res = search::execute_grep(&query, &proj_opt, opts).await;
     let ui = format!(
@@ -608,6 +620,21 @@ pub(super) async fn tool_plugin_run(args: &Value, ctx: &ToolCtx<'_>) -> ToolOutc
                     "rejected",
                     Some(&cmd_id),
                     "Rejected",
+                ),
+                side_effect: None,
+            }
+        }
+        ApprovalDecision::TimedOut => {
+            emit_command_resolved(ctx, &cmd_id, false);
+            ToolOutcome {
+                tool_result: format!("Plugin action '{slug}' was not approved. {}", super::common::APPROVAL_MOVED_ON),
+                ui_chunk: plugin_call_ui(
+                    &toolkit,
+                    &slug,
+                    &label,
+                    "rejected",
+                    Some(&cmd_id),
+                    "No answer",
                 ),
                 side_effect: None,
             }

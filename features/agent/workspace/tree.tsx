@@ -182,14 +182,22 @@ export function FileTree({
     projectPath,
     activePath,
     onOpenFile,
+    query: queryProp,
+    onQuery,
+    hideFilter = false,
 }: {
     projectPath: string;
     activePath: string | null;
     onOpenFile: (path: string) => void;
+    query?: string;
+    onQuery?: (value: string) => void;
+    hideFilter?: boolean;
 }) {
     const [roots, setRoots] = useState<FileEntry[]>([]);
     const [error, setError] = useState<string | null>(null);
-    const [query, setQuery] = useState("");
+    const [localQuery, setLocalQuery] = useState("");
+    const query = queryProp ?? localQuery;
+    const setQuery = onQuery ?? setLocalQuery;
     const [statusByPath, setStatusByPath] = useState<Map<string, string>>(() => new Map());
     const title = projectPath.replace(/[\\/]+$/, "").split(/[\\/]/).pop() || projectPath;
     const shown = useMemo(() => {
@@ -247,9 +255,9 @@ export function FileTree({
     // Padding on the wrapper (not margin on the island) keeps the flex parent
     // from shifting — the island sits inset without pushing layout sideways.
     return (
-        <div className="box-border flex h-full min-h-0 w-full flex-col bg-transparent">
+        <div className="box-border flex h-full min-h-0 w-full flex-col bg-sidebar">
             <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-                <div className="px-2 pb-1 pt-2">
+                {hideFilter ? null : <div className="px-2 pb-1 pt-2">
                     <div className="flex h-8 items-center gap-2 rounded-lg bg-panel-hover px-2">
                         <Icon icon={Search20Regular} className="icon-sm shrink-0 text-text-muted" />
                         <input
@@ -261,7 +269,7 @@ export function FileTree({
                         />
                     </div>
                     <span className="sr-only">{title}</span>
-                </div>
+                </div>}
                 <div className="min-h-0 flex-1 overflow-y-auto px-1 pb-2 custom-scrollbar">
                     {error ? <div className="p-2 text-sm text-error">{error}</div> : null}
                     {shown.map((entry) => (

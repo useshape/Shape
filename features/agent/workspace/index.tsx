@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { WindowControlsSpacer } from "@/features/agent/workbench/titlebar/ui/window-controls";
+import { useChromeKind } from "@/lib/ui/chrome-platform";
 import { useProjectState } from "@/lib/backend";
 import { EditorViewProvider, EditorSplitProvider } from "@/core/providers/editor";
 import { PlanTabView } from "./plan-tab";
@@ -38,8 +40,10 @@ export function AgentWorkspace({
     onExpand: () => void;
 }) {
     const { active_file } = useProjectState();
+    const macos = useChromeKind() === "macos";
     const [tabs, setTabs] = useState<WorkspaceTab[]>(DEFAULT_TABS);
     const [activeId, setActiveId] = useState("graph");
+    const [barQuery, setBarQuery] = useState("");
 
     // Tab mutations read the latest list synchronously so a new tab and its
     // active id always agree (state updaters run twice in dev and must be pure).
@@ -80,8 +84,11 @@ export function AgentWorkspace({
 
     const closeTab = useCallback((id: string) => {
         const prev = tabsRef.current;
-        if (prev.length <= 1) return;
         const next = prev.filter((tab) => tab.id !== id);
+        if (next.length === 0) {
+            commitTabs([], "");
+            return;
+        }
         const activate = activeIdRef.current === id ? next[next.length - 1].id : activeIdRef.current;
         commitTabs(next, activate);
     }, [commitTabs]);
@@ -257,12 +264,15 @@ export function AgentWorkspace({
     }
 
     return (
-        <aside className="flex h-full w-full min-w-0 flex-col overflow-hidden bg-sidebar squircle-2xl p-1 mb-3">
-            <div className="flex h-titlebar shrink-0 items-stretch">
+        <aside className="relative z-10 flex h-full w-full min-w-0 flex-col overflow-hidden bg-sidebar">
+            <div className="flex h-titlebar shrink-0 items-center gap-1.5 px-2">
                 <WorkspaceTabs
-                    className="min-w-0 flex-1 bg-transparent"
+                    dock
+                    className="min-w-0 flex-1"
                     tabs={tabs}
                     activeId={active?.id ?? ""}
+                    query={barQuery}
+                    onQuery={setBarQuery}
                     onSelect={(id) => {
                         activeIdRef.current = id;
                         setActiveId(id);
@@ -271,10 +281,21 @@ export function AgentWorkspace({
                     onNew={(kind) => addTab(kind, { expand: true })}
                     onReorder={(next) => commitTabs(next, activeIdRef.current)}
                 />
+                <div id="shape-workspace-chrome" className="ml-auto flex shrink-0 items-center" />
+                {macos ? null : <WindowControlsSpacer />}
             </div>
             <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
                 <div className="relative min-h-0 flex-1 overflow-hidden">
-                    {active?.kind === "graph" ? (
+                    {tabs.length === 0 ? (
+                        <FileTree
+                            projectPath={projectPath}
+                            activePath={active_file}
+                            onOpenFile={openFile}
+                            query={barQuery}
+                            onQuery={setBarQuery}
+                            hideFilter
+                        />
+                    ) : active?.kind === "graph" ? (
                         <Graph hideHeader surface="panel" active />
                     ) : active?.kind === "files" ? (
                         <FileTree

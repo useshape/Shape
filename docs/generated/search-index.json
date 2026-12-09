@@ -24,7 +24,7 @@
       "order": 2,
       "section": "Get Started",
       "href": "/docs/get-started/models",
-      "body": "Auto is included on every plan. A named model spends credits. Unused credits do not carry over. Usage is on the usage page. Plan Price Credits / month Models Free $0 Auto only Auto Plus $15 450 Auto and every model below Pro $50 1,500 Auto and every model below Max $150 4,500 Auto and every model below Rates are credits per million tokens. Model Provider Input Cache read Output Context Plan Claude Opus 5 Anthropic 350 35 1,750 1M Plus+ Claude Sonnet 5 Anthropic 210 21 1,050 1M Plus+ Claude Sonnet 4.6 Anthropic 210 21 1,050 200K Plus+ GPT 5.6 Sol OpenAI 350 35 2,100 1M Plus+ GPT 5.5 OpenAI 350 35 2,100 1M Plus+ GPT 5.4 OpenAI 175 17.5 1,050 200K Plus+ Gemini 3.1 Pro Google 140 14 840 2M Plus+ Grok 4.3 xAI 140 70 700 128K Plus+ DeepSeek V3.2 DeepSeek 35 17.5 140 128K Plus+"
+      "body": "Auto is included on every plan. A named model spends credits. Unused lasts up to 1 year. Usage is on the usage page. Plan Price Credits / month Models Free $0 Auto only Auto Plus $15 450 Auto and every model below Pro $50 1,500 Auto and every model below Max $150 4,500 Auto and every model below Rates are credits per million tokens. Model Provider Input Cache read Output Context Plan Claude Opus 5 Anthropic 350 35 1,750 1M Plus+ Claude Sonnet 5 Anthropic 210 21 1,050 1M Plus+ Claude Sonnet 4.6 Anthropic 210 21 1,050 200K Plus+ GPT 5.6 Sol OpenAI 350 35 2,100 1M Plus+ GPT 5.5 OpenAI 350 35 2,100 1M Plus+ GPT 5.4 OpenAI 175 17.5 1,050 200K Plus+ Gemini 3.1 Pro Google 140 14 840 2M Plus+ Grok 4.3 xAI 140 70 700 128K Plus+ DeepSeek V3.2 DeepSeek 35 17.5 140 128K Plus+"
     },
     {
       "slug": [
@@ -168,7 +168,7 @@
       "order": 3,
       "section": "Help",
       "href": "/docs/help/faq",
-      "body": "Editing works without a connection. Chat does not. No. They reset each month. Plans are on Models and credits."
+      "body": "Editing works without a connection. Chat does not. Unused lasts up to 1 year. Oldest is spent first. Plans are on Models and credits."
     },
     {
       "slug": [
@@ -216,7 +216,7 @@
       ],
       "href": "/docs/get-started/models",
       "heading": null,
-      "text": "Auto is included on every plan. A named model spends credits. Unused credits do not carry over. Usage is on the usage page. Plan Price Credits / month Models Free $0 Auto only Auto Plus $15 450 Auto and every model below Pro $50 1,500 Auto and every model below Max $150 4,500 Auto and every model below Rates are credits per million tokens. Model Provider Input Cache read Output Context Plan Claude Opus 5 Anthropic 350 35 1,750 1M Plus+ Claude Sonnet 5 Anthropic 210 21 1,050 1M Plus+ Claude Sonnet 4.6 Anthropic 210 21 1,050 200K Plus+ GPT 5.6 Sol OpenAI 350 35 2,100 1M Plus+ GPT 5.5 OpenAI 350 35 2,100 1M Plus+ GPT 5.4 OpenAI 175 17.5 1,050 200K Plus+ Gemini 3.1 Pro Google 140 14 840 2M Plus+ Grok 4.3 xAI 140 70 700 128K Plus+ DeepSeek V3.2 DeepSeek 35 17.5 140 128K Plus+",
+      "text": "Auto is included on every plan. A named model spends credits. Unused lasts up to 1 year. Usage is on the usage page. Plan Price Credits / month Models Free $0 Auto only Auto Plus $15 450 Auto and every model below Pro $50 1,500 Auto and every model below Max $150 4,500 Auto and every model below Rates are credits per million tokens. Model Provider Input Cache read Output Context Plan Claude Opus 5 Anthropic 350 35 1,750 1M Plus+ Claude Sonnet 5 Anthropic 210 21 1,050 1M Plus+ Claude Sonnet 4.6 Anthropic 210 21 1,050 200K Plus+ GPT 5.6 Sol OpenAI 350 35 2,100 1M Plus+ GPT 5.5 OpenAI 350 35 2,100 1M Plus+ GPT 5.4 OpenAI 175 17.5 1,050 200K Plus+ Gemini 3.1 Pro Google 140 14 840 2M Plus+ Grok 4.3 xAI 140 70 700 128K Plus+ DeepSeek V3.2 DeepSeek 35 17.5 140 128K Plus+",
       "title": "Models and credits",
       "section": "Get Started"
     },
@@ -372,7 +372,7 @@
       ],
       "href": "/docs/help/faq",
       "heading": "Do credits roll over?",
-      "text": "No. They reset each month. Plans are on Models and credits.",
+      "text": "Unused lasts up to 1 year. Oldest is spent first. Plans are on Models and credits.",
       "title": "FAQ",
       "section": "Help"
     },

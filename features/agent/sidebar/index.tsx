@@ -5,7 +5,7 @@ import { BranchRequest20Regular } from "@fluentui/react-icons/headless/svg/branc
 import { Compose20Regular } from "@fluentui/react-icons/headless/svg/compose";
 import { Search20Regular } from "@fluentui/react-icons/headless/svg/search";
 import { Settings24Regular } from "@fluentui/react-icons/headless/svg/settings";
-import { Shield20Regular } from "@fluentui/react-icons/headless/svg/shield";
+import { PuzzlePiece20Regular } from "@fluentui/react-icons/headless/svg/puzzle-piece";
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { type IconGlyph, Icon } from "@/components/ui/icon";
@@ -17,7 +17,7 @@ import { AccountMenuButton } from "./menu";
 import { useChromeKind } from "@/lib/ui/chrome-platform";
 import { Button } from "@/components/ui/button";
 import { Tooltip } from "@/components/ui/tooltip";
-import { SidebarIconBtn, SidebarToggleBtn, AGENT_SIDEBAR_BACK_SLOT } from "../chrome";
+import { ChromeIconButton, SidebarToggleBtn, AGENT_SIDEBAR_BACK_SLOT } from "../chrome";
 import type { AgentOverlay } from "../overlay";
 import { useEdgeReveal } from "../edge-reveal";
 
@@ -163,8 +163,8 @@ export function AgentSidebar({
         window.dispatchEvent(new Event("shape-chat-focus-input"));
     };
 
-    const openSecurity = () => {
-        void openSettingsWindow({ category: "agents", section: "access" });
+    const openPlugins = () => {
+        void openSettingsWindow({ category: "agents", section: "plugins" });
     };
 
     const openPullRequests = () => {
@@ -227,12 +227,12 @@ export function AgentSidebar({
                             <div className={cn("flex items-center gap-1", expanded && "ml-auto")}>
                                 {expanded ? (
                                     <>
-                                        <SidebarIconBtn label="Security" onClick={openSecurity}>
-                                            <Icon icon={Shield20Regular} />
-                                        </SidebarIconBtn>
-                                        <SidebarIconBtn label="Pull requests" onClick={openPullRequests}>
+                                        <ChromeIconButton label="Plugins" onClick={openPlugins}>
+                                            <Icon icon={PuzzlePiece20Regular} />
+                                        </ChromeIconButton>
+                                        <ChromeIconButton label="Pull requests" onClick={openPullRequests}>
                                             <Icon icon={BranchRequest20Regular} />
-                                        </SidebarIconBtn>
+                                        </ChromeIconButton>
                                     </>
                                 ) : null}
                                 <SidebarToggleBtn
@@ -261,12 +261,12 @@ export function AgentSidebar({
                             <div className={cn("flex items-center gap-1", expanded && "ml-auto")}>
                                 {expanded ? (
                                     <>
-                                        <SidebarIconBtn label="Security" onClick={openSecurity}>
-                                            <Icon icon={Shield20Regular} />
-                                        </SidebarIconBtn>
-                                        <SidebarIconBtn label="Pull requests" onClick={openPullRequests}>
+                                        <ChromeIconButton label="Plugins" onClick={openPlugins}>
+                                            <Icon icon={PuzzlePiece20Regular} />
+                                        </ChromeIconButton>
+                                        <ChromeIconButton label="Pull requests" onClick={openPullRequests}>
                                             <Icon icon={BranchRequest20Regular} />
-                                        </SidebarIconBtn>
+                                        </ChromeIconButton>
                                     </>
                                 ) : null}
                                 <SidebarToggleBtn
@@ -279,7 +279,7 @@ export function AgentSidebar({
 
                         {expanded ? null : (
                             <nav className="flex shrink-0 flex-col items-center gap-0.5 px-1.5">
-                                <NavItem label="Security" icon={Shield20Regular} onClick={openSecurity} collapsed />
+                                <NavItem label="Plugins" icon={PuzzlePiece20Regular} onClick={openPlugins} collapsed />
                                 <NavItem label="Pull requests" icon={BranchRequest20Regular} onClick={openPullRequests} collapsed />
                                 <NavItem label="New Chat" icon={Compose20Regular} onClick={newChat} collapsed />
                                 <NavItem label="Command Palette" icon={Search20Regular} onClick={onSearch} collapsed />
@@ -307,7 +307,7 @@ export function AgentSidebar({
                 >
                     {expanded ? (
                         <>
-                            {!showHostedNav && !github.loggedIn ? (
+                            {macos && !showHostedNav && !github.loggedIn ? (
                                 <Button
                                     type="button"
                                     onClick={() => void loginGitHub()}
@@ -329,6 +329,17 @@ export function AgentSidebar({
                                         avatarSize={22}
                                         className="h-10 min-w-0 flex-1 justify-start gap-2 px-1.5"
                                     />
+                                ) : !showHostedNav && !github.loggedIn ? (
+                                    <Button
+                                        type="button"
+                                        onClick={() => void loginGitHub()}
+                                        className="h-10 min-w-0 flex-1 justify-start rounded-md px-1.5"
+                                        variant="ghost"
+                                        size="md"
+                                    >
+                                        <Icon icon={GithubMark} />
+                                        Connect GitHub
+                                    </Button>
                                 ) : (
                                     <span className="min-w-0 flex-1" />
                                 )}

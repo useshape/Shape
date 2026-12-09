@@ -18,12 +18,12 @@ import { GeneratedMediaCard } from '../blocks/generated-media';
 import { PhotoStack } from '../blocks/photo-stack';
 import { SentFileCard } from '../blocks/sent-file';
 import { EditedFileChip } from '../blocks/file-chip';
-import { AccessRequestCard, parseAccessBody } from '../blocks/access-request';
+import { AccessRequestCard } from '../blocks/access-request';
 import { ReviewDebatePanel } from '../blocks/debate';
 import { BrowseChatCard } from '../blocks/browse-frame';
 import { GeneratingMediaFrame } from '../blocks/border-glow';
 import { PlaceMap, ShownImages } from '../blocks/place-map';
-import { ChartBlock, InsightCard } from '../blocks/chart';
+import { InsightCard } from '../blocks/chart';
 import { parseQuestionsPayload, QuestionsCard, type AgentQuestion, type QuestionAnswers } from '../blocks/questions';
 import { hostnameOf } from '@/lib/ui/favicon';
 
@@ -1242,7 +1242,20 @@ export function MessageRenderer({
             && c.commandStatus !== "failed",
         )
         && !contentChunks.some((c) => c.type === "text" && (c.content || "").trim());
-    const showStatusLine = !!isGenerating && !mediaOnly;
+    const pendingMedia = (() => {
+        if (!isGenerating) return null;
+        const pending = contentChunks.find((chunk) =>
+            (chunk.type === "generated_image" || chunk.type === "generated_svg" || chunk.type === "generated_audio")
+            && !chunk.content?.trim()
+            && !chunk.mediaId
+            && chunk.commandStatus !== "failed",
+        );
+        if (!pending) return null;
+        if (pending.type === "generated_svg") return "Generate svg";
+        if (pending.type === "generated_audio") return "Generate audio";
+        return "Generate image";
+    })();
+    const showStatusLine = !!isGenerating && (!mediaOnly || Boolean(pendingMedia));
     const browseHost = (() => {
         if (!isGenerating) return null;
         const block = [...contentChunks].reverse().find((chunk) => chunk.type === "browse_session");
@@ -1255,13 +1268,16 @@ export function MessageRenderer({
             return raw.replace(/^https?:\/\//, "").split("/")[0] || "the page";
         }
     })();
-    const statusPhrase = !hasPendingApproval
+    const approvalPhrase = !hasPendingApproval
         ? null
         : contentChunks.some((b) => b.type === 'question' && b.commandStatus === 'pending')
           ? "Waiting for your answers"
           : contentChunks.some((b) => b.type === 'design_previews' && b.commandStatus === 'pending')
             ? "Waiting for you to pick a design"
             : "Waiting for approval";
+    const liveLabel = activityLabel?.trim() || "";
+    const specificLabel = /\b(image|picture|photo|svg|audio)\b/i.test(liveLabel) ? liveLabel : null;
+    const statusPhrase = approvalPhrase ?? pendingMedia ?? specificLabel;
 
     // Text keys follow prose order, not the segment index. A tool block
     // inserted ahead of an existing paragraph must not remount it — a remount
@@ -1361,9 +1377,7 @@ export function MessageRenderer({
         if (chunk.type === 'shown_images') {
             return <ShownImages key={`photos-${index}`} content={chunk.content} />;
         }
-        if (chunk.type === 'chart') {
-            return <ChartBlock key={`chart-${index}`} content={chunk.content} />;
-        }
+        if (chunk.type === 'chart') return null;
         if (chunk.type === 'insight_card') {
             return <InsightCard key={`insight-${index}`} content={chunk.content} />;
         }
@@ -1419,15 +1433,12 @@ export function MessageRenderer({
             );
         }
         if (chunk.type === 'access_request') {
-            const parsed = parseAccessBody(chunk.content || "");
             return (
                 <AccessRequestCard
                     key={`access-${chunk.commandId || index}`}
                     id={chunk.commandId}
                     title={chunk.visitTitle || "Grant access for this task?"}
-                    body={parsed.body}
-                    can={parsed.can}
-                    cant={parsed.cant}
+                    body={chunk.content || ""}
                     scope={chunk.command || "repo"}
                     conversationId={conversationId}
                 />

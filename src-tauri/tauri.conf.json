@@ -1,6 +1,6 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
-  "productName": "Shape",
+  "productName": "Shape Code",
   "version": "1.0.5-nightly",
   "identifier": "com.shape.app",
   "build": {
@@ -13,7 +13,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "Shape",
+        "title": "Shape Code",
         "visible": false,
         "width": 1000,
         "height": 800,
@@ -27,7 +27,7 @@
       },
       {
         "label": "onboarding",
-        "title": "Welcome to Shape",
+        "title": "Welcome to Shape Code",
         "url": "/onboarding/",
         "width": 900,
         "height": 600,

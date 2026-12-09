@@ -3,18 +3,8 @@
 import { ArrowLeft20Regular } from "@fluentui/react-icons/headless/svg/arrow-left";
 import { ArrowSortDown20Regular } from "@fluentui/react-icons/headless/svg/arrow-sort-down";
 import { ArrowSync20Filled } from "@fluentui/react-icons/headless/svg/arrow-sync";
-import { BranchRequest20Regular } from "@fluentui/react-icons/headless/svg/branch-request";
-import { Chat20Filled } from "@fluentui/react-icons/headless/svg/chat";
 import { Checkmark20Regular } from "@fluentui/react-icons/headless/svg/checkmark";
-import { ChevronDown20Regular } from "@fluentui/react-icons/headless/svg/chevron-down";
 import { Filter20Regular } from "@fluentui/react-icons/headless/svg/filter";
-import { MoreHorizontal20Regular } from "@fluentui/react-icons/headless/svg/more-horizontal";
-import { Open20Filled } from "@fluentui/react-icons/headless/svg/open";
-import { Link20Filled } from "@fluentui/react-icons/headless/svg/link";
-import { Book20Filled } from "@fluentui/react-icons/headless/svg/book";
-import { Wrench20Filled } from "@fluentui/react-icons/headless/svg/wrench";
-import { DocumentBulletList20Filled } from "@fluentui/react-icons/headless/svg/document-bullet-list";
-import { TextNumberListLtr20Regular } from "@fluentui/react-icons/headless/svg/text-number-list-ltr";
 
 
 
@@ -29,15 +19,10 @@ import {
     DropdownMenu,
     DropdownMenuContent,
     DropdownMenuItem,
-    DropdownMenuSeparator,
-    DropdownMenuSub,
-    DropdownMenuSubContent,
-    DropdownMenuSubTrigger,
     DropdownMenuTrigger,
 } from "@/components/ui/dropdown";
 import { commands, useProjectState } from "@/lib/backend";
 import { loginGitHub, useGitHubAuth } from "@/lib/github/store";
-import { cn } from "@/lib/utils";
 import { GitMarkdown } from "@/features/git/ui/github/markdown";
 import { notify } from "@/features/notifications";
 import { selectPr, usePrUi } from "./store";
@@ -76,8 +61,6 @@ type PrFile = {
     additions: number;
     deletions: number;
 };
-
-type PrReviewer = { login: string; avatar?: string };
 
 async function resolveOwnerRepo(projectPath: string | null) {
     if (!projectPath) return null;
@@ -131,8 +114,6 @@ export function PullRequestsPanel({ pane = "full" }: { pane?: "list" | "detail" 
     const selectedId = pane === "list" ? null : prUi.selectedId;
     const [files, setFiles] = useState<PrFile[]>([]);
     const [filesLoading, setFilesLoading] = useState(false);
-    const [reviewers, setReviewers] = useState<PrReviewer[]>([]);
-    const [commentCount, setCommentCount] = useState(0);
     const [checkingOut, setCheckingOut] = useState(false);
 
     const load = useCallback(async () => {
@@ -261,8 +242,6 @@ export function PullRequestsPanel({ pane = "full" }: { pane?: "list" | "detail" 
     useEffect(() => {
         if (!selected || !repo) {
             setFiles([]);
-            setReviewers([]);
-            setCommentCount(0);
             return;
         }
         let cancelled = false;
@@ -302,19 +281,6 @@ export function PullRequestsPanel({ pane = "full" }: { pane?: "list" | "detail" 
                     mappedFiles.map((file) => file.filename),
                     mark,
                 );
-                const requested = Array.isArray(detail.requested_reviewers)
-                    ? (detail.requested_reviewers as { login?: string; avatar_url?: string }[])
-                    : [];
-                const fromReviews: PrReviewer[] = [];
-                for (const row of reviewList) {
-                    const user = row.user as { login?: string; avatar_url?: string } | undefined;
-                    if (user?.login) fromReviews.push({ login: user.login, avatar: user.avatar_url });
-                }
-                const merged = [...requested.map((u) => ({ login: u.login || "", avatar: u.avatar_url })), ...fromReviews]
-                    .filter((p) => p.login)
-                    .filter((p, i, all) => all.findIndex((x) => x.login === p.login) === i);
-                setReviewers(merged);
-                setCommentCount(Number(detail.comments ?? selected.comments ?? 0));
                 setItems((prev) =>
                     prev.map((item) =>
                         item.id === selected.id
@@ -332,7 +298,6 @@ export function PullRequestsPanel({ pane = "full" }: { pane?: "list" | "detail" 
             .catch(() => {
                 if (!cancelled) {
                     setFiles([]);
-                    setReviewers([]);
                 }
             })
             .finally(() => {
@@ -361,12 +326,6 @@ export function PullRequestsPanel({ pane = "full" }: { pane?: "list" | "detail" 
         }
     };
 
-    const sendPrompt = (prompt: string) => {
-        window.dispatchEvent(
-            new CustomEvent("shape-chat-insert-prompt", { detail: { prompt, send: false } }),
-        );
-    };
-
     if (pane === "detail" && !selected) {
         return (
             <div className="flex h-full min-h-0 items-center justify-center bg-panel px-6">
@@ -378,154 +337,88 @@ export function PullRequestsPanel({ pane = "full" }: { pane?: "list" | "detail" 
     }
 
     if (selected && pane !== "list") {
+        const branch = [selected.headRef, selected.baseRef].filter(Boolean).join(" → ");
         return (
-            <div className="flex h-full min-h-0 flex-col bg-panel">
-                <div className="flex shrink-0 items-center gap-2 px-3 py-2">
+            <div className="flex h-full min-h-0 flex-col bg-sidebar">
+                <div className="flex shrink-0 items-start gap-2 px-4 pb-3 pt-4">
                     {pane === "full" ? (
-                    <button
-                        type="button"
-                        aria-label="Back to list"
-                        onClick={() => selectPr(null)}
-                        className="flex size-7 items-center justify-center rounded-md text-text-muted hover:bg-panel-hover hover:text-text-primary"
-                    >
-                        <Icon icon={ArrowLeft20Regular} />
-                    </button>
+                        <button
+                            type="button"
+                            aria-label="Back to list"
+                            onClick={() => selectPr(null)}
+                            className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-md text-text-muted hover:bg-panel-hover hover:text-text-primary"
+                        >
+                            <Icon icon={ArrowLeft20Regular} />
+                        </button>
                     ) : null}
-                    <h2 className="min-w-0 flex-1 truncate text-sm font-medium text-text-primary">
-                        {selected.title}
-                    </h2>
-                    <span
-                        className={cn(
-                            "size-2 shrink-0 rounded-full",
-                            selected.ci === "success" && "bg-success",
-                            selected.ci === "failure" && "bg-error",
-                            selected.ci === "pending" && "bg-warning",
-                            (!selected.ci || selected.ci === "unknown") && "bg-text-muted",
-                        )}
-                        title={
-                            selected.ci === "success"
-                                ? "Checks passed"
-                                : selected.ci === "failure"
-                                  ? "Checks failed"
-                                  : selected.ci === "pending"
-                                    ? "Checks running"
-                                    : "No checks"
-                        }
-                    />
-                    <div className="flex shrink-0 items-center gap-0.5">
-                        <DropdownMenu>
-                            <DropdownMenuTrigger asChild>
-                                <Button variant="secondary" size="xs" className="gap-1" disabled={checkingOut}>
-                                    Check out
-                                    <Icon icon={ChevronDown20Regular} />
-                                </Button>
-                            </DropdownMenuTrigger>
-                            <DropdownMenuContent align="end" className="min-w-44">
-                                <DropdownMenuItem onClick={() => void checkout()}>
-                                    Check out {selected.headRef || "branch"}
-                                </DropdownMenuItem>
-                            </DropdownMenuContent>
-                        </DropdownMenu>
-                        <DropdownMenu>
-                            <DropdownMenuTrigger asChild>
-                                <button
-                                    type="button"
-                                    aria-label="More"
-                                    className="flex size-7 items-center justify-center rounded-md text-text-muted hover:bg-panel-hover hover:text-text-primary"
-                                >
-                                    <Icon icon={MoreHorizontal20Regular} />
-                                </button>
-                            </DropdownMenuTrigger>
-                            <DropdownMenuContent align="end" className="min-w-52">
-                                <DropdownMenuItem onClick={() => void load()}>
-                                    <Icon icon={ArrowSync20Filled} />
-                                    Refresh
-                                </DropdownMenuItem>
-                                <DropdownMenuItem
-                                    onClick={() =>
-                                        sendPrompt(
-                                            `Ask a question about PR #${selected.number}: ${selected.title}. Opens a thread that knows which pull request you mean.`,
-                                        )
-                                    }
-                                >
-                                    <Icon icon={Chat20Filled} />
-                                    Ask a question
-                                </DropdownMenuItem>
-                                <DropdownMenuItem
-                                    onClick={() =>
-                                        sendPrompt(
-                                            `Explain pull request #${selected.number} (${selected.title}). Walk through the diff and what to read closely.`,
-                                        )
-                                    }
-                                >
-                                    <Icon icon={Book20Filled} />
-                                    Explain this PR
-                                </DropdownMenuItem>
-                                <DropdownMenuItem
-                                    onClick={() =>
-                                        sendPrompt(
-                                            `Fix findings in a thread for PR #${selected.number}: ${selected.title}.`,
-                                        )
-                                    }
-                                >
-                                    <Icon icon={Wrench20Filled} />
-                                    Fix findings in a thread
-                                </DropdownMenuItem>
-                                <DropdownMenuSub>
-                                    <DropdownMenuSubTrigger>
-                                        <Icon icon={DocumentBulletList20Filled} />
-                                        Files{files.length ? ` (${files.length})` : ""}
-                                    </DropdownMenuSubTrigger>
-                                    <DropdownMenuSubContent className="max-h-72 min-w-56 overflow-y-auto">
-                                        {filesLoading ? (
-                                            <DropdownMenuItem disabled>Loading files…</DropdownMenuItem>
-                                        ) : files.length === 0 ? (
-                                            <DropdownMenuItem disabled>No files</DropdownMenuItem>
-                                        ) : (
-                                            files.map((file) => (
-                                                <DropdownMenuItem key={file.filename} disabled>
-                                                    <span className="min-w-0 flex-1 truncate">{file.filename}</span>
-                                                    <span className="text-xs text-success">+{file.additions}</span>
-                                                    <span className="text-xs text-error">−{file.deletions}</span>
-                                                </DropdownMenuItem>
-                                            ))
-                                        )}
-                                    </DropdownMenuSubContent>
-                                </DropdownMenuSub>
-                                <DropdownMenuSeparator />
-                                {selected.url ? (
-                                    <DropdownMenuItem
-                                        onClick={() => void commands.openUrlExternal(selected.url!)}
-                                    >
-                                        <Icon icon={Open20Filled} />
-                                        Open on GitHub
-                                    </DropdownMenuItem>
-                                ) : null}
-                                {selected.url ? (
-                                    <DropdownMenuItem
-                                        onClick={() => {
-                                            void navigator.clipboard.writeText(selected.url!);
-                                            notify.success("Link copied");
-                                        }}
-                                    >
-                                        <Icon icon={Link20Filled} />
-                                        Copy link
-                                    </DropdownMenuItem>
-                                ) : null}
-                            </DropdownMenuContent>
-                        </DropdownMenu>
+                    <div className="min-w-0 flex-1">
+                        <h2 className="text-base font-medium leading-snug text-text-primary">{selected.title}</h2>
+                        <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-text-muted">
+                            <span>#{selected.number}</span>
+                            {selected.author ? <span>{selected.author}</span> : null}
+                            {branch ? <span className="truncate">{branch}</span> : null}
+                            {selected.updated ? <span>{selected.updated}</span> : null}
+                            {typeof selected.comments === "number" ? (
+                                <span>{selected.comments} comment{selected.comments === 1 ? "" : "s"}</span>
+                            ) : null}
+                            {selected.draft ? <span>Draft</span> : null}
+                        </p>
                     </div>
                 </div>
-
-                <div className="min-h-0 flex-1 overflow-y-auto px-3 pb-6">
+                <div className="flex shrink-0 flex-wrap items-center gap-1 px-4 pb-3">
+                    <Button
+                        variant="secondary"
+                        size="xs"
+                        disabled={checkingOut || !selected.headRef}
+                        onClick={() => void checkout()}
+                    >
+                        {checkingOut ? "Checking out…" : `Check out${selected.headRef ? ` ${selected.headRef}` : ""}`}
+                    </Button>
+                    {selected.url ? (
+                        <Button variant="ghost" size="xs" onClick={() => void commands.openUrlExternal(selected.url!)}>
+                            Open on GitHub
+                        </Button>
+                    ) : null}
+                    {selected.url ? (
+                        <Button
+                            variant="ghost"
+                            size="xs"
+                            onClick={() => {
+                                void navigator.clipboard.writeText(selected.url!);
+                                notify.success("Link copied");
+                            }}
+                        >
+                            Copy link
+                        </Button>
+                    ) : null}
+                </div>
+                <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-6">
                     {selected.body?.trim() ? (
-                        <div className="relative max-h-28 overflow-hidden text-sm text-text-secondary">
+                        <div className="text-sm text-text-secondary">
                             <GitMarkdown content={selected.body} />
-                            <div className="pointer-events-none absolute inset-x-0 bottom-0 h-12 bg-linear-to-t from-panel to-transparent" />
                         </div>
                     ) : (
                         <p className="text-sm text-text-muted">No description</p>
                     )}
+                    <div className="mt-6">
+                        <p className="pb-2 text-xs text-text-muted">
+                            {filesLoading ? "Files" : `${files.length} file${files.length === 1 ? "" : "s"}`}
+                        </p>
+                        {files.length === 0 && !filesLoading ? (
+                            <p className="text-sm text-text-muted">No files in this pull request</p>
+                        ) : (
+                            <ul className="flex flex-col">
+                                {files.map((file) => (
+                                    <li key={file.filename} className="flex items-center gap-2 py-1.5 text-sm">
+                                        <FileIcon name={file.filename} className="size-4 shrink-0" />
+                                        <span className="min-w-0 flex-1 truncate text-text-primary">{file.filename}</span>
+                                        <span className="shrink-0 tabular-nums text-xs text-success">+{file.additions}</span>
+                                        <span className="shrink-0 tabular-nums text-xs text-error">−{file.deletions}</span>
+                                    </li>
+                                ))}
+                            </ul>
+                        )}
+                    </div>
                 </div>
             </div>
         );
@@ -603,62 +496,21 @@ export function PullRequestsPanel({ pane = "full" }: { pane?: "list" | "detail" 
                     <p className="px-2 py-3 text-sm text-text-muted">No pull requests</p>
                 ) : (
                     <>
-                        <p className="px-2.5 pb-1 text-xs text-text-muted">Others</p>
                         <ul className="flex flex-col">
                             {filtered.map((item) => (
                                 <li key={item.id}>
                                     <button
                                         type="button"
                                         onClick={() => selectPr(item.id)}
-                                        className="flex w-full gap-2.5 rounded-lg px-2.5 py-2 text-left hover:bg-panel-hover"
+                                        className="flex w-full flex-col gap-0.5 rounded-lg px-2.5 py-2 text-left hover:bg-panel-hover"
                                     >
-                                        <Icon
-                                            icon={BranchRequest20Regular}
-                                            className={cn(
-                                                "mt-0.5 shrink-0",
-                                                item.status === "open" ? "text-success" : "text-text-muted",
-                                            )}
-                                        />
-                                        <span className="min-w-0 flex-1">
-                                            <span className="block truncate text-sm font-medium text-text-primary">
-                                                {item.title}
-                                            </span>
-                                            <span className="mt-0.5 flex min-w-0 flex-wrap items-center gap-1.5 text-xs text-text-muted">
-                                                <span>#{item.number}</span>
-                                                <span>·</span>
-                                                <span className="truncate">{item.repo}</span>
-                                                {item.avatar ? (
-                                                    // eslint-disable-next-line @next/next/no-img-element
-                                                    <img src={item.avatar} alt="" className="size-3.5 rounded-full" />
-                                                ) : null}
-                                                {item.labels.slice(0, 2).map((label) => (
-                                                    <span
-                                                        key={label.name}
-                                                        className="rounded-full px-1.5 py-px text-2xs"
-                                                        style={{
-                                                            backgroundColor: `#${label.color}22`,
-                                                            color: `#${label.color}`,
-                                                        }}
-                                                    >
-                                                        {label.name}
-                                                    </span>
-                                                ))}
-                                                {typeof item.additions === "number" ? (
-                                                    <span className="text-success">+{item.additions}</span>
-                                                ) : null}
-                                                {typeof item.deletions === "number" ? (
-                                                    <span className="text-error">−{item.deletions}</span>
-                                                ) : null}
-                                                {item.updated ? <span>{item.updated}</span> : null}
-                                            </span>
+                                        <span className="truncate text-sm text-text-primary">{item.title}</span>
+                                        <span className="truncate text-xs text-text-muted">
+                                            #{item.number}
+                                            {item.author ? ` · ${item.author}` : ""}
+                                            {item.updated ? ` · ${item.updated}` : ""}
+                                            {item.draft ? " · Draft" : ""}
                                         </span>
-                                        {item.ci === "success" ? (
-                                            <Icon icon={Checkmark20Regular} className="mt-0.5 shrink-0 text-success" />
-                                        ) : item.ci === "failure" ? (
-                                            <span className="mt-1 size-2 shrink-0 rounded-full bg-error" />
-                                        ) : item.ci === "pending" ? (
-                                            <span className="mt-1 size-2 shrink-0 rounded-full bg-warning" />
-                                        ) : null}
                                     </button>
                                 </li>
                             ))}

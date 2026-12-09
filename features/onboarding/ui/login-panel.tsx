@@ -19,13 +19,15 @@ export function LoginPanel({
     const busy = waiting || shapeAuth.isLoggingIn || finishing;
     const authError = shapeAuth.error;
     const cancelled = Boolean(authError && /cancel/i.test(authError));
+    const visibleError = authError && !cancelled && !busy ? authError : null;
     const continueStatus: ButtonStatus = finishing
         ? "loading"
         : waiting || shapeAuth.isLoggingIn
           ? "waiting"
-          : authError && !cancelled
+          : visibleError
             ? "error"
             : "idle";
+    const label = visibleError ?? "Authorize your account";
 
     useEffect(() => {
         if (!shapeAuth.isLoggingIn) setWaiting(false);
@@ -44,8 +46,8 @@ export function LoginPanel({
         <div className="flex w-full flex-col items-center text-center">
             <Button
                 status={continueStatus}
-                aria-label={busy ? "Cancel sign-in" : "Authorize your account"}
-                className="mt-8 h-13! min-h-13! w-90! text-lg! font-normal squircle-full!"
+                aria-label={busy ? "Cancel sign-in" : label}
+                className="mt-8 h-13! min-h-13! w-90! text-lg!"
                 disabled={shapeAuth.loggedIn}
                 variant="default"
                 onPointerDown={() => {
@@ -53,7 +55,7 @@ export function LoginPanel({
                 }}
                 onClick={() => void start()}
             >
-                Authorize your account
+                <span className="truncate">{label}</span>
             </Button>
             <button
                 type="button"
@@ -62,9 +64,6 @@ export function LoginPanel({
             >
                 Sign up
             </button>
-            {authError && !cancelled && !busy ? (
-                <p className="mt-3 text-sm text-error">{authError}</p>
-            ) : null}
         </div>
     );
 }

@@ -805,11 +805,15 @@ export function useChatSession() {
             const title = await commands.getChatTitle();
             const convId = await commands.getCurrentConversationId();
             if (isMockChatId(conversationIdRef.current)) return;
+            const viewing = conversationIdRef.current;
+            const viewingElsewhere = Boolean(
+                viewing && !isPlaceholderView(viewing) && convId && viewing !== convId,
+            );
             setRecentConvs(convs);
+            if (viewingElsewhere) return;
             setChatTitle(title);
             setConversationId(convId);
             setCurrentConversationId(convId);
-            const viewing = conversationIdRef.current;
             syncOpenTabs(convId, title, { activate: !viewing || viewing === convId });
         } catch (err) {
             console.error("Failed to refresh chat metadata:", err);
@@ -1231,7 +1235,10 @@ export function useChatSession() {
             const modelToSend = selected && selected !== "auto" && selected !== "openrouter/auto"
                 ? selected
                 : included?.id || selected || "";
-            const mark = conversationIdRef.current ? chatMark(conversationIdRef.current) : null;
+            const sendConversationId = conversationIdRef.current;
+            const mark = sendConversationId && !isPlaceholderView(sendConversationId)
+                ? chatMark(sendConversationId)
+                : null;
             const loop = (window as unknown as { __shapeLoopWorker?: { name: string; job?: string } }).__shapeLoopWorker;
             if (loop) delete (window as unknown as { __shapeLoopWorker?: unknown }).__shapeLoopWorker;
             const talkName =
@@ -1302,6 +1309,7 @@ export function useChatSession() {
                     shapeAuth.creditsRemaining,
                 ),
                 settings.ai.promptOptimizeEnabled,
+                sendConversationId && !isPlaceholderView(sendConversationId) ? sendConversationId : null,
             );
             sent = true;
             await refreshMetadata();

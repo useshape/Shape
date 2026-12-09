@@ -8,8 +8,8 @@ import { ChevronRight20Regular } from "@fluentui/react-icons/headless/svg/chevro
 import { TextFontSize20Regular } from "@fluentui/react-icons/headless/svg/text-font-size";
 
 
+import * as Lightbox from "@ramka/react/lightbox";
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { createPortal } from "react-dom";
 import { mediaSrc } from "@/lib/ui/media-src";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -294,14 +294,14 @@ export function DesignPreviewGallery({
             </div>
 
             {open && mounted
-                ? createPortal(
-                      <div
-                          className="fixed inset-0 z-100 flex items-center justify-center p-4 sm:p-6"
-                          role="dialog"
-                          aria-modal="true"
+                ? (
+                      <Lightbox.Root open onOpenChange={(next) => { if (!next) setOpen(false); }}>
+                      <Lightbox.Portal className="fixed inset-0 z-[9000]">
+                      <Lightbox.Backdrop className="absolute inset-0 bg-black/60" />
+                      <Lightbox.Content
                           aria-label={item.name || "Component preview"}
+                          className="absolute inset-0 flex items-center justify-center p-4 sm:p-6"
                       >
-                          <div className="absolute inset-0 bg-black/60" onClick={() => setOpen(false)} />
                           <div className="relative flex max-h-full w-full max-w-[920px] flex-col overflow-hidden rounded-2xl bg-surface-1 p-2 pt-0 shadow-[0_24px_80px_rgba(0,0,0,0.45)]">
                               <div className="flex h-11 shrink-0 items-center justify-between gap-3 px-1.5">
                                   <span className="truncate text-sm font-semibold text-text-primary">
@@ -407,8 +407,9 @@ export function DesignPreviewGallery({
                                   )}
                               </div>
                           </div>
-                      </div>,
-                      document.body,
+                      </Lightbox.Content>
+                      </Lightbox.Portal>
+                      </Lightbox.Root>
                   )
                 : null}
         </div>

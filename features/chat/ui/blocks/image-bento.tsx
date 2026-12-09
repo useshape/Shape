@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { justifyImageRows } from "@/lib/chat/justify-images";
-import { MediaLightbox } from "./lightbox";
+import { LightboxOrigin, MediaLightbox, useLightboxHandle } from "./lightbox";
 
 export type GalleryImage = {
     url: string;
@@ -41,7 +41,8 @@ export function ImageBento({ images }: { images: GalleryImage[] }) {
     const [width, setWidth] = useState(0);
     const [measured, setMeasured] = useState<Measured[]>([]);
     const [settled, setSettled] = useState(false);
-    const [viewer, setViewer] = useState<number | null>(null);
+    const [open, setOpen] = useState(false);
+    const lightbox = useLightboxHandle();
     const key = images.map((image) => `${image.url}|${image.source || ""}`).join("\n");
 
     useEffect(() => {
@@ -77,17 +78,17 @@ export function ImageBento({ images }: { images: GalleryImage[] }) {
         <div ref={frame} className="flex w-full flex-col gap-1.5">
             {rows.map((row, rowIndex) => (
                 <div key={rowIndex} className="flex gap-1.5">
-                    {row.map((image) => {
-                        const index = measured.findIndex((item) => item.url === image.url);
-                        return (
-                        <button
+                    {row.map((image) => (
+                        <LightboxOrigin
                             key={image.url}
-                            type="button"
-                            className="block shrink-0 overflow-hidden rounded-xl"
+                            handle={lightbox}
+                            itemId={image.url}
+                            className="block shrink-0 overflow-hidden rounded-xl border-0 bg-transparent p-0"
                             style={{ width: image.width, height: image.height }}
-                            onClick={() => setViewer(index >= 0 ? index : 0)}
                         >
+                            {(imageRef) => (
                             <img
+                                ref={imageRef}
                                 src={image.url}
                                 alt={image.title || ""}
                                 width={Math.round(image.width)}
@@ -96,16 +97,17 @@ export function ImageBento({ images }: { images: GalleryImage[] }) {
                                 className="block rounded-xl"
                                 style={{ width: image.width, height: image.height }}
                             />
-                        </button>
-                        );
-                    })}
+                            )}
+                        </LightboxOrigin>
+                    ))}
                 </div>
             ))}
             <MediaLightbox
-                open={viewer != null}
-                onClose={() => setViewer(null)}
+                handle={lightbox}
+                open={open}
+                onOpen={() => setOpen(true)}
+                onClose={() => setOpen(false)}
                 images={measured.map((image) => ({ src: image.url, title: image.title }))}
-                initialIndex={viewer ?? 0}
             />
         </div>
     );

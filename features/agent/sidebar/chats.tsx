@@ -192,14 +192,7 @@ function ChatRow({
     const generating = useIsChatGenerating(id);
     const [renaming, setRenaming] = useState(false);
     const [draft, setDraft] = useState(title);
-    const [expanded, setExpanded] = useState(false);
     const nestedCount = subagents.length;
-    const workerCount = useRef(0);
-    if (workerCount.current !== nestedCount) {
-        const appeared = workerCount.current === 0 && nestedCount > 0;
-        workerCount.current = nestedCount;
-        if (appeared) setExpanded(true);
-    }
     const inputRef = useRef<HTMLInputElement>(null);
 
     useEffect(() => {
@@ -387,21 +380,33 @@ function ChatRow({
                                     </span>
                                 </span>
                                 {nestedCount > 0 ? (
-                                    <button
-                                        type="button"
-                                        aria-label={expanded ? "Hide agents" : "Show agents"}
-                                        aria-expanded={expanded}
-                                        onClick={() => setExpanded((open) => !open)}
-                                        className="flex size-5 shrink-0 items-center justify-center text-text-muted"
-                                    >
-                                        <Icon
-                                            icon={ChevronRight20Regular}
-                                            className={cn(
-                                                "icon-sm transition-transform duration-[var(--transition-fast)] ease-[var(--ease-out)]",
-                                                expanded && "rotate-90",
-                                            )}
-                                        />
-                                    </button>
+                                    <DropdownMenu modal={false}>
+                                        <DropdownMenuTrigger asChild>
+                                            <button
+                                                type="button"
+                                                aria-label="Show agents"
+                                                onClick={(event) => event.stopPropagation()}
+                                                className="flex size-5 shrink-0 items-center justify-center text-text-muted"
+                                            >
+                                                <Icon icon={ChevronRight20Regular} className="icon-sm" />
+                                            </button>
+                                        </DropdownMenuTrigger>
+                                        <DropdownMenuContent side="right" align="start" sideOffset={8} className="min-w-56">
+                                            {subagents.map((card) => (
+                                                <DropdownMenuItem
+                                                    key={card.id}
+                                                    onSelect={() => {
+                                                        clearChatUnread(id);
+                                                        window.dispatchEvent(new CustomEvent("shape-open-subagent", {
+                                                            detail: { id: card.id, parentId: id },
+                                                        }));
+                                                    }}
+                                                >
+                                                    {subagentDisplayTitle(card)}
+                                                </DropdownMenuItem>
+                                            ))}
+                                        </DropdownMenuContent>
+                                    </DropdownMenu>
                                 ) : null}
                             </>
                         )}
@@ -415,18 +420,6 @@ function ChatRow({
                     )}
                 </ContextMenuContent>
             </ContextMenu>
-            {expanded && nestedCount > 0 ? (
-                <ThreadReplies
-                    cards={subagents}
-                    color={color}
-                    onOpen={(threadId) => {
-                        clearChatUnread(id);
-                        window.dispatchEvent(new CustomEvent("shape-open-subagent", {
-                            detail: { id: threadId, parentId: id },
-                        }));
-                    }}
-                />
-            ) : null}
         </div>
     );
 }

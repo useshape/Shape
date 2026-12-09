@@ -220,11 +220,78 @@ pub fn resolve_safe_path(user_path: &str, project_root: &str) -> Result<PathBuf,
 }
 
 /// Template env files are safe to read (no secrets); real `.env*` stay blocked.
-fn is_env_template_name(name: &str) -> bool {
+pub fn is_env_template_name(name: &str) -> bool {
     matches!(
         name.to_ascii_lowercase().as_str(),
         ".env.example" | ".env.sample" | ".env.template"
     )
+}
+
+/// `.env`, `.env.local`, `local.env`, and the same names in any case.
+/// `.env.example`, `.env.sample`, and `.env.template` are not environment files.
+pub fn is_env_file_name(name: &str) -> bool {
+    if is_env_template_name(name) {
+        return false;
+    }
+    let lower = name.to_ascii_lowercase();
+    lower == ".env" || lower.starts_with(".env.") || lower.ends_with(".env")
+}
+
+pub fn is_env_file(path: &Path) -> bool {
+    path.file_name()
+        .and_then(|n| n.to_str())
+        .is_some_and(is_env_file_name)
+}
+
+/// An environment file inside the project. Other secret files stay closed.
+pub fn validate_env_read_path(user_path: &str, project_root: &str) -> Result<PathBuf, AppError> {
+    let resolved = resolve_safe_path(user_path, project_root)?;
+    if !is_env_file(&resolved) {
+        return Err(AppError::Message(
+            "This path is not an environment file.".to_string(),
+        ));
+    }
+    Ok(resolved)
+}
+
+/// Keep the name, drop the value. `OPENROUTER_API="secret"` becomes `OPENROUTER_API=`.
+pub fn redact_env_values(content: &str) -> String {
+    let mut out = String::with_capacity(content.len());
+    for line in content.split_inclusive('\n') {
+        let raw = line.trim_end_matches(['\n', '\r']);
+        let trimmed = raw.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            out.push_str(line);
+            continue;
+        }
+        let exported = trimmed.len() > 7 && trimmed[..7].eq_ignore_ascii_case("export ");
+        let body = if exported { &trimmed[7..] } else { trimmed };
+        if let Some((key, _)) = body.split_once('=') {
+            let key = key.trim();
+            if env_key_ok(key) {
+                let lead = raw.len() - raw.trim_start().len();
+                out.push_str(&raw[..lead]);
+                if exported {
+                    out.push_str("export ");
+                }
+                out.push_str(key);
+                out.push('=');
+                if line.ends_with('\n') {
+                    out.push('\n');
+                }
+                continue;
+            }
+        }
+        out.push_str(line);
+    }
+    out
+}
+
+fn env_key_ok(key: &str) -> bool {
+    !key.is_empty()
+        && key
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
 }
 
 /// Check if a file path targets a sensitive file that should not be accessible.
@@ -234,11 +301,7 @@ pub fn is_sensitive_path(path: &Path) -> bool {
         .and_then(|n| n.to_str())
         .unwrap_or("");
 
-    // Any `.env*` / `*.env` variant (`.env.staging`, `local.env`, …), except templates.
-    if ascii_eq_ignore_case(name, ".env")
-        || (name.to_ascii_lowercase().starts_with(".env.") && !is_env_template_name(name))
-        || ascii_ends_with_ignore_case(name, ".env")
-    {
+    if is_env_file_name(name) {
         return true;
     }
 
@@ -282,7 +345,10 @@ pub fn assert_ipc_path_allowed(path: &str) -> Result<(), AppError> {
         return Ok(());
     }
     let p = PathBuf::from(path);
-    if is_sensitive_path(&p) {
+    // The file view is the user. Environment files open and save there.
+    // The agent still goes through validate_read_path, which keeps them closed
+    // until this task grants them.
+    if is_sensitive_path(&p) && !is_env_file(&p) {
         return Err(AppError::Message(format!(
             "Access denied: '{}' looks like a secrets or credential path.",
             path
@@ -475,6 +541,21 @@ mod tests {
     }
 
     #[test]
+    fn env_values_are_stripped_to_the_name() {
+        let raw = "OPENROUTER_API=\"sk-test\"\n# keep\nexport FOO=bar\nnot a pair\nOPENROUTER-API=secret\n";
+        let redacted = redact_env_values(raw);
+        assert_eq!(
+            redacted,
+            "OPENROUTER_API=\n# keep\nexport FOO=\nnot a pair\nOPENROUTER-API=\n"
+        );
+        assert!(!redacted.contains("sk-test"));
+        assert!(!redacted.contains("secret"));
+        assert!(!is_env_file_name(".env.example"));
+        assert!(is_env_file_name(".env.local"));
+        assert!(is_env_file_name("local.env"));
+    }
+
+    #[test]
     fn test_sensitive_case_insensitive() {
         assert!(is_sensitive_path(Path::new("/project/.ENV")));
         assert!(is_sensitive_path(Path::new("/project/.Git/config")));
@@ -494,6 +575,10 @@ mod tests {
         )));
         assert!(assert_ipc_path_allowed("/Users/ada/.ssh/config").is_err());
         assert!(assert_ipc_path_allowed("/Users/ada/src/main.rs").is_ok());
+        assert!(assert_ipc_path_allowed("/project/.env").is_ok());
+        assert!(assert_ipc_path_allowed("/project/.env.local").is_ok());
+        assert!(assert_ipc_path_allowed("/project/local.env").is_ok());
+        assert!(assert_ipc_path_allowed("/project/id_rsa").is_err());
     }
 
     #[test]

@@ -547,6 +547,7 @@ export const commands = {
         goldfishEnabled?: boolean,
         goldfishModel?: string | null,
         promptOptimize?: boolean,
+        conversationId?: string | null,
     ) =>
         invokeCommand<string>("send_chat_message", {
             message,
@@ -585,6 +586,7 @@ export const commands = {
             goldfishEnabled: goldfishEnabled ?? null,
             goldfishModel: goldfishModel ?? null,
             promptOptimize: promptOptimize ?? null,
+            conversationId: conversationId ?? null,
         }),
     captureHtmlPreview: (options: {
         html: string;
@@ -618,6 +620,8 @@ export const commands = {
         }),
     rememberPreviewUrl: (url: string) =>
         invokeCommand<void>("remember_preview_url_cmd", { url }),
+    resolveAccessRequest: (id: string, granted: boolean) =>
+        invokeCommand<void>("resolve_access_request", { id, granted }),
     updateTurnPolicy: (policy: {
         autoRunMode?: string;
         requireEditApproval?: boolean;

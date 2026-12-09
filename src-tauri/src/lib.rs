@@ -123,7 +123,7 @@ pub fn run() {
             if let Some(icon) = app.default_window_icon() {
                 let _ = tauri::tray::TrayIconBuilder::with_id("shape")
                     .icon(icon.clone())
-                    .tooltip("Shape")
+                    .tooltip("Shape Code")
                     .on_tray_icon_event(|tray, event| {
                         let tauri::tray::TrayIconEvent::Click {
                             button: tauri::tray::MouseButton::Left,
@@ -336,6 +336,7 @@ pub fn run() {
             // agent
             agent::commands::send_chat::send_chat_message,
             agent::commands::send_chat::update_turn_policy,
+            agent::commands::send_chat::resolve_access_request,
             agent::commands::conversation::get_chat_history,
             agent::commands::conversation::get_chat_generation_state,
             agent::commands::conversation::clear_chat_history,

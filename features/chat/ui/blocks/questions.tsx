@@ -134,12 +134,12 @@ export function QuestionsCard({
 
     if (answered && recap) {
         return (
-            <div className="my-2 overflow-hidden rounded-xl bg-surface-3 p-3">
+            <div className="my-2 overflow-hidden squircle-2xl w-100 border border-border/20 bg-surface-3 px-2.5 text-text-primary">
                 <div className="flex flex-col gap-3">
                     {recap.map((row) => (
                         <div key={row.prompt} className="min-w-0">
-                            <p className="text-[13px] leading-snug text-text-secondary">{row.prompt}</p>
-                            <p className="mt-0.5 text-[13px] font-medium leading-snug text-text-primary">
+                            <p className="text-sm leading-snug text-text-muted">{row.prompt}</p>
+                            <p className="mt-0.5 text-xs font-regular leading-snug text-text-primary">
                                 {row.answer}
                             </p>
                         </div>
@@ -152,8 +152,8 @@ export function QuestionsCard({
     if (!current) return null;
 
     return (
-        <div className="my-2 overflow-hidden squircle-2xl border border-border/10 bg-surface-3">
-            <div className="flex items-center justify-between gap-2 p-2 text-text-muted">
+        <div className="my-2 overflow-hidden w-100 squircle-2xl border border-border/20 bg-surface-3">
+            <div className="flex items-center justify-between gap-2 px-2.5 py-2 text-text-muted">
                 <div className="flex items-center gap-0.5">
                     <Button
                         type="button"

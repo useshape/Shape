@@ -29,9 +29,6 @@ const WINDOW_MIN_HEIGHT = 500;
 const WINDOW_MIN_WIDTH = 1000;
 const MAX_WORKSPACE_RATIO = 0.72;
 const MAX_WORKSPACE_PX = 1200;
-/** Cursor travel past the chat's comfort width before the panel springs on top. */
-const WORKSPACE_RUBBER = 72;
-const WORKSPACE_RUBBER_GAIN = 0.22;
 const SPLASH_KEY = "shape-agent-splash-seen";
 
 function layoutMinWidth(sidebarOpen: boolean, workspaceOpen: boolean) {
@@ -116,17 +113,11 @@ export function AgentLayout({ children }: { children: React.ReactNode }) {
     const [splash, setSplash] = useState(false);
     const [splashVisible, setSplashVisible] = useState(false);
     const [isResizing, setIsResizing] = useState(false);
-    const [floatPanel, setFloatPanel] = useState(false);
-    const [dockedWidth, setDockedWidth] = useState<number | null>(null);
-    const [tabShift, setTabShift] = useState(0);
-    const [tabNear, setTabNear] = useState(false);
     const [navSlot, setNavSlot] = useState<HTMLElement | null>(null);
     const [sidebarFlyout, setSidebarFlyout] = useState(false);
     const flyoutTimer = useRef<number | null>(null);
     const peekArmed = useRef(true);
     const dragging = useRef(false);
-    const floatRef = useRef(false);
-    const dockedRef = useRef(0);
     const shellRef = useRef<HTMLDivElement>(null);
     const panelRef = useRef<HTMLDivElement>(null);
     const tabRef = useRef<HTMLButtonElement>(null);
@@ -216,9 +207,8 @@ export function AgentLayout({ children }: { children: React.ReactNode }) {
         (winW = typeof window === "undefined" ? 1280 : window.innerWidth) => {
             const sidebar = sidebarOpen ? SIDEBAR_EXPANDED : 0;
             const comfort = Math.max(MIN_WORKSPACE_SOFT, winW - sidebar - MIN_CHAT - WORKSPACE_GUTTER);
-            const overlayCap = Math.max(comfort, Math.min(MAX_WORKSPACE_PX, winW - sidebar - 120));
             const maxByRatio = Math.min(MAX_WORKSPACE_PX, Math.floor(winW * MAX_WORKSPACE_RATIO));
-            return { comfort, overlayCap, dockMax: Math.min(comfort, maxByRatio) };
+            return { comfort, dockMax: Math.min(comfort, maxByRatio) };
         },
         [sidebarOpen],
     );
@@ -231,11 +221,6 @@ export function AgentLayout({ children }: { children: React.ReactNode }) {
         },
         [workspaceLimits],
     );
-
-    const springTo = useCallback((next: boolean) => {
-        setFloatPanel(next);
-        floatRef.current = next;
-    }, []);
 
     const prevActiveFile = useRef<string | null>(null);
     useEffect(() => {
@@ -409,67 +394,19 @@ export function AgentLayout({ children }: { children: React.ReactNode }) {
         };
         const onMove = (e: MouseEvent) => {
             if (!dragging.current) return;
-            const { comfort, overlayCap } = workspaceLimits();
+            const { dockMax } = workspaceLimits();
             const pointer = Math.max(MIN_WORKSPACE_SOFT, window.innerWidth - e.clientX - WORKSPACE_GUTTER);
-            const handle = tabRef.current;
-            if (handle) {
-                const lean = Math.max(-5, Math.min(5, (handle.getBoundingClientRect().left - e.clientX) * 0.12));
-                handle.style.transform = `translate(calc(-100% + ${lean}px), -50%)`;
-            }
-            if (!floatRef.current) {
-                if (pointer <= comfort) {
-                    widthRef.current = pointer;
-                    paint(pointer, pointer + 12);
-                    return;
-                }
-                const over = pointer - comfort;
-                if (over < WORKSPACE_RUBBER) {
-                    const resisted = comfort + over * WORKSPACE_RUBBER_GAIN;
-                    widthRef.current = resisted;
-                    paint(resisted, resisted + 12);
-                    return;
-                }
-                const frozen = widthRef.current;
-                dockedRef.current = frozen;
-                setDockedWidth(frozen);
-                springTo(true);
-                const next = Math.min(overlayCap, pointer);
-                widthRef.current = next;
-                setWorkspaceWidth(next);
-                paint(next, frozen + 12);
-                return;
-            }
-            const docked = dockedRef.current || comfort;
-            if (pointer < comfort - 28) {
-                dockedRef.current = 0;
-                setDockedWidth(null);
-                springTo(false);
-                const next = Math.min(comfort, pointer);
-                widthRef.current = next;
-                setWorkspaceWidth(next);
-                paint(next, next + 12);
-                return;
-            }
-            const next = Math.min(overlayCap, Math.max(comfort, pointer));
+            const next = dockMax < MIN_WORKSPACE_SOFT ? MIN_WORKSPACE_SOFT : Math.min(dockMax, pointer);
             widthRef.current = next;
-            paint(next, docked + 12);
+            paint(next, next + 12);
         };
         const onUp = () => {
             if (!dragging.current) return;
             dragging.current = false;
             setIsResizing(false);
-            setTabShift(0);
             setWorkspaceWidth(widthRef.current);
-            if (tabRef.current) tabRef.current.style.transform = "translate(-100%, -50%)";
             document.body.style.cursor = "";
             document.body.style.userSelect = "";
-            if (!floatRef.current) {
-                const { comfort } = workspaceLimits();
-                if (widthRef.current > comfort) {
-                    widthRef.current = comfort;
-                    setWorkspaceWidth(comfort);
-                }
-            }
             try {
                 localStorage.setItem("shape-agent-workspace-width", String(Math.round(widthRef.current)));
             } catch {
@@ -482,22 +419,11 @@ export function AgentLayout({ children }: { children: React.ReactNode }) {
             window.removeEventListener("mousemove", onMove);
             window.removeEventListener("mouseup", onUp);
         };
-    }, [springTo, workspaceLimits]);
+    }, [workspaceLimits]);
 
     useEffect(() => {
         const apply = () => {
-            const { comfort, overlayCap, dockMax } = workspaceLimits();
-            if (floatRef.current) {
-                const next = Math.min(overlayCap, Math.max(comfort, widthRef.current));
-                if (next <= comfort) {
-                    floatRef.current = false;
-                    setFloatPanel(false);
-                }
-                setWorkspaceFits(true);
-                setWorkspaceWidth((prev) => (prev === next ? prev : next));
-                widthRef.current = next;
-                return;
-            }
+            const { dockMax } = workspaceLimits();
             const next = dockMax < MIN_WORKSPACE_SOFT ? 0 : Math.min(dockMax, Math.max(MIN_WORKSPACE_SOFT, widthRef.current));
             setWorkspaceFits(next > 0);
             if (next > 0) {
@@ -645,22 +571,23 @@ export function AgentLayout({ children }: { children: React.ReactNode }) {
             )}
 
             <div className={cn(
-                "relative mb-1 mr-1 mt-0 flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden border border-border-subtle bg-panel squircle-l-2xl rounded-r-md",
+                "relative mb-1 mr-1 mt-0 flex min-h-0 min-w-0 flex-1 flex-row overflow-hidden border border-border/50 bg-panel squircle-l-3xl",
                 sidebarOpen ? "ml-1" : "ml-0",
             )} data-agent-panel="">
+                <div className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
                 <AgentChrome
                     rightOpen={rightExpanded}
                     onToggleRight={toggleWorkspace}
                     canToggleRight={Boolean(project_path) && !overlayOpen}
                     showRightToggle={!overlayOpen}
-                    padWindowControls
+                    padWindowControls={!rightExpanded}
                     sidebarOpen={sidebarOpen}
                     onToggleSidebar={toggleSidebar}
                     onSidebarHoverStart={openSidebarFlyout}
                     onSidebarHoverEnd={closeSidebarFlyout}
                 />
                 <div className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden">
-                <div className="relative flex min-w-0 flex-1 flex-col overflow-hidden">
+                <div className="relative flex min-w-0 flex-1 flex-col overflow-hidden" data-orbit-stage="">
                     <div className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
                             {overlay ? (
                                 <div className="relative min-h-0 min-w-0 flex-1 overflow-hidden">
@@ -686,35 +613,25 @@ export function AgentLayout({ children }: { children: React.ReactNode }) {
                             {project_path ? <TerminalDock /> : null}
                     </div>
                 </div>
+                </div>
+                </div>
                 {showWorkspace && project_path ? (
                     <>
                         {workspaceReveal.filter}
                         <div
                             ref={shellRef}
-                            style={
-                                floatPanel
-                                    ? {
-                                          width: (dockedWidth ?? workspaceWidth) + 12,
-                                          minWidth: 0,
-                                          flexGrow: 0,
-                                          flexShrink: 0,
-                                          flexBasis: (dockedWidth ?? workspaceWidth) + 12,
-                                      }
-                                    : {
-                                          width: rightExpanded ? workspaceWidth + 12 : 0,
-                                          minWidth: 0,
-                                          flexGrow: 0,
-                                          flexShrink: 0,
-                                          flexBasis: rightExpanded ? workspaceWidth + 12 : 0,
-                                          transition:
-                                              isResizing
-                                                  ? "none"
-                                                  : "width 420ms cubic-bezier(0.16, 1, 0.3, 1), flex-basis 420ms cubic-bezier(0.16, 1, 0.3, 1)",
-                                      }
-                            }
+                            style={{
+                                width: rightExpanded ? workspaceWidth : 0,
+                                minWidth: 0,
+                                flexGrow: 0,
+                                flexShrink: 0,
+                                flexBasis: rightExpanded ? workspaceWidth : 0,
+                                transition: isResizing
+                                    ? "none"
+                                    : "width 420ms cubic-bezier(0.16, 1, 0.3, 1), flex-basis 420ms cubic-bezier(0.16, 1, 0.3, 1)",
+                            }}
                             className={cn(
-                                "relative h-full overflow-visible",
-                                (rightExpanded || workspaceReveal.present) && "pr-1",
+                                "relative z-10 h-full overflow-hidden bg-sidebar",
                                 !rightExpanded && "pointer-events-none",
                             )}
                             aria-hidden={!rightExpanded}
@@ -726,47 +643,22 @@ export function AgentLayout({ children }: { children: React.ReactNode }) {
                                         workspaceReveal.bendRef.current = node;
                                     }}
                                     style={{ width: workspaceWidth }}
-                                    className={cn(
-                                        "relative flex h-full min-w-0 flex-col",
-                                        floatPanel && "absolute inset-y-0 right-0 z-30",
-                                    )}
-                                    onMouseMove={(e) => {
-                                        const bounds = e.currentTarget.getBoundingClientRect();
-                                        const dist = Math.hypot(e.clientX - bounds.left, e.clientY - (bounds.top + bounds.height / 2));
-                                        setTabNear(dist < 128);
-                                    }}
-                                    onMouseLeave={() => {
-                                        if (!dragging.current) setTabNear(false);
-                                    }}
+                                    className="relative flex h-full min-w-0 flex-col"
                                 >
                                     {rightExpanded ? (
                                         <button
                                             ref={tabRef}
                                             type="button"
                                             aria-label="Resize workspace"
-                                            className={cn(
-                                                "absolute top-1/2 left-0 z-40 flex h-11 w-4 cursor-col-resize items-center justify-center",
-                                                "transition-[opacity,transform] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)]",
-                                                tabNear || isResizing ? "opacity-100" : "opacity-0",
-                                            )}
-                                            style={{ transform: `translate(calc(-100% + ${tabShift}px), -50%)` }}
+                                            className="absolute inset-y-0 left-0 z-40 w-1.5 cursor-col-resize"
                                             onMouseDown={(e) => {
                                                 e.preventDefault();
                                                 dragging.current = true;
                                                 setIsResizing(true);
-                                                setTabNear(true);
                                                 document.body.style.cursor = "col-resize";
                                                 document.body.style.userSelect = "none";
                                             }}
-                                        >
-                                            <span
-                                                className={cn(
-                                                    "block w-[3px] rounded-full bg-text-muted/55 shadow-[0_1px_1px_rgba(0,0,0,0.45)]",
-                                                    "transition-[height,background-color] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)]",
-                                                    isResizing ? "h-10 bg-text-primary/80" : "h-15",
-                                                )}
-                                            />
-                                        </button>
+                                        />
                                     ) : null}
                                     <AgentWorkspace
                                         projectPath={project_path}
@@ -778,7 +670,6 @@ export function AgentLayout({ children }: { children: React.ReactNode }) {
                         </div>
                     </>
                 ) : null}
-                </div>
             </div>
             <WindowControls
                 isMaximized={isMaximized}

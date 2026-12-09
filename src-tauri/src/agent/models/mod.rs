@@ -103,6 +103,10 @@ pub struct TurnPolicy {
     pub allow_capability_upgrade: bool,
     /// Cap on a file read that does not name a line range.
     pub max_context_lines: u32,
+    /// This task may see environment-file names. Never copied from settings.
+    pub env_keys: bool,
+    /// This task may see environment-file values. Never copied from settings.
+    pub env_values: bool,
 }
 
 impl Default for TurnPolicy {
@@ -123,6 +127,8 @@ impl Default for TurnPolicy {
             command_timeout_sec: 600,
             allow_capability_upgrade: true,
             max_context_lines: 200,
+            env_keys: false,
+            env_values: false,
         }
     }
 }
@@ -313,6 +319,8 @@ pub struct AgentState {
     pub pending_edits: Mutex<HashMap<String, PendingEdit>>,
     /// User decisions for pending edits: id -> approved.
     pub edit_decisions: Mutex<HashMap<String, bool>>,
+    /// Access-card decisions: id -> granted. A setting cannot fill this.
+    pub access_decisions: Mutex<HashMap<String, bool>>,
     /// `ask_user` prompts waiting for click-through answers.
     pub pending_asks: Mutex<HashMap<String, PendingAsk>>,
     /// JSON answers (or `"__skipped__"`) keyed by ask id.
@@ -415,6 +423,7 @@ impl AgentState {
             command_decisions: Mutex::new(HashMap::new()),
             pending_edits: Mutex::new(HashMap::new()),
             edit_decisions: Mutex::new(HashMap::new()),
+            access_decisions: Mutex::new(HashMap::new()),
             pending_asks: Mutex::new(HashMap::new()),
             ask_answers: Mutex::new(HashMap::new()),
             pending_design_picks: Mutex::new(HashMap::new()),

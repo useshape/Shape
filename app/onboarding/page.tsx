@@ -1,8 +1,8 @@
 import Onboarding from "@/features/onboarding/ui/view";
 
 export const metadata = {
-  title: "Welcome - Shape",
-  description: "Get started with Shape IDE.",
+  title: "Welcome - Shape Code",
+  description: "Get started with Shape Code.",
 };
 
 export default function OnboardingPage() {

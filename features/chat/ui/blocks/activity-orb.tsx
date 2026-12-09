@@ -9,6 +9,8 @@ export function orbState(label?: string | null, browsing?: string | null): OrbSt
     if (browsing) return "searching";
     const text = (label || "").toLowerCase();
     if (/search|grep|find|browse|web|look|read/.test(text)) return "searching";
+    if (/\b(image|picture|photo|svg)\b/.test(text)) return "shaping";
+    if (/\baudio\b/.test(text)) return "composing";
     if (/think|plan|listen|voice|wait/.test(text)) return "listening";
     return "solving";
 }

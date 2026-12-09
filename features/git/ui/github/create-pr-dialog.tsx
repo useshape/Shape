@@ -26,8 +26,8 @@ import { cn } from "@/lib/utils";
 function attributedPrBody(body: string): string {
     const text = body.trim();
     if (getSettings().git.prAttribution === false) return text;
-    if (text.includes("Authored with Shape")) return text;
-    const line = "Authored with Shape";
+    if (text.includes("Authored with Shape Code")) return text;
+    const line = "Authored with Shape Code";
     return text ? `${text}\n\n${line}` : line;
 }
 

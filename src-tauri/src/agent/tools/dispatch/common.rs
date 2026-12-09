@@ -9,9 +9,16 @@ pub(super) enum ApprovalDecision {
     Approved,
     Rejected,
     Cancelled,
+    TimedOut,
 }
 
+/// How long an approval sits before the turn continues without it.
+pub(super) const APPROVAL_WAIT: std::time::Duration = std::time::Duration::from_secs(5 * 60);
+
+pub(super) const APPROVAL_MOVED_ON: &str = "No answer for 5 minutes, so this step was not approved. If the task can continue without it, do that now. If it cannot, try another approach or stop and tell the user what is still waiting. Do not ask for this same approval again.";
+
 pub(super) async fn wait_for_command_decision(cmd_id: &str, ctx: &ToolCtx<'_>) -> ApprovalDecision {
+    let started = std::time::Instant::now();
     loop {
         if let Ok(mut decisions) = ctx.agent_state.command_decisions.lock() {
             if let Some(approved) = decisions.remove(cmd_id) {
@@ -46,6 +53,9 @@ pub(super) async fn wait_for_command_decision(cmd_id: &str, ctx: &ToolCtx<'_>) -
             }
             return ApprovalDecision::Rejected;
         }
+        if started.elapsed() >= APPROVAL_WAIT {
+            return ApprovalDecision::TimedOut;
+        }
         tokio::time::sleep(std::time::Duration::from_millis(150)).await;
     }
 }
@@ -60,6 +70,7 @@ pub(super) fn cleanup_pending_command(cmd_id: &str, ctx: &ToolCtx<'_>) {
 }
 
 pub(super) async fn wait_for_design_pick(pick_id: &str, ctx: &ToolCtx<'_>) -> Option<String> {
+    let started = std::time::Instant::now();
     loop {
         if let Ok(mut answers) = ctx.agent_state.design_pick_answers.lock() {
             if let Some(payload) = answers.remove(pick_id) {
@@ -82,6 +93,9 @@ pub(super) async fn wait_for_design_pick(pick_id: &str, ctx: &ToolCtx<'_>) -> Op
                 }
             }
             return None;
+        }
+        if started.elapsed() >= APPROVAL_WAIT {
+            return Some("__timeout__".to_string());
         }
         tokio::time::sleep(std::time::Duration::from_millis(150)).await;
     }

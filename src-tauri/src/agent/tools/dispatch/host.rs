@@ -281,6 +281,13 @@ async fn approve(ctx: &ToolCtx<'_>, tool: &str, label: &str) -> Option<ToolOutco
             emit_command_resolved(ctx, &cmd_id, false);
             Some(error_outcome(tool, "The user rejected the screenshot. Do not retry it."))
         }
+        ApprovalDecision::TimedOut => {
+            emit_command_resolved(ctx, &cmd_id, false);
+            Some(error_outcome(
+                tool,
+                &format!("The screenshot was not approved. {}", super::common::APPROVAL_MOVED_ON),
+            ))
+        }
         ApprovalDecision::Cancelled => Some(error_outcome(
             tool,
             "The turn was cancelled while waiting for screenshot approval.",

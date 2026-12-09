@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { cn } from "@/lib/utils";
-import { MediaLightbox } from "./lightbox";
+import { LightboxOrigin, MediaLightbox, useLightboxHandle } from "./lightbox";
 
 export type StackPhoto = {
     src: string;
@@ -26,14 +26,13 @@ export function PhotoStack({
     onOpen?: (photo: StackPhoto, index: number) => void;
 }) {
     const items = photos.filter((photo) => photo.src.trim());
-    const [viewer, setViewer] = useState<number | null>(null);
+    const [open, setOpen] = useState(false);
+    const lightbox = useLightboxHandle();
     const [hidden, setHidden] = useState<number[]>([]);
     const visible = items.flatMap((photo, index) => (hidden.includes(index) ? [] : [{ photo, index }]));
     if (visible.length === 0) return null;
 
-    const open = (index: number) => {
-        const at = visible.findIndex((item) => item.index === index);
-        setViewer(at >= 0 ? at : 0);
+    const notify = (index: number) => {
         const photo = items[index];
         if (photo) onOpen?.(photo, index);
     };
@@ -45,7 +44,7 @@ export function PhotoStack({
         <>
             <div className={cn("w-fit max-w-[280px]", align === "end" && "ml-auto")}>
                 {visible.length === 1 ? (
-                    <PhotoCell photo={visible[0].photo} cover={false} onClick={() => open(visible[0].index)} onFail={() => hide(visible[0].index)} />
+                    <PhotoCell handle={lightbox} photo={visible[0].photo} cover={false} onClick={() => notify(visible[0].index)} onFail={() => hide(visible[0].index)} />
                 ) : (
                     <div
                         className={cn(
@@ -56,10 +55,11 @@ export function PhotoStack({
                         {visible.map(({ photo, index }, slot) => (
                             <PhotoCell
                                 key={`${photo.mediaId || photo.src}-${index}`}
+                                handle={lightbox}
                                 photo={photo}
                                 cover
                                 className={cellClass(visible.length, slot)}
-                                onClick={() => open(index)}
+                                onClick={() => notify(index)}
                                 onFail={() => hide(index)}
                             />
                         ))}
@@ -67,10 +67,11 @@ export function PhotoStack({
                 )}
             </div>
             <MediaLightbox
-                open={viewer != null}
-                onClose={() => setViewer(null)}
+                handle={lightbox}
+                open={open}
+                onOpen={() => setOpen(true)}
+                onClose={() => setOpen(false)}
                 images={visible.map(({ photo }) => ({ src: photo.src, title: photo.alt }))}
-                initialIndex={viewer ?? 0}
             />
         </>
     );
@@ -89,12 +90,14 @@ function cellClass(count: number, index: number) {
 }
 
 function PhotoCell({
+    handle,
     photo,
     cover,
     className,
     onClick,
     onFail,
 }: {
+    handle: ReturnType<typeof useLightboxHandle>;
     photo: StackPhoto;
     cover: boolean;
     className?: string;
@@ -104,15 +107,18 @@ function PhotoCell({
     const [ready, setReady] = useState(() => photo.src.startsWith("data:"));
 
     return (
-        <button
-            type="button"
+        <LightboxOrigin
+            handle={handle}
+            itemId={photo.src}
             onClick={onClick}
             className={cn(
-                "relative block overflow-hidden bg-surface-3 text-left",
+                "relative block overflow-hidden border-0 bg-surface-3 p-0 text-left",
                 cover ? "size-full min-h-0" : "rounded-[18px]",
                 className,
             )}
         >
+            {(imageRef) => (
+            <>
             {!ready ? (
                 <span
                     className={cn("preview-shimmer block", cover ? "absolute inset-0" : "h-40 w-[220px]")}
@@ -123,6 +129,7 @@ function PhotoCell({
             ) : null}
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
+                ref={imageRef}
                 src={photo.src}
                 alt={photo.alt || ""}
                 draggable={false}
@@ -136,6 +143,8 @@ function PhotoCell({
                 onLoad={() => setReady(true)}
                 onError={onFail}
             />
-        </button>
+            </>
+            )}
+        </LightboxOrigin>
     );
 }

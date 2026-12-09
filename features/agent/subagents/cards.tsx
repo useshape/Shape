@@ -1,12 +1,11 @@
 "use client";
 
 import { CheckmarkCircle20Filled } from "@fluentui/react-icons/headless/svg/checkmark-circle";
-import { ChevronRight20Regular } from "@fluentui/react-icons/headless/svg/chevron-right";
 import { DismissCircle20Filled } from "@fluentui/react-icons/headless/svg/dismiss-circle";
 import { Sparkle20Filled } from "@fluentui/react-icons/headless/svg/sparkle";
 
 
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { Icon } from "@/components/ui/icon";
 
@@ -14,7 +13,6 @@ import { cn } from "@/lib/utils";
 import { GeneratingIndicator } from "@/features/chat/ui/blocks/generating";
 import { FileIcon } from "@/components/ui/file-icon";
 import { subagentFileName } from "./store";
-import { FileTree } from "./file-tree";
 import {
     applySubagentEvent,
     getSubagents,
@@ -38,8 +36,6 @@ function Card({ card }: { card: SubagentCard }) {
     const live = card.status === "running" || card.status === "pending";
     const reviewing = live && card.phase === "reviewing" && (card.reads?.length ?? 0) > 0;
     const editing = live && card.phase === "editing";
-    const [open, setOpen] = useState(true);
-
     const openThread = () => {
         void import("./store").then(({ openSubagent }) => openSubagent(card.id));
     };
@@ -72,38 +68,11 @@ function Card({ card }: { card: SubagentCard }) {
             </button>
 
             {reviewing ? (
-                <div className="flex flex-col gap-0.5">
-                    <button
-                        type="button"
-                        onClick={() => setOpen((v) => !v)}
-                        className="flex w-full items-center gap-2 py-0.5 text-left text-sm font-medium text-text-secondary hover:text-text-primary transition-colors"
-                    >
-                        <Icon icon={Sparkle20Filled} className="shrink-0 text-text-secondary" />
-                        <span className="min-w-0 flex-1 truncate">Reviewing changes...</span>
-                        <span className="shrink-0 tabular-nums text-text-muted">{clockLabel(card)}</span>
-                        <Icon
-                            icon={ChevronRight20Regular}
-                            className={cn("shrink-0 opacity-50 transition-transform duration-200", open && "rotate-90")}
-                        />
-                    </button>
-                    {open ? (
-                        <div
-                            className="pl-1"
-                            onClick={(event) => event.stopPropagation()}
-                            onKeyDown={(event) => event.stopPropagation()}
-                        >
-                            <FileTree files={card.reads ?? []} />
-                        </div>
-                    ) : null}
-                </div>
-            ) : null}
-            {!reviewing && (card.reads?.length ?? 0) > 0 ? (
-                <div
-                    onClick={(event) => event.stopPropagation()}
-                    onKeyDown={(event) => event.stopPropagation()}
-                >
-                    <FileTree files={card.reads ?? []} />
-                </div>
+                <span className="flex w-full items-center gap-2 py-0.5 text-sm font-medium text-text-secondary">
+                    <Icon icon={Sparkle20Filled} className="shrink-0 text-text-secondary" />
+                    <span className="min-w-0 flex-1 truncate">Reviewing changes...</span>
+                    <span className="shrink-0 tabular-nums text-text-muted">{clockLabel(card)}</span>
+                </span>
             ) : null}
         </div>
     );

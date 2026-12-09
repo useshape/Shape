@@ -654,6 +654,11 @@ pub(super) async fn tool_render_design_previews(args: &Value, ctx: &ToolCtx<'_>)
             String::new(),
             "The user stopped before picking a preview. Continue with a reasonable default and do not show the same gallery again.".to_string(),
         ),
+        Some(payload) if payload == "__timeout__" => (
+            "skipped".to_string(),
+            String::new(),
+            format!("The design pick was not answered. {}", super::common::APPROVAL_MOVED_ON),
+        ),
         Some(payload) if payload == "__skipped__" => {
             (
                 "skipped".to_string(),

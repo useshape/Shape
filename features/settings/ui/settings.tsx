@@ -367,10 +367,10 @@ function GitSettings({ settings }: { settings: ShapeSettings }) {
             <SettingRow title="Inline Git Blame">
                 <SettingSwitch checked={g.blame.enabled} onChange={(v) => updateSettingSection("git", { blame: { enabled: v } })} />
             </SettingRow>
-            <SettingRow title="Commit attribution" description="Add Shape as a co-author.">
+            <SettingRow title="Commit attribution" description="Add Shape Code as a co-author.">
                 <SettingSwitch checked={g.commitAttribution !== false} onChange={(v) => updateSettingSection("git", { commitAttribution: v })} />
             </SettingRow>
-            <SettingRow title="Pull request attribution" description="Add a Shape line to new pull requests.">
+            <SettingRow title="Pull request attribution" description="Add a Shape Code line to new pull requests.">
                 <SettingSwitch checked={g.prAttribution !== false} onChange={(v) => updateSettingSection("git", { prAttribution: v })} />
             </SettingRow>
         </SettingSection>

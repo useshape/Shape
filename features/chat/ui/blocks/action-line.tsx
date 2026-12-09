@@ -130,6 +130,7 @@ export function ActionLine({
     const row = (
             <Tag
                 type={interactive ? "button" : undefined}
+                data-no-drag=""
                 title={title}
                 onClick={
                     hasMenu
@@ -189,7 +190,7 @@ export function ActionLine({
     return (
         <div className="w-full min-w-0">
             {hasMenu ? (
-                <DropdownMenu modal={false}>
+                <DropdownMenu>
                     <DropdownMenuTrigger asChild>{row}</DropdownMenuTrigger>
                     {menu}
                 </DropdownMenu>

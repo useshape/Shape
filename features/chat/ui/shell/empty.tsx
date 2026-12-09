@@ -13,9 +13,6 @@ import { Checkmark20Regular } from "@fluentui/react-icons/headless/svg/checkmark
 import { useProjectState } from "@/lib/backend";
 import { fetchPlugins, peekPluginsCache, subscribePlugins, type PluginRow } from "@/lib/plugins/api";
 import { getRepoName } from "@/lib/workspace/repo-history";
-import { getCatalogModels, useShapeCatalog } from "@/lib/catalog/store";
-import { resolveChatModels } from "@/lib/settings/models";
-import { providerIcon } from "@/lib/ui/provider-icon";
 import {
     setWorkspaceMode,
     useWorkspaceMode,
@@ -28,27 +25,15 @@ const HOME_CARD_MEDIA = {
     generateSvg: "/home/svg.png",
 } as const;
 
-export function ChatEmptyState({ modelId }: { modelId?: string }) {
+export function ChatEmptyState(_props: { modelId?: string }) {
     const modeId = useWorkspaceMode();
     const { project_path } = useProjectState();
-    const folder = modeId === "Code" && project_path ? getRepoName(project_path) : null;
-    useShapeCatalog();
-    const modelName = (() => {
-        if (!modelId || modelId === "auto") return "Auto";
-        const found = resolveChatModels(getCatalogModels()).find((model) => model.id === modelId);
-        return found?.name ?? modelId.split("/").pop() ?? "Model";
-    })();
+    const folder = modeId === "Code" && project_path ? getRepoName(project_path) : "this project";
 
     return (
         <div className="flex w-full items-center justify-center px-2">
-            <h1 className="flex min-w-0 flex-wrap items-baseline justify-center gap-x-2 pb-10 text-3xl font-normal leading-[1.2] text-text-primary">
-                <span>What&apos;s next on the agenda for</span>
-                {folder ? <span>{folder}</span> : null}
-                <span>with</span>
-                <span className="inline-flex items-center gap-1.5">
-                    {providerIcon(modelId || "auto", 22)}
-                    <span>{modelName}</span>
-                </span>
+            <h1 className="max-w-3xl text-balance pb-10 text-center text-[25px] font-normal leading-[1.2] text-text-primary">
+                What&apos;s the next big thing for {folder}?
             </h1>
         </div>
     );

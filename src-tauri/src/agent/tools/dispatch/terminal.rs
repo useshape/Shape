@@ -217,7 +217,7 @@ pub(super) fn intercept_file_mutation_command(command: &str, shell_automation: b
     if crate::agent::tools::desktop::command_targets_secret(&cmd_lower) {
         return Some(blocked_shell(
             command,
-            "This command targets a credential or secret file. Those stay blocked in the shell.",
+            "This command targets an environment or credential file. Read an environment file with read_file, which asks first and hides values. Other secrets stay closed.",
         ));
     }
 
@@ -617,6 +617,17 @@ pub(super) async fn run_git_commit_with_approval(
                 side_effect: None,
             }
         }
+        ApprovalDecision::TimedOut => {
+            emit_command_resolved(ctx, &cmd_id, false);
+            ToolOutcome {
+                tool_result: format!("The commit was not approved. {}", super::common::APPROVAL_MOVED_ON),
+                ui_chunk: format!(
+                    "\n<terminal_command status=\"rejected\" id=\"{}\">{}\n</terminal_command>\n",
+                    cmd_id, preview
+                ),
+                side_effect: None,
+            }
+        }
         ApprovalDecision::Cancelled => ToolOutcome {
             tool_result: "Turn was cancelled while waiting for commit approval.".to_string(),
             ui_chunk: format!(
@@ -673,6 +684,17 @@ pub(super) async fn run_with_approval(command: &str, reason: &str, ctx: &ToolCtx
                     "Command '{}' was rejected by the user. Do NOT retry it or attempt an equivalent command. Continue the task without it, or ask the user how to proceed.",
                     command
                 ),
+                ui_chunk: format!(
+                    "\n<terminal_command status=\"rejected\" id=\"{}\">{}\n</terminal_command>\n",
+                    cmd_id, command
+                ),
+                side_effect: None,
+            }
+        }
+        ApprovalDecision::TimedOut => {
+            emit_command_resolved(ctx, &cmd_id, false);
+            ToolOutcome {
+                tool_result: format!("Command '{command}' was not approved. {}", super::common::APPROVAL_MOVED_ON),
                 ui_chunk: format!(
                     "\n<terminal_command status=\"rejected\" id=\"{}\">{}\n</terminal_command>\n",
                     cmd_id, command

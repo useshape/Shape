@@ -10,7 +10,7 @@ use crate::agent::tools::files;
 
 use super::common::{
     blocked_outcome, error_outcome, escape_xml_attr, escape_xml_text, get_str,
-    is_read_only_mode, ApprovalDecision,
+    is_read_only_mode, ApprovalDecision, APPROVAL_MOVED_ON, APPROVAL_WAIT,
 };
 use super::{SideEffect, ToolCtx, ToolOutcome};
 
@@ -24,6 +24,14 @@ pub(super) fn tool_read_file(args: &Value, ctx: &ToolCtx<'_>) -> ToolOutcome {
 
     if let Some(image) = files::read_image_for_model(&path, ctx.project_path) {
         return image_read_outcome(&path, image, ctx.conversation_id.as_deref());
+    }
+
+    if std::path::Path::new(&path)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .is_some_and(crate::agent::security::paths::is_env_file_name)
+    {
+        return read_env_file_outcome(&path, start, end, ctx);
     }
 
     let res = if let (Some(s), Some(e)) = (start, end) {
@@ -308,68 +316,215 @@ pub(super) fn tool_show_files(args: &Value, ctx: &ToolCtx<'_>) -> ToolOutcome {
     }
 }
 
-pub(super) fn tool_request_access(args: &Value, ctx: &ToolCtx<'_>) -> ToolOutcome {
-    let title = args
-        .get("title")
-        .and_then(|v| v.as_str())
-        .unwrap_or("Grant access for this task?")
-        .trim();
-    let title = plain(&title);
+pub(super) async fn tool_request_access(args: &Value, ctx: &ToolCtx<'_>) -> ToolOutcome {
     let reason = args
         .get("reason")
         .and_then(|v| v.as_str())
-        .unwrap_or("The agent needs permission the current settings do not allow.")
+        .unwrap_or("This task needs a permission that is not on yet.")
         .trim();
     let reason = plain(&reason);
     let raw_scope = args.get("scope").and_then(|v| v.as_str()).unwrap_or("repo").trim();
-    let scope = match raw_scope {
-        "write" | "shell" | "network" | "computer" | "browse" | "repo" => raw_scope,
-        _ => "repo",
-    };
-    let mut can = string_list(args, "can");
-    let mut cant = string_list(args, "cant");
-    if can.is_empty() {
-        can = match scope {
-            "shell" => vec!["Run commands in this repository".to_string()],
-            "network" => vec!["Open network connections from commands in this repository".to_string()],
-            "computer" => vec!["Inspect windows and the screen".to_string()],
-            "browse" => vec!["Browse pages in the app".to_string()],
-            "write" => vec!["Edit files in this repository".to_string()],
-            _ => vec![
-                "Read and edit files in this repository".to_string(),
-                "Run validation commands".to_string(),
-            ],
-        };
-    }
-    if cant.is_empty() {
-        cant.push("Access anything outside this repository".to_string());
-    }
-    let mut body = reason;
-    body.push('\n');
-    for line in &can {
-        body.push_str("can: ");
-        body.push_str(line);
-        body.push('\n');
-    }
-    for line in &cant {
-        body.push_str("cant: ");
-        body.push_str(line);
-        body.push('\n');
-    }
-    let id = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis())
-        .unwrap_or(0);
+    let scope = normalize_access_scope(raw_scope);
+    let label = access_scope_label(&scope);
+    let id = format!("access-{}", uuid::Uuid::new_v4());
     let ui = format!(
-        "\n<access_request id=\"access-{id}\" title=\"{}\" scope=\"{scope}\">\n{body}</access_request>\n",
-        escape_xml_attr(&title),
+        "\n<access_request id=\"{}\" title=\"{}\" scope=\"{}\">\n{}</access_request>\n",
+        escape_xml_attr(&id),
+        escape_xml_attr(label),
+        escape_xml_attr(&scope),
+        escape_xml_text(&reason),
     );
     ctx.emit_ui_token(&ui);
+    streaming::emit_chat_status(
+        ctx.app_handle,
+        json!({ "phase": "approval", "label": format!("Waiting for {label}") }),
+    );
+
+    let decision = wait_for_access(&id, ctx).await;
+    let _ = ctx.app_handle.emit(
+        "agent-access-resolved",
+        json!({
+            "id": id,
+            "granted": matches!(decision, ApprovalDecision::Approved),
+            "timedOut": matches!(decision, ApprovalDecision::TimedOut),
+        }),
+    );
+
+    let tool_result = match decision {
+        ApprovalDecision::Approved => {
+            apply_access_grant(ctx, &scope);
+            let extra = if scope == "env" {
+                " Names only. Values stay hidden until they grant environment values."
+            } else if scope == "env_values" {
+                " Values are visible for the rest of this task."
+            } else {
+                ""
+            };
+            format!("Granted {label} for the rest of this task.{extra} Continue. Do not ask for this again this task.")
+        }
+        ApprovalDecision::Rejected => format!(
+            "The user denied {label}. If the task can continue without it, do that. If it cannot, try another approach or stop and tell the user what is still waiting. Do not ask for this same access again."
+        ),
+        ApprovalDecision::TimedOut => format!("{label} was not granted. {APPROVAL_MOVED_ON}"),
+        ApprovalDecision::Cancelled => "Turn was cancelled while waiting for access.".to_string(),
+    };
     ToolOutcome {
-        tool_result: "Asked the user with an access card. Stop this turn. Do not retry the blocked action until they grant it.".to_string(),
+        tool_result,
         ui_chunk: ui,
         side_effect: None,
     }
+}
+
+fn normalize_access_scope(scope: &str) -> String {
+    match scope.trim().to_ascii_lowercase().as_str() {
+        "write" | "shell" | "network" | "computer" | "browse" | "repo" | "env" | "env_values" => {
+            scope.trim().to_ascii_lowercase()
+        }
+        "environment" | "dotenv" => "env".to_string(),
+        "secrets" | "env_value" | "values" => "env_values".to_string(),
+        _ => "repo".to_string(),
+    }
+}
+
+fn access_scope_label(scope: &str) -> &'static str {
+    match scope {
+        "write" => "Write access",
+        "shell" => "Shell access",
+        "network" => "Network access",
+        "computer" => "Computer access",
+        "browse" => "Browser access",
+        "env" => "Environment names",
+        "env_values" => "Environment values",
+        _ => "Repository access",
+    }
+}
+
+async fn wait_for_access(id: &str, ctx: &ToolCtx<'_>) -> ApprovalDecision {
+    let started = std::time::Instant::now();
+    loop {
+        if let Ok(mut decisions) = ctx.agent_state.access_decisions.lock() {
+            if let Some(granted) = decisions.remove(id) {
+                return if granted {
+                    ApprovalDecision::Approved
+                } else {
+                    ApprovalDecision::Rejected
+                };
+            }
+        }
+        if ctx.cancel.is_cancelled() {
+            return ApprovalDecision::Cancelled;
+        }
+        if started.elapsed() >= APPROVAL_WAIT {
+            return ApprovalDecision::TimedOut;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+    }
+}
+
+fn apply_access_grant(ctx: &ToolCtx<'_>, scope: &str) {
+    let mut policy = ctx
+        .agent_state
+        .turn_policy_for(ctx.conversation_id.as_deref());
+    match scope {
+        "write" => policy.require_edit_approval = false,
+        "shell" => {
+            policy.auto_run_mode = crate::agent::models::AutoRunMode::Auto;
+            policy.shell_automation = true;
+        }
+        "network" => {
+            policy.auto_run_mode = crate::agent::models::AutoRunMode::Auto;
+            policy.shell_automation = true;
+            policy.network_commands = crate::agent::models::NetworkPolicy::Ask;
+        }
+        "computer" => policy.computer_use = true,
+        "browse" => policy.browse_enabled = true,
+        "env" => policy.env_keys = true,
+        "env_values" => {
+            policy.env_keys = true;
+            policy.env_values = true;
+        }
+        _ => {
+            policy.require_edit_approval = false;
+            policy.auto_run_mode = crate::agent::models::AutoRunMode::Auto;
+            policy.shell_automation = true;
+        }
+    }
+    if let Some(id) = ctx.conversation_id.as_deref().filter(|s| !s.is_empty()) {
+        ctx.agent_state.set_turn_policy_for(id, policy);
+    } else {
+        ctx.agent_state.set_turn_policy(policy);
+    }
+}
+
+fn read_env_file_outcome(
+    path: &str,
+    start: Option<usize>,
+    end: Option<usize>,
+    ctx: &ToolCtx<'_>,
+) -> ToolOutcome {
+    let policy = ctx
+        .agent_state
+        .turn_policy_for(ctx.conversation_id.as_deref());
+    if !policy.env_keys && !policy.env_values {
+        return ToolOutcome {
+            tool_result: "BLOCKED: environment files stay closed until this task grants them. Call request_access with scope env and wait for it to return, then read the file again. That grant lasts for the rest of this task and shows names only, like OPENROUTER_API=. Values need a separate request_access with scope env_values. No setting opens an environment file.".to_string(),
+            ui_chunk: "\n<tool_result>\n[read_file] BLOCKED: environment file needs access\n</tool_result>\n".to_string(),
+            side_effect: None,
+        };
+    }
+    let target = match crate::agent::security::paths::validate_env_read_path(path, ctx.project_path) {
+        Ok(p) => p,
+        Err(e) => return error_outcome("read_file", &e.to_string()),
+    };
+    if !target.exists() {
+        return error_outcome("read_file", &format!("File '{path}' does not exist"));
+    }
+    let raw = match std::fs::read_to_string(&target) {
+        Ok(text) => text,
+        Err(e) => return error_outcome("read_file", &e.to_string()),
+    };
+    let reveal = policy.env_values;
+    let text = if reveal {
+        raw
+    } else {
+        crate::agent::security::paths::redact_env_values(&raw)
+    };
+    let numbered = numbered_slice(&text, start, end, path);
+    let note = if reveal {
+        "Environment values were granted for this task."
+    } else {
+        "Names only. Values are hidden. Call request_access with scope env_values to see them. That also needs an explicit grant, and no setting turns it on."
+    };
+    let display = path.replace('\\', "/");
+    ToolOutcome {
+        tool_result: format!("{numbered}\n{note}"),
+        ui_chunk: format!(
+            "\n<cat file=\"{}\">{}</cat>\n",
+            escape_xml_attr(&display),
+            escape_xml_text(&numbered)
+        ),
+        side_effect: None,
+    }
+}
+
+fn numbered_slice(content: &str, start: Option<usize>, end: Option<usize>, path: &str) -> String {
+    let lines: Vec<&str> = content.lines().collect();
+    if lines.is_empty() {
+        return format!("File {path} is empty");
+    }
+    let start_line = start.unwrap_or(1).max(1);
+    let end_line = end.unwrap_or(lines.len()).max(start_line);
+    let from = start_line.saturating_sub(1).min(lines.len().saturating_sub(1));
+    let to = end_line.min(lines.len());
+    if from >= to {
+        return format!("File {path} has no lines in that range");
+    }
+    lines[from..to]
+        .iter()
+        .enumerate()
+        .map(|(i, line)| format!("{}|{}", from + i + 1, line))
+        .collect::<Vec<_>>()
+        .join("\n")
 }
 
 pub(super) async fn tool_save_media(args: &Value, ctx: &ToolCtx<'_>) -> ToolOutcome {
@@ -549,9 +704,10 @@ fn decode_attached_image(content: &str, name_lc: &str) -> Option<Vec<u8>> {
     None
 }
 
-/// Wait until the user approves/rejects a staged edit, or the turn is
-/// cancelled. Same no-timeout contract as command approvals.
+/// Wait until the user approves or rejects a staged edit, the turn is
+/// cancelled, or five minutes pass.
 pub(super) async fn wait_for_edit_decision(edit_id: &str, ctx: &ToolCtx<'_>) -> ApprovalDecision {
+    let started = std::time::Instant::now();
     loop {
         if let Ok(mut decisions) = ctx.agent_state.edit_decisions.lock() {
             if let Some(approved) = decisions.remove(edit_id) {
@@ -585,6 +741,9 @@ pub(super) async fn wait_for_edit_decision(edit_id: &str, ctx: &ToolCtx<'_>) -> 
                 return ApprovalDecision::Cancelled;
             }
             return ApprovalDecision::Rejected;
+        }
+        if started.elapsed() >= APPROVAL_WAIT {
+            return ApprovalDecision::TimedOut;
         }
         tokio::time::sleep(std::time::Duration::from_millis(150)).await;
     }
@@ -671,6 +830,23 @@ pub(super) async fn gate_edit_approval(
                     "The user rejected this edit to '{}'. The file was NOT changed. Do NOT retry the same edit. Continue without it, or ask the user how to proceed.",
                     target
                 ),
+                ui_chunk: edit_pending_chunk(
+                    &edit_id,
+                    target,
+                    "rejected",
+                    &resolved.original_content,
+                    &resolved.merged_content,
+                ),
+                side_effect: None,
+            })
+        }
+        ApprovalDecision::TimedOut => {
+            let _ = ctx.app_handle.emit(
+                "agent-edit-resolved",
+                json!({ "id": edit_id, "approved": false }),
+            );
+            Err(ToolOutcome {
+                tool_result: format!("The edit to '{target}' was not approved. {APPROVAL_MOVED_ON}"),
                 ui_chunk: edit_pending_chunk(
                     &edit_id,
                     target,

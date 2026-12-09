@@ -8,7 +8,7 @@ use std::process::Command;
 use std::str;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-const SHAPE_ATTRIBUTION: &str = "Co-authored-by: Shape <shape@useshape.org>";
+const SHAPE_ATTRIBUTION: &str = "Co-authored-by: Shape Code <shape@useshape.org>";
 static COMMIT_ATTRIBUTION: AtomicBool = AtomicBool::new(true);
 
 pub fn set_commit_attribution(enabled: bool) {

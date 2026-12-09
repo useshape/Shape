@@ -246,7 +246,6 @@ Continue with other files or answer from what you already have.",
     )
 }
 
-#[cfg(test)]
 fn looks_like_premature_success(content: &str) -> bool {
     let t = content.to_ascii_lowercase();
     t.contains("all tests pass")
@@ -254,6 +253,290 @@ fn looks_like_premature_success(content: &str) -> bool {
         || t.contains("complete and tested")
         || (t.contains("is complete") && t.contains("test"))
         || (t.contains("verified") && (t.contains("payload") || t.contains("behaviors")))
+}
+
+const NUDGE_PREMATURE: &str = "Do not claim this is done. No tool result in this turn shows the check passing. \
+Run the check and read its output, or say what is still unverified. Do not repeat a call you already made.";
+
+/// Same arguments three times in one turn is a loop, even when other calls sit between them.
+fn note_repeat(counts: &mut HashMap<String, usize>, key: &str) -> bool {
+    let n = counts.entry(key.to_string()).or_insert(0);
+    *n += 1;
+    *n >= 3
+}
+
+fn user_words(text: &str) -> &str {
+    text.split("<turn_context>").next().unwrap_or(text)
+}
+
+fn request_text(messages: &[Value]) -> String {
+    let mut found = String::new();
+    for msg in messages {
+        if msg.get("role").and_then(|r| r.as_str()) != Some("user") {
+            continue;
+        }
+        let Some(text) = msg.get("content").and_then(|c| c.as_str()) else {
+            continue;
+        };
+        let words = user_words(text).trim();
+        if words.is_empty() || is_injected_nudge(words) {
+            continue;
+        }
+        found = words.to_string();
+    }
+    found
+}
+
+fn is_injected_nudge(text: &str) -> bool {
+    let t = text.trim_start();
+    t.starts_with("Stop calling tools")
+        || t.starts_with("Do not stop")
+        || t.starts_with("Do not claim")
+        || t.starts_with("Continue the task")
+        || t.starts_with("You described a patch")
+        || t.starts_with("You thought but")
+        || t.starts_with("You've done a lot")
+        || t.starts_with("Stop repeating")
+        || t.starts_with("The last reply was cut")
+        || t.starts_with("The last command")
+        || t.starts_with("Enough research")
+}
+
+fn named_request_paths(text: &str) -> Vec<String> {
+    const EXTS: &[&str] = &[
+        "rs", "ts", "tsx", "js", "jsx", "py", "go", "md", "json", "toml", "css", "scss", "html",
+        "vue", "svelte", "sql", "yml", "yaml", "txt", "mjs", "cjs",
+    ];
+    let mut out = Vec::new();
+    for raw in text.split(|c: char| {
+        c.is_whitespace() || matches!(c, ',' | ';' | '(' | ')' | '"' | '\'' | '`' | '<' | '>' | '[' | ']')
+    }) {
+        let token = raw.trim_matches(|c: char| matches!(c, '.' | ':' | '?' | '!' | '*' | '#'));
+        if token.len() < 3 || token.len() > 240 || token.contains("://") {
+            continue;
+        }
+        let ext = token.rsplit('.').next().unwrap_or("");
+        let file = token.contains('/') || token.contains('\\');
+        if !file && !EXTS.contains(&ext) {
+            continue;
+        }
+        out.push(token.replace('\\', "/"));
+    }
+    out.sort();
+    out.dedup();
+    out
+}
+
+fn norm_path(path: &str) -> String {
+    path.replace('\\', "/")
+        .trim_start_matches("./")
+        .to_ascii_lowercase()
+}
+
+fn path_in_request(target: &str, named: &[String], allow_tests: bool) -> bool {
+    if named.is_empty() {
+        return true;
+    }
+    let target = norm_path(target);
+    let file = target.rsplit('/').next().unwrap_or(&target);
+    if allow_tests {
+        let lower = file.to_ascii_lowercase();
+        if lower.contains("test") || lower.contains("spec") {
+            return true;
+        }
+    }
+    let stem = file.rsplit_once('.').map(|(s, _)| s).unwrap_or(file);
+    named.iter().any(|named_path| {
+        let named_path = norm_path(named_path);
+        if target == named_path || target.ends_with(&format!("/{named_path}")) || named_path.ends_with(&target) {
+            return true;
+        }
+        let named_file = named_path.rsplit('/').next().unwrap_or(&named_path);
+        if file == named_file {
+            return true;
+        }
+        let named_stem = named_file.rsplit_once('.').map(|(s, _)| s).unwrap_or(named_file);
+        stem.len() >= 4 && named_stem.len() >= 4 && (stem.starts_with(named_stem) || named_stem.starts_with(stem))
+    })
+}
+
+fn narrow_change(text: &str) -> bool {
+    let t = text.to_ascii_lowercase();
+    if t.contains("refactor")
+        || t.contains("across the")
+        || t.contains("all files")
+        || t.contains("whole codebase")
+        || t.contains("everywhere")
+    {
+        return false;
+    }
+    const NARROW: &[&str] = &[
+        "typo",
+        "rename ",
+        "wording",
+        "button label",
+        "just change",
+        "just fix",
+        "just update",
+        "only change",
+        "only fix",
+        "small change",
+        "one line",
+        "this file",
+    ];
+    NARROW.iter().any(|word| t.contains(word))
+}
+
+fn write_targets(name: &str, arguments: &str) -> Vec<String> {
+    let Ok(args) = serde_json::from_str::<Value>(arguments) else {
+        return Vec::new();
+    };
+    if name == "apply_patch" {
+        let Some(input) = args.get("input").and_then(|v| v.as_str()) else {
+            return Vec::new();
+        };
+        let mut paths = Vec::new();
+        for line in input.lines() {
+            let line = line.trim();
+            for prefix in ["*** Update File:", "*** Add File:", "*** Delete File:"] {
+                if let Some(rest) = line.strip_prefix(prefix) {
+                    let path = rest.trim();
+                    if !path.is_empty() {
+                        paths.push(path.to_string());
+                    }
+                }
+            }
+        }
+        return paths;
+    }
+    if name == "rename_file" {
+        return ["old_path", "new_path"]
+            .into_iter()
+            .filter_map(|key| args.get(key).and_then(|v| v.as_str()).filter(|s| !s.is_empty()))
+            .map(|s| s.to_string())
+            .collect();
+    }
+    let key = match name {
+        "edit_file" => "target_file",
+        "create_file" | "delete_file" => "path",
+        _ => return Vec::new(),
+    };
+    args.get(key)
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.is_empty())
+        .map(|s| vec![s.to_string()])
+        .unwrap_or_default()
+}
+
+fn already_edited(target: &str, edited: &[String]) -> bool {
+    let target = norm_path(target);
+    edited.iter().any(|path| {
+        let path = norm_path(path);
+        path == target || path.ends_with(&format!("/{target}")) || target.ends_with(&format!("/{path}"))
+    })
+}
+
+fn scope_refusal(name: &str, arguments: &str, named: &[String], edited: &[String], narrow: bool, allow_tests: bool) -> Option<String> {
+    let targets = write_targets(name, arguments);
+    if targets.is_empty() {
+        return None;
+    }
+    if !named.is_empty() {
+        if let Some(bad) = targets.iter().find(|target| !path_in_request(target, named, allow_tests)) {
+            return Some(format!(
+                "BLOCKED: '{bad}' is outside the files named in the request ({}). Edit only those. If the bug is actually here, say so and stop instead of changing it.",
+                named.join(", ")
+            ));
+        }
+    }
+    if narrow && edited.len() >= 2 && targets.iter().any(|target| !already_edited(target, edited)) {
+        return Some(
+            "BLOCKED: this was a small change and two files are already edited. Do not open more. Reply with what changed, or name the blocker."
+                .to_string(),
+        );
+    }
+    None
+}
+
+fn concrete_check(name: &str, arguments: &str, content: &str) -> bool {
+    if tool_result_looks_failed(content)
+        || content.starts_with("BLOCKED:")
+        || content.starts_with("ERROR:")
+        || content.starts_with("FAIL")
+    {
+        return false;
+    }
+    match name {
+        "check_done" => content.starts_with("PASS"),
+        "read_lints" => {
+            let lower = content.to_ascii_lowercase();
+            content.len() > 8
+                && (lower.contains("no error")
+                    || lower.contains("0 error")
+                    || lower.contains("no diagnostic")
+                    || (!lower.contains("error") && !lower.contains("warning")))
+        }
+        "run_terminal" => {
+            let command = serde_json::from_str::<Value>(arguments)
+                .ok()
+                .and_then(|v| v.get("command").and_then(|c| c.as_str()).map(|s| s.to_ascii_lowercase()))
+                .unwrap_or_default();
+            const MARKERS: &[&str] = &[
+                "test", "lint", "pytest", "cargo", "vitest", "jest", "go test", "tsc", "ruff", "clippy",
+            ];
+            content.len() > 12 && MARKERS.iter().any(|marker| command.contains(marker))
+        }
+        _ => false,
+    }
+}
+
+fn remember_edit(edited: &mut Vec<String>, path: &str, project: &str) {
+    let shown = display_path(path, project);
+    if !shown.is_empty() && !already_edited(&shown, edited) {
+        edited.push(shown);
+    }
+}
+
+fn display_path(path: &str, project: &str) -> String {
+    let norm = path.replace('\\', "/");
+    let root = project.replace('\\', "/");
+    norm.strip_prefix(&root)
+        .unwrap_or(&norm)
+        .trim_start_matches('/')
+        .to_string()
+}
+
+fn recovery_text(edited: &[String], last_failure: &str) -> String {
+    let mut out = String::from(
+        "Stopped so this turn does not keep repeating and spending usage.\n",
+    );
+    if edited.is_empty() {
+        out.push_str("No files were changed.\n");
+    } else {
+        out.push_str("Files touched: ");
+        out.push_str(&edited.join(", "));
+        out.push_str(".\nRestore this message to undo those files.\n");
+    }
+    let line: String = last_failure
+        .lines()
+        .find(|line| !line.trim().is_empty())
+        .unwrap_or("")
+        .chars()
+        .take(180)
+        .collect();
+    if !line.trim().is_empty() {
+        out.push_str("Last problem: ");
+        out.push_str(line.trim());
+        out.push_str(".\n");
+    }
+    out.push_str("Say continue to pick up from here, or say what to change.");
+    out
+}
+
+fn note_failure(last_failure: &mut String, content: &str) {
+    if tool_result_looks_failed(content) || content.starts_with("ERROR:") || content.starts_with("BLOCKED:") {
+        *last_failure = content.to_string();
+    }
 }
 
 /// Model often narrates the next step ("Let me try the edit again") as plain text
@@ -266,7 +549,18 @@ fn looks_like_incomplete_work(content: &str) -> bool {
         return false;
     }
     const MARKERS: &[&str] = &[
-        "let me ",
+        "let me check",
+        "let me look",
+        "let me read",
+        "let me try",
+        "let me fix",
+        "let me edit",
+        "let me open",
+        "let me run",
+        "let me see",
+        "let me pull",
+        "let me find",
+        "let me grab",
         "i'll ",
         "i will ",
         "i am going to",
@@ -614,6 +908,16 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
     let mut last_round_failed = false;
     let mut truncated_retries = 0usize;
     let mut denied_paths: HashSet<String> = HashSet::new();
+    let mut call_counts: HashMap<String, usize> = HashMap::new();
+    let mut premature_nudged = false;
+    let mut saw_concrete_check = false;
+    let mut scope_blocks = 0usize;
+    let mut edited_files: Vec<String> = Vec::new();
+    let mut last_failure = String::new();
+    let request = request_text(config.api_messages);
+    let named_paths = named_request_paths(&request);
+    let narrow = narrow_change(&request);
+    let allow_test_files = request.to_ascii_lowercase().contains("test");
 
     let turn_id = config.proxy_ctx.turn_id.clone();
     let conversation_id = config.proxy_ctx.conversation_id.clone();
@@ -675,9 +979,9 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
                 "chat",
                 &format!("Hit max tool-loop iterations ({}), pausing", config.max_loops),
             );
-            final_full_response.push_str(
-                "\n\nPaused after a long stretch of tool work (safety checkpoint). Say **continue** and I’ll pick up where I left off.\n",
-            );
+            let note = format!("\n\n{}\n", recovery_text(&edited_files, &last_failure));
+            final_full_response.push_str(&note);
+            emit_turn_chat_token(&config, note.clone());
             break;
         }
         loop_count += 1;
@@ -1024,6 +1328,19 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
                 }));
                 continue;
             }
+            if !premature_nudged
+                && !saw_concrete_check
+                && looks_like_premature_success(content)
+                && !config.cancel.is_cancelled()
+            {
+                premature_nudged = true;
+                logging::info("chat", "Done claim without a passing check — asking for evidence");
+                config.api_messages.push(json!({
+                    "role": "user",
+                    "content": NUDGE_PREMATURE,
+                }));
+                continue;
+            }
             ended_with_text_completion = !content.is_empty();
             break;
         }
@@ -1194,6 +1511,10 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
                 if tool_result_looks_failed(&tool_outcome.tool_result) {
                     round_failed = true;
                 }
+                if concrete_check(&call.name, &call.arguments, &tool_outcome.tool_result) {
+                    saw_concrete_check = true;
+                }
+                note_failure(&mut last_failure, &tool_outcome.tool_result);
                 if let Some(SideEffect::FileRead { path, content }) = &tool_outcome.side_effect {
                     let abs = resolve_abs(path, config.project_path);
                     read_paths.insert(abs.clone());
@@ -1380,6 +1701,23 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
                 }
             }
 
+            if let Some(msg) = scope_refusal(
+                &call.name,
+                &call.arguments,
+                &named_paths,
+                &edited_files,
+                narrow,
+                allow_test_files,
+            ) {
+                push_tool_result(config.api_messages, &call.id, &call.name, &msg);
+                note_failure(&mut last_failure, &msg);
+                scope_blocks += 1;
+                if scope_blocks >= 2 {
+                    stuck = true;
+                }
+                continue;
+            }
+
             if call.name == "wait" {
                 wait_calls += 1;
                 if wait_calls > MAX_WAIT_CALLS_PER_TURN {
@@ -1510,6 +1848,10 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
             if content.contains(VACUOUS_VERIFY_MARKER) {
                 saw_vacuous_verification = true;
             }
+            if concrete_check(&call.name, &call.arguments, &content) {
+                saw_concrete_check = true;
+            }
+            note_failure(&mut last_failure, &content);
             if call.name == "run_terminal" && tool_result_looks_failed(&content) {
                 shell_fail_n += 1;
                 if shell_fail_n >= 4 {
@@ -1538,7 +1880,7 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
             if call_key == repeat_key {
                 repeat_n += 1;
             } else {
-                repeat_key = call_key;
+                repeat_key = call_key.clone();
                 repeat_n = 1;
             }
             let raw = tool_outcome.tool_result.as_str();
@@ -1553,7 +1895,7 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
             } else {
                 error_n = 0;
             }
-            if repeat_n >= 3 || error_n >= 3 || shell_fail_n >= 8 {
+            if repeat_n >= 3 || note_repeat(&mut call_counts, &call_key) || error_n >= 3 || shell_fail_n >= 8 {
                 stuck = true;
             }
 
@@ -1584,6 +1926,7 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
                     }
                     SideEffect::FileWritten { path, content: file_content } => {
                         wrote_files = true;
+                        remember_edit(&mut edited_files, &path, config.project_path);
                         let abs = resolve_abs(&path, config.project_path);
                         read_paths.insert(abs.clone());
                         file_cache_insert(&mut file_cache, abs.clone(), file_content);
@@ -1593,6 +1936,7 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
                     SideEffect::FilesWritten { files } => {
                         wrote_files = true;
                         for (path, file_content) in files {
+                            remember_edit(&mut edited_files, &path, config.project_path);
                             let abs = resolve_abs(&path, config.project_path);
                             read_paths.insert(abs.clone());
                             file_cache_insert(&mut file_cache, abs.clone(), file_content);
@@ -1602,6 +1946,7 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
                     }
                     SideEffect::FileDeleted { path } => {
                         wrote_files = true;
+                        remember_edit(&mut edited_files, &path, config.project_path);
                         let abs = resolve_abs(&path, config.project_path);
                         read_paths.remove(&abs);
                         edit_fail_counts.remove(&abs);
@@ -1622,19 +1967,10 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
         last_round_failed = round_failed;
 
         if stuck && !config.cancel.is_cancelled() {
-            config.api_messages.push(json!({
-                "role": "user",
-                "content": "Stop repeating that call. Reply with what you have, or name the blocker.",
-            }));
-            if !has_substantive_text(&final_full_response) {
-                force_text_response(
-                    &mut config,
-                    &mut final_full_response,
-                    &mut total_input_tokens,
-                    &mut total_output_tokens,
-                    NUDGE_CONCISE_USER_REPLY,
-                )
-                .await;
+            let note = format!("\n\n{}\n", recovery_text(&edited_files, &last_failure));
+            if !final_full_response.contains("Stopped so this turn does not keep repeating") {
+                final_full_response.push_str(&note);
+                emit_turn_chat_token(&config, note);
             }
             break;
         }
@@ -1660,6 +1996,20 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
                 config.api_messages.push(json!({
                     "role": "user",
                     "content": "The last command failed. Do not finish yet. Recover from the error or explain the blocker, then continue the task.",
+                }));
+                continue;
+            }
+            if !premature_nudged
+                && !saw_concrete_check
+                && finished_signal.as_deref().is_some_and(looks_like_premature_success)
+                && !config.cancel.is_cancelled()
+            {
+                premature_nudged = true;
+                finished_signal = None;
+                logging::info("chat", "finish claimed success without a passing check");
+                config.api_messages.push(json!({
+                    "role": "user",
+                    "content": NUDGE_PREMATURE,
                 }));
                 continue;
             }
@@ -2160,6 +2510,82 @@ mod loop_guard_tests {
         ));
         assert!(super::looks_like_premature_success("All tests pass. Every test is green."));
         assert!(!super::looks_like_premature_success("The last command failed; I will keep going."));
+    }
+
+    #[test]
+    fn named_files_reject_a_different_edit() {
+        let request = "Fix the typo in src/app.ts only";
+        let named = super::named_request_paths(request);
+        assert_eq!(named, vec!["src/app.ts".to_string()]);
+        assert!(super::path_in_request("src/app.ts", &named, false));
+        assert!(!super::path_in_request("src/unrelated.rs", &named, false));
+        let refusal = super::scope_refusal(
+            "edit_file",
+            r#"{"target_file":"src/unrelated.rs"}"#,
+            &named,
+            &[],
+            true,
+            false,
+        );
+        assert!(refusal.unwrap().contains("outside the files"));
+    }
+
+    #[test]
+    fn a_small_change_stops_after_two_files() {
+        let edited = vec!["a.ts".to_string(), "b.ts".to_string()];
+        let refusal = super::scope_refusal(
+            "edit_file",
+            r#"{"target_file":"c.ts"}"#,
+            &[],
+            &edited,
+            true,
+            false,
+        );
+        assert!(refusal.is_some());
+        assert!(super::scope_refusal(
+            "edit_file",
+            r#"{"target_file":"c.ts"}"#,
+            &[],
+            &edited,
+            false,
+            false,
+        )
+        .is_none());
+    }
+
+    #[test]
+    fn turn_context_is_not_a_file_list() {
+        let text = "Fix the parser.\n\n<turn_context>\nM src/generated.rs\n</turn_context>";
+        assert!(super::named_request_paths(super::user_words(text)).is_empty());
+    }
+
+    #[test]
+    fn identical_calls_count_across_other_work() {
+        let mut counts = std::collections::HashMap::new();
+        assert!(!super::note_repeat(&mut counts, "run_terminal\u{1}npm test"));
+        assert!(!super::note_repeat(&mut counts, "read_file\u{1}src/app.ts"));
+        assert!(!super::note_repeat(&mut counts, "run_terminal\u{1}npm test"));
+        assert!(super::note_repeat(&mut counts, "run_terminal\u{1}npm test"));
+    }
+
+    #[test]
+    fn recovery_names_the_files_and_the_restore() {
+        let text = super::recovery_text(&["src/app.ts".into()], "ERROR: search block not found");
+        assert!(text.contains("src/app.ts"));
+        assert!(text.contains("Restore this message"));
+        assert!(text.contains("search block not found"));
+        assert!(super::recovery_text(&[], "").contains("No files were changed"));
+    }
+
+    #[test]
+    fn a_passing_test_command_is_evidence() {
+        assert!(super::concrete_check(
+            "run_terminal",
+            r#"{"command":"npm test"}"#,
+            "exit code 0\n1 passed",
+        ));
+        assert!(!super::concrete_check("run_terminal", r#"{"command":"npm test"}"#, "exit code 1"));
+        assert!(!super::concrete_check("run_terminal", r#"{"command":"echo hi"}"#, "exit code 0\nhi"));
     }
 
     #[test]

@@ -6,6 +6,7 @@ import { commands } from "@/lib/backend/commands";
 import { useShapeAuth } from "@/lib/cloud/store";
 import { startPluginConnect } from "@/lib/plugins/api";
 import { ComposioHandoff } from "@/features/settings/ui/sections/composio-handoff";
+import { Button } from "@/components/ui/button";
 
 export function PluginConnectCard({
     toolkit,
@@ -26,7 +27,7 @@ export function PluginConnectCard({
     return (
         <div
             data-plugin-connect=""
-            className="flex w-full max-w-[25rem] items-center gap-3 squircle-2xl border border-border bg-transparent px-3 py-2.5"
+            className="flex w-full max-w-[25rem] items-center gap-3 squircle-2xl border border-border/20 bg-surface-3 p-3 text-text-primary"
         >
             <PluginLogo toolkit={toolkit} name={label} logo={logo} size={32} />
             <div className="min-w-0 flex-1">
@@ -35,10 +36,10 @@ export function PluginConnectCard({
                     Let {botName} use {label}
                 </div>
             </div>
-            <button
-                type="button"
+            <Button
                 disabled={busy}
-                className="h-8 shrink-0 rounded-full border border-border-subtle bg-accent px-4 text-md text-text-primary hover:bg-panel-hover disabled:opacity-50"
+                variant="default"
+                size="lg"
                 onClick={() => {
                     setBusy(true);
                     void startPluginConnect(toolkit)
@@ -48,7 +49,7 @@ export function PluginConnectCard({
                 }}
             >
                 Authorize
-            </button>
+            </Button>
             <ComposioHandoff
                 open={Boolean(url)}
                 pluginName={label}

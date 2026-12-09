@@ -750,7 +750,7 @@ export function PluginsSettingsView() {
                             >
                                 <SphereOrbit
                                     holeRef={heroHoleRef}
-                                    query={query.trim() || example}
+                                    query={query}
                                     className="absolute inset-0"
                                 />
                             </div>

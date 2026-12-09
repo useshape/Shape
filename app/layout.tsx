@@ -5,7 +5,7 @@ import "./globals.css";
 import ClientLayout from "@/app/client-layout";
 
 export const metadata: Metadata = {
-  title: "Shape",
+  title: "Shape Code",
   description: "Agent workspace",
   icons: {
     icon: "/logos/icon.png",
