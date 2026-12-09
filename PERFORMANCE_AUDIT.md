@@ -22,6 +22,10 @@ Live working-set numbers were not measured after the window removal. `bun run te
 
 `reload_main` posted `CoreWebView2.Reload` and then also ran `location.reload()`, which canceled the navigation. Connection failures now retry every 500ms for 4 seconds (`7b6125f`).
 
+## Release window
+
+Driving process 20760 did not add a new measurement. The model menu opened without a send. No working-set sample was taken.
+
 ## Not measured
 
 `npx next build` was not re-run after the tsconfig exclude. No Tauri CPU profile. No Lighthouse pass. The app is a desktop shell, not a public web page.

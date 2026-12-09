@@ -92,7 +92,7 @@ Signed-in catalog refresh did run, against mocks, not production. `tests/catalog
 
 ### Typecheck scope
 
-The Bun errors were gitignored eval fixtures under `validation/frontier-harness/tasks`, not a sourcemap leak in the app. `tsconfig.json` excludes that directory. `npx tsc --noEmit` then exited 0. That is build scope, not a product fix. `next build` was not re-run after the exclude.
+The Bun errors were gitignored eval fixtures under `validation/frontier-harness/tasks`, not a sourcemap leak in the app. `tsconfig.json` excludes that directory. `npx tsc --noEmit` exited 0 again at 9:28 PM UK. `next build` was still not re-run.
 
 ### Same-token catalog lag
 
@@ -100,7 +100,7 @@ A plan change that keeps the same token can still use the 5 minute memory cache.
 
 ### Lint
 
-`react-hooks/set-state-in-effect` on `git-manager.tsx`, `input.tsx`, and `browse-frame.tsx` is the compiler rule on effects that sync from the URL or run a timer. They were not rewritten. No incorrect state update was reproduced from them.
+`react-hooks/set-state-in-effect` on `git-manager.tsx` (four) and `browse-frame.tsx` (one) was run again at 9:30 PM UK, with 13 errors and 12 warnings across those files plus `input.tsx`. They were not rewritten. No incorrect state update was reproduced. The release window at 9:28 PM already had project `portfolio` open. Its model control showed GLM 5.3 Flash, and the model submenu still listed Shape Auto because that exe predates the free-model commit.
 
 ## Cleanup kept with the same behavior
 

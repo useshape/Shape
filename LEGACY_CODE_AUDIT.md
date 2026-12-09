@@ -18,6 +18,12 @@ What was wrong on the desktop: settings defaulted to the string `"auto"`, and th
 - `freeTierModelIds` from `/api/catalog` still appends `"auto"` and `"openrouter/auto"` after the real free ids (`website/lib/catalog/index.ts`). Desktop code must not treat the first entry of that array as the only free model.
 - Shell setting `"auto"`, package manager `"auto"`, and auto-run mode `"auto"` are real modes, not the model id. Leave them.
 
+## What the running release window showed (9:28 PM UK)
+
+Process 20760, window title Shape. Project **portfolio** was already open on **main**. The model control read **GLM 5.3 Flash Extra High**, not the word Auto. The model submenu still contains a **Shape Auto** row, then the Free Models group (DeepSeek V4 Flash first). That binary was built before `a37623d`, which drops a catalog id of `auto` from the picker. The usage chip “3% used this month (Auto)” is the monthly pool label.
+
+No message was sent. A send from this build would call `https://www.useshape.org` with GLM 5.3 Flash.
+
 ## Not removed
 
 No dead screen was deleted in this pass. A removal needs a test that behavior stays the same.

@@ -21,7 +21,11 @@ Feature folders: `features/agent`, `features/chat`, `features/editor`, `features
 
 Signed-out `/`, `/settings`, and `/git` show “Authorize your account” after auth finishes (`tests/shell.e2e.ts`). A signed-in catalog refresh and the git empty state passed against mocked `http://localhost:3000` (`tests/catalog-session.e2e.ts`, 8:21 PM). A recent folder can be listed from `shape:repo-history`. Tapping it in the browser does not open a workspace, because `set_project_path` needs the Tauri bridge (`tests/lib/project-bridge.test.ts` is local and not yet committed).
 
-The Tauri release binary `src-tauri/target/release/app.exe` was started at 9:16 PM UK (process 20760). The window was not driven. No project was opened in it, and no model call was made.
+The Tauri release binary `src-tauri/target/release/app.exe` was already running (process 20760, started 9:16 PM UK). At 9:28 PM UK the window title was Shape. It was not on the welcome screen. The open project was **portfolio**, branch **main**, chat title **New chat**. The composer was empty. The model control read **GLM 5.3 Flash Extra High**, not the word Auto. Opening that menu showed Effort and a Model submenu. The submenu lists **Shape Auto**, then Free Models (DeepSeek V4 Flash, GPT-OSS 20B, Qwen3.7 Flash, and others), then paid providers. The selected row stayed GLM 5.3 Flash. This exe was built before `a37623d`, so the menu still has the Shape Auto row that current source drops when the catalog id is `auto`.
+
+No chat was sent. The release UI talks to `https://www.useshape.org`, and the selected model is GLM 5.3 Flash, which is not the free catalog model. A send would be a production model call.
+
+The usage chip read “3% used this month (Auto)”. That is the monthly Auto pool, not the model name.
 
 ## Model selection
 

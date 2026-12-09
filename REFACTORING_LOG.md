@@ -11,3 +11,5 @@ Date: 9 December 2026, 9:15 PM UK. Each row kept behavior or replaced a legacy i
 | A 400 or 401 from the refresh endpoint signs the session out. A network error does not. | The old tokens were left in place, so the UI stayed signed in. | `tests/lib/auth-session.test.ts` |
 
 No drive-by rename of shell `"auto"`, auto-run, or the Rust proxy id.
+
+The 9:28 PM window pass did not change code. `tsc --noEmit` was clean. The `set-state-in-effect` errors were left in place.

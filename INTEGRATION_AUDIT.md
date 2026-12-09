@@ -21,6 +21,10 @@ Catalog memory is keyed by token for 5 minutes. Sign-out bumps an epoch so an in
 
 Windows links use `ShellExecuteW` (`commands::open`). The allow list is `http`, `https`, `mailto`, and `tel`.
 
+## Release window
+
+The running release build (process 20760) was already signed in as the account shown in the sidebar. It had project `portfolio` open. Model menu data came from the live catalog, not from the local website checkout. Chat send was not used, because that build’s API base is production.
+
 ## Not exercised against a live website
 
 No production token was used. Catalog e2e used a mocked account. Chat send was not called. OAuth was not completed in a browser against the local website in this pass.
