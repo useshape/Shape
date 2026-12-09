@@ -38,7 +38,8 @@ export function resolveLiveTurnKey(
     if (named) {
         if (live.has(named)) return named;
         if (isThreadConversationId(named)) return named;
-        if (live.has(pendingKey)) return pendingKey;
+        // A pending send belongs to the draft on screen, not to some other chat's tokens.
+        if (live.has(pendingKey) && isPlaceholderView(viewingId)) return pendingKey;
         return null;
     }
     if (live.size !== 1) return null;

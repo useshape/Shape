@@ -295,7 +295,9 @@ export function ChatStreamProvider({ children }: { children: React.ReactNode }) 
     const resumeLiveConversation = React.useCallback((id: string | null) => {
         if (!id) return false;
         const live = liveTurnsRef.current.get(id);
-        if (!live) return false;
+        // An empty live turn is not the chat. Resuming it skips history and
+        // leaves the empty page up.
+        if (!live || live.messages.length === 0) return false;
         viewingIdRef.current = id;
         displayedForRef.current = id;
         applyLive(live);
@@ -587,7 +589,9 @@ export function ChatStreamProvider({ children }: { children: React.ReactNode }) 
                             liveTurnsRef.current.set(key, {
                                 conversationId: convId,
                                 turnId: meta?.turnId ?? null,
-                                messages: viewingIdRef.current === convId ? messagesRef.current : [],
+                                messages: displayedForRef.current === convId
+                                    ? messagesRef.current
+                                    : (snapshotsRef.current.get(convId) ?? []),
                                 activityLabel: "Thinking",
                                 turnPhase: "thinking",
                             });

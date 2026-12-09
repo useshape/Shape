@@ -1,7 +1,6 @@
 "use client";
 
 import { Checkmark } from "@/components/ui/checkmark";
-import { ChevronRight20Regular } from "@fluentui/react-icons/headless/svg/chevron-right";
 import { Copy20Regular } from "@fluentui/react-icons/headless/svg/copy";
 import { Delete20Filled } from "@fluentui/react-icons/headless/svg/delete";
 import { Edit20Regular } from "@fluentui/react-icons/headless/svg/edit";
@@ -63,7 +62,6 @@ import {
     hydrateSubagentsFromConversations,
     resetSubagentsForParent,
     subagentDisplayTitle,
-    subscribeSubagents,
     type SubagentCard,
 } from "@/features/agent/subagents/store";
 import { listen } from "@tauri-apps/api/event";
@@ -168,7 +166,6 @@ function ChatRow({
     active,
     unread,
     color,
-    subagents,
     edge = "none",
     selecting = false,
     selected = false,
@@ -181,7 +178,6 @@ function ChatRow({
     active: boolean;
     unread: boolean;
     color: ChatColor | null;
-    subagents: SubagentCard[];
     /** Where this row sits inside a collection stack. */
     edge?: "none" | "only" | "first" | "mid" | "last";
     selecting?: boolean;
@@ -192,7 +188,6 @@ function ChatRow({
     const generating = useIsChatGenerating(id);
     const [renaming, setRenaming] = useState(false);
     const [draft, setDraft] = useState(title);
-    const nestedCount = subagents.length;
     const inputRef = useRef<HTMLInputElement>(null);
 
     useEffect(() => {
@@ -379,35 +374,6 @@ function ChatRow({
                                     </span>
                                     </span>
                                 </span>
-                                {nestedCount > 0 ? (
-                                    <DropdownMenu modal={false}>
-                                        <DropdownMenuTrigger asChild>
-                                            <button
-                                                type="button"
-                                                aria-label="Show agents"
-                                                onClick={(event) => event.stopPropagation()}
-                                                className="flex size-5 shrink-0 items-center justify-center text-text-muted"
-                                            >
-                                                <Icon icon={ChevronRight20Regular} className="icon-sm" />
-                                            </button>
-                                        </DropdownMenuTrigger>
-                                        <DropdownMenuContent side="right" align="start" sideOffset={8} className="min-w-56">
-                                            {subagents.map((card) => (
-                                                <DropdownMenuItem
-                                                    key={card.id}
-                                                    onSelect={() => {
-                                                        clearChatUnread(id);
-                                                        window.dispatchEvent(new CustomEvent("shape-open-subagent", {
-                                                            detail: { id: card.id, parentId: id },
-                                                        }));
-                                                    }}
-                                                >
-                                                    {subagentDisplayTitle(card)}
-                                                </DropdownMenuItem>
-                                            ))}
-                                        </DropdownMenuContent>
-                                    </DropdownMenu>
-                                ) : null}
                             </>
                         )}
                     </div>
@@ -430,7 +396,6 @@ function SessionRow({
     activeId,
     unread,
     color,
-    subagents,
     edge = "none",
     selecting,
     selected,
@@ -442,7 +407,6 @@ function SessionRow({
     activeId: string | null;
     unread: boolean;
     color: ChatColor | null;
-    subagents: SubagentCard[];
     edge?: "none" | "only" | "first" | "mid" | "last";
     selecting: boolean;
     selected: boolean;
@@ -457,7 +421,6 @@ function SessionRow({
             active={chat.id === activeId}
             unread={unread}
             color={color}
-            subagents={subagents}
             edge={edge}
             selecting={selecting}
             selected={selected}
@@ -494,8 +457,6 @@ export function ChatList({
         getUnreadChatIds,
         getUnreadChatIdsServer,
     );
-    const allSubagents = useSyncExternalStore(subscribeSubagents, getSubagents, getSubagents);
-
     useEffect(() => {
         setSort(loadSort());
         sidebarNamesReady = true;
@@ -525,16 +486,16 @@ export function ChatList({
     }, []);
 
     const loadChats = useCallback(async () => {
-        if (!project_path) {
-            setChats([]);
-            return;
-        }
+        if (!project_path) return;
+        const requested = project_path;
         try {
-            const next = await commands.getConversations(project_path);
+            const next = await commands.getConversations(requested);
+            if (requested !== project_path) return;
             hydrateSubagentsFromConversations(next);
             setChats(next);
         } catch {
-            setChats([]);
+            // A failed list is not an empty sidebar. Wiping it makes every
+            // chat look gone, and the next click opens a blank thread.
         }
     }, [project_path]);
 
@@ -636,7 +597,6 @@ export function ChatList({
         unread: mockOn ? mockChatIsUnread(chat.id) : unreadIds.has(chat.id),
         color: null as ChatColor | null,
         edge: "none" as const,
-        subagents: allSubagents.filter((card) => card.parentId === chat.id),
         selecting: selectedIds.length > 0,
         selected: selected.has(chat.id),
         fresh: mockOn ? false : freshChatIds.current.has(chat.id),

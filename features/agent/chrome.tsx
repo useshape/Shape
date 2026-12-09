@@ -4,8 +4,7 @@ import { PanelLeft20Filled } from "@fluentui/react-icons/headless/svg/panel-left
 import { PanelRight20Filled } from "@fluentui/react-icons/headless/svg/panel-right";
 import { Sparkle20Filled } from "@fluentui/react-icons/headless/svg/sparkle";
 
-import { useEffect, useState, type ReactNode } from "react";
-import { createPortal } from "react-dom";
+import { type ReactNode } from "react";
 import { Icon } from "@/components/ui/icon";
 
 import { cn } from "@/lib/utils";
@@ -68,6 +67,7 @@ export function ChromeIconButton({
     disabled,
     active,
     collapsed,
+    plain,
     side,
     children,
 }: {
@@ -76,6 +76,8 @@ export function ChromeIconButton({
     disabled?: boolean;
     active?: boolean;
     collapsed?: boolean;
+    /** Icon only, so it can sit inside a shared rounded group. */
+    plain?: boolean;
     side?: "top" | "right" | "bottom" | "left";
     children: ReactNode;
 }) {
@@ -87,7 +89,12 @@ export function ChromeIconButton({
                 aria-pressed={active}
                 disabled={disabled}
                 onClick={onClick}
-                className={cn(chromeChipClass("icon", collapsed), active && "text-text-primary")}
+                className={cn(
+                    plain
+                        ? "flex size-10 shrink-0 items-center justify-center rounded-full text-text-muted press-spring hover:bg-panel-hover hover:text-text-primary disabled:pointer-events-none disabled:text-text-disabled"
+                        : chromeChipClass("icon", collapsed),
+                    active && "text-text-primary",
+                )}
             >
                 {children}
             </button>
@@ -117,28 +124,7 @@ export function AgentChrome({
     onSidebarHoverEnd?: () => void;
 }) {
     const macos = useChromeKind() === "macos";
-    const [panelSlot, setPanelSlot] = useState<HTMLElement | null>(null);
-    useEffect(() => {
-        if (!rightOpen) {
-            setPanelSlot(null);
-            return;
-        }
-        const find = () => document.getElementById("shape-workspace-chrome");
-        setPanelSlot(find());
-        const id = window.setInterval(() => {
-            const el = find();
-            if (el) {
-                setPanelSlot(el);
-                window.clearInterval(id);
-            }
-        }, 40);
-        const stop = window.setTimeout(() => window.clearInterval(id), 1500);
-        return () => {
-            window.clearInterval(id);
-            window.clearTimeout(stop);
-        };
-    }, [rightOpen]);
-    const rightToggle = showRightToggle ? (
+    const rightToggle = showRightToggle && !rightOpen ? (
         <ChromeIconButton
             label={rightOpen ? "Hide panel" : "Show panel"}
             disabled={!canToggleRight}
@@ -153,7 +139,6 @@ export function AgentChrome({
             <Icon icon={PanelLeft20Filled} />
         </ChromeIconButton>
     ) : null;
-    const parkInPanel = Boolean(panelSlot);
     return (
         <div
             className="relative z-30 flex h-titlebar shrink-0 items-stretch overflow-hidden bg-transparent transition-[padding] duration-[420ms] ease-[cubic-bezier(0.16,1,0.3,1)]"
@@ -166,13 +151,13 @@ export function AgentChrome({
                     data-sidebar-peek-toggle=""
                     className={cn(
                         "relative z-10 flex h-full shrink-0 items-center justify-center overflow-hidden transition-[width,opacity,padding] duration-[420ms] ease-[cubic-bezier(0.16,1,0.3,1)]",
-                        sidebarOpen || parkInPanel ? "w-0 p-0 opacity-0" : "w-16 opacity-100",
+                        sidebarOpen ? "w-0 p-0 opacity-0" : "w-16 opacity-100",
                     )}
                     data-no-drag
                     onMouseEnter={onSidebarHoverStart}
                     onMouseLeave={onSidebarHoverEnd}
                 >
-                    {parkInPanel ? null : sidebarButton}
+                    {sidebarOpen ? null : sidebarButton}
                 </div>
             ) : null}
             <div
@@ -182,19 +167,7 @@ export function AgentChrome({
 
             <div className="relative z-30 ml-auto flex shrink-0 items-center gap-0.5 px-1" data-no-drag>
                 <div id={AGENT_CHROME_ACTIONS_SLOT} className="flex items-center gap-0.5" />
-                {panelSlot
-                    ? createPortal(
-                        <div
-                            className="flex items-center gap-1"
-                            onMouseEnter={onSidebarHoverStart}
-                            onMouseLeave={onSidebarHoverEnd}
-                        >
-                            {sidebarButton}
-                            {rightToggle}
-                        </div>,
-                        panelSlot,
-                    )
-                    : rightToggle}
+                {rightToggle}
                 {padWindowControls && !macos ? <WindowControlsSpacer /> : null}
             </div>
         </div>

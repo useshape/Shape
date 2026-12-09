@@ -341,6 +341,15 @@ export function useChatSession() {
         setTabsReady(false);
         const key = chatTabsStorageKey(storePath);
         const switching = seenStoreRef.current !== null && seenStoreRef.current !== key;
+        // A second run for the same project must not replace the open strip
+        // with the last disk snapshot. That drops tabs that were just opened
+        // and leaves the active one on the empty draft.
+        if (!switching && tabsHydratedForRef.current === key) {
+            setTabsReady(true);
+            return () => {
+                cancelled = true;
+            };
+        }
         seenStoreRef.current = key;
         // The write effect still sees the previous tabs on this commit. Leave
         // the ref empty until this project's tabs are loaded, or those tabs
@@ -378,7 +387,7 @@ export function useChatSession() {
                 ownedIds = null;
             }
             const belongsHere = (id: string) =>
-                isEphemeralChatTabId(id) || (ownedIds !== null && ownedIds.has(id));
+                isEphemeralChatTabId(id) || ownedIds === null || ownedIds.has(id);
             const remembered = lastLaneChat(mode);
             let loadedId: string | null = null;
             if (persisted) {
@@ -425,10 +434,7 @@ export function useChatSession() {
                         setContextSummarized(false);
                     }
                 } catch {
-                    if (!cancelled) {
-                        setOpenChatTabs(dropRetiredTabs([{ id: NEW_CHAT_TAB_ID, title: "New Chat" }]));
-                        setActiveChatTabId(NEW_CHAT_TAB_ID);
-                    }
+                    // Keep the strip. One failed load is not a reason to drop every tab.
                 }
             } else if (switching) {
                 try {

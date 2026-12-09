@@ -110,7 +110,10 @@ export function ActionLine({
     const [hovered, setHovered] = useState(false);
     const isOpen = open ?? uncontrolled;
     const hasMenu = menu != null;
-    const collapsible = !hasMenu && children != null && children !== false;
+    // The turn header ("Worked", "Explored") keeps its steps outside this row
+    // and only passes open/onOpenChange. That is still a disclosure.
+    const disclosure = onOpenChange != null || open !== undefined;
+    const collapsible = !hasMenu && ((children != null && children !== false) || disclosure);
     const interactive = collapsible || Boolean(onClick) || hasMenu;
     const marks = uniqueFaviconHosts(favicons ?? []).slice(0, MARK_LIMIT);
 
@@ -197,7 +200,9 @@ export function ActionLine({
             ) : (
                 row
             )}
-            {collapsible ? <Collapse open={isOpen}>{children}</Collapse> : null}
+            {collapsible && children != null && children !== false ? (
+                <Collapse open={isOpen}>{children}</Collapse>
+            ) : null}
         </div>
     );
 }

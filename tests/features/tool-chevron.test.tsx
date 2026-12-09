@@ -26,6 +26,22 @@ describe("tool call arrows", () => {
         host = null;
     });
 
+    it("opens a header that keeps its steps outside the row", async () => {
+        let opened = false;
+        const view = await render(
+            <ActionLine action="Worked" detail="explored 2 files" open={false} onOpenChange={(next) => { opened = next; }} />,
+        );
+        root = view.root;
+        host = view.host;
+        const button = host.querySelector("button");
+        expect(button).not.toBeNull();
+        expect(host.querySelector("svg")).not.toBeNull();
+        await act(async () => {
+            button?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+        });
+        expect(opened).toBe(true);
+    });
+
     it("hides the chevron until the row is hovered", async () => {
         const view = await render(
             <ActionLine action="Read" detail="app.ts">

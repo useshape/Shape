@@ -188,10 +188,27 @@ const PANE_KINDS = [
     ["prs", "Pull requests"],
 ] as const;
 
-function TabGlyph({ tab }: { tab: WorkspaceTab }) {
-    if (tab.kind === "browser" && tab.url) return <Favicon url={tab.url} src={tab.favicon} size={16} />;
-    if (tab.kind === "file" || tab.kind === "diff") return <FileIcon name={tab.title} className="size-4" />;
-    return <Icon icon={iconFor(tab.kind)} className="text-text-muted" />;
+export function NewWorkspaceTabButton({ onNew }: { onNew: (kind: TabKind) => void }) {
+    return (
+        <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+                <button
+                    type="button"
+                    className="flex size-10 shrink-0 items-center justify-center rounded-full text-text-muted hover:bg-panel-hover hover:text-text-primary"
+                    aria-label="New tab"
+                >
+                    <Icon icon={Add20Regular} />
+                </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+                {PANE_KINDS.map(([kind, label]) => (
+                    <DropdownMenuItem key={kind} onSelect={() => onNew(kind)}>
+                        {label}
+                    </DropdownMenuItem>
+                ))}
+            </DropdownMenuContent>
+        </DropdownMenu>
+    );
 }
 
 function DockTabs({
@@ -199,7 +216,6 @@ function DockTabs({
     activeId,
     onSelect,
     onClose,
-    onNew,
     query,
     onQuery,
     className,
@@ -208,7 +224,6 @@ function DockTabs({
     activeId: string;
     onSelect: (id: string) => void;
     onClose: (id: string) => void;
-    onNew: (kind: TabKind) => void;
     query: string;
     onQuery: (value: string) => void;
     className?: string;
@@ -237,14 +252,13 @@ function DockTabs({
                                 aria-selected={active}
                                 onClick={() => onSelect(tab.id)}
                                 className={cn(
-                                    "group relative flex h-full min-w-0 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-full px-3 pr-8 text-sm",
+                                    "group relative flex h-full min-w-0 flex-1 cursor-pointer items-center justify-center rounded-full px-3 text-sm",
                                     active
                                         ? "bg-white/10 text-text-primary"
                                         : "text-text-muted hover:text-text-primary",
                                 )}
                             >
-                                <TabGlyph tab={tab} />
-                                <span className="min-w-0 truncate">{tab.title}</span>
+                                <span className="min-w-0 truncate text-center">{tab.title}</span>
                                 <button
                                     type="button"
                                     aria-label={`Close ${tab.title}`}
@@ -260,21 +274,6 @@ function DockTabs({
                         );
                     })
                 )}
-                <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                        <button type="button" className={cn(WORKBENCH_TAB_ACTION_BUTTON_CLASS, "size-10 shrink-0 rounded-full")} aria-label="New tab">
-                            <Icon icon={Add20Regular} />
-                        </button>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="end">
-                        {PANE_KINDS.map(([kind, label]) => (
-                            <DropdownMenuItem key={kind} onSelect={() => onNew(kind)}>
-                                <Icon icon={iconFor(kind)} className="size-4" />
-                                {label}
-                            </DropdownMenuItem>
-                        ))}
-                    </DropdownMenuContent>
-                </DropdownMenu>
             </div>
         </div>
     );
@@ -338,7 +337,6 @@ export function WorkspaceTabs({
                 activeId={activeId}
                 onSelect={onSelect}
                 onClose={onClose}
-                onNew={onNew}
                 query={query}
                 onQuery={onQuery ?? (() => {})}
                 className={className}
@@ -367,7 +365,6 @@ export function WorkspaceTabs({
                     ] as const
                 ).map(([kind, label]) => (
                     <DropdownMenuItem key={kind} onSelect={() => onNew(kind)}>
-                        <Icon icon={iconFor(kind)} className="size-4" />
                         {label}
                     </DropdownMenuItem>
                 ))}

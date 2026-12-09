@@ -631,7 +631,7 @@ export function AgentLayout({ children }: { children: React.ReactNode }) {
                                     : "width 420ms cubic-bezier(0.16, 1, 0.3, 1), flex-basis 420ms cubic-bezier(0.16, 1, 0.3, 1)",
                             }}
                             className={cn(
-                                "relative z-10 h-full overflow-hidden bg-sidebar",
+                                "relative z-10 h-full overflow-hidden bg-sidebar border-l border-border/30 squircle-l-3xl",
                                 !rightExpanded && "pointer-events-none",
                             )}
                             aria-hidden={!rightExpanded}
@@ -664,6 +664,7 @@ export function AgentLayout({ children }: { children: React.ReactNode }) {
                                         projectPath={project_path}
                                         expanded
                                         onExpand={() => persistWorkspace(true)}
+                                        onToggle={() => persistWorkspace(false)}
                                     />
                                 </div>
                             ) : null}

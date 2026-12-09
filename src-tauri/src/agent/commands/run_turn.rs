@@ -62,8 +62,6 @@ Plain prose; bullets only if listing distinct items. No section headers, no soft
 
 const VACUOUS_VERIFY_MARKER: &str = "A count of OK/pass lines is not verification";
 const NUDGE_FALSE_GREEN: &str = "Do not stop. Those checks did not prove the bugs are gone. Print the actual leftover output of each case (raw markup, return value, or stderr — not a count of OK). Then edit only the lines that still fail, with a small SEARCH/REPLACE. Do not rewrite the whole file.";
-const NUDGE_CONTINUE_OR_FINISH: &str = "Continue the task. If you still need to read or edit files, \
-call the appropriate tools now. If the work is done, reply to the user in plain prose (finish is optional).";
 
 const NUDGE_IMPLEMENT_THE_PATCH: &str = "You described a patch or plan. That is not the work. \
 Call create_file, apply_patch, or edit_file now and implement what the user asked for. \
@@ -537,77 +535,6 @@ fn note_failure(last_failure: &mut String, content: &str) {
     if tool_result_looks_failed(content) || content.starts_with("ERROR:") || content.starts_with("BLOCKED:") {
         *last_failure = content.to_string();
     }
-}
-
-/// Model often narrates the next step ("Let me try the edit again") as plain text
-/// and then the turn ends because text-without-tools is treated as completion.
-/// Only the tail counts — a finished answer that mentions "I'll implement…" mid-body
-/// is not unfinished, and nudging it makes the model repeat the whole reply.
-fn looks_like_incomplete_work(content: &str) -> bool {
-    let trimmed = content.trim();
-    if trimmed.is_empty() {
-        return false;
-    }
-    const MARKERS: &[&str] = &[
-        "let me check",
-        "let me look",
-        "let me read",
-        "let me try",
-        "let me fix",
-        "let me edit",
-        "let me open",
-        "let me run",
-        "let me see",
-        "let me pull",
-        "let me find",
-        "let me grab",
-        "i'll ",
-        "i will ",
-        "i am going to",
-        "i'm going to",
-        "try again",
-        "edit again",
-        "need to read",
-        "need to edit",
-        "going to ",
-        "i should ",
-        "one more",
-        "once more",
-        "retry",
-        "next i ",
-        "i can try",
-        "let's ",
-        "installing",
-        "next i'll",
-        "i'll install",
-        "i'll add",
-        "i'll update",
-        "i'll rebuild",
-        "continuing",
-        "working on",
-        "still need",
-        "hang on",
-        "one sec",
-        "give me a moment",
-    ];
-    let last_line = trimmed
-        .lines()
-        .rev()
-        .find(|line| !line.trim().is_empty())
-        .unwrap_or(trimmed)
-        .trim()
-        .to_lowercase();
-    if !MARKERS.iter().any(|m| last_line.contains(m)) {
-        return false;
-    }
-    // A long finished write-up can mention "I'll implement…" in a step. Only treat
-    // it as unfinished when the last line is a short next-step pledge.
-    let chars = trimmed.chars().count();
-    let ends_complete = matches!(trimmed.as_bytes().last(), Some(b'.' | b'!' | b'?' | b'`'));
-    if chars >= 280 && ends_complete && last_line.chars().count() >= 80 {
-        return false;
-    }
-    true
 }
 
 fn looks_like_patch_plan_stall(content: &str) -> bool {
@@ -1278,8 +1205,14 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
                 continue;
             }
             let content = outcome.content.trim();
-            // Models often narrate the next tool step as prose ("Let me try the edit
-            // again") and stop. Nudge once so the turn does not die mid-task.
+            // A reply with text and no tool call is the end of the turn.
+            // OpenAI's runner, Claude Code, and OpenCode all stop on that
+            // structure: no tool call means the model handed the turn back.
+            // Claude looks at the content blocks, not stop_reason. OpenCode
+            // keeps going only when the message still has tool parts, even if
+            // the provider said "stop". None of them read the sentence.
+            // A failed tool and a cut-off reply are handled above from the
+            // tool result and finish_reason, not from the prose.
             if saw_vacuous_verification
                 && !false_green_nudged
                 && !config.cancel.is_cancelled()
@@ -1306,25 +1239,14 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
             }
             if !incomplete_text_nudged
                 && !config.cancel.is_cancelled()
-                && (
-                    (loop_count > 1 && looks_like_incomplete_work(content))
-                    || (!wrote_files && looks_like_patch_plan_stall(content))
-                )
+                && !wrote_files
+                && looks_like_patch_plan_stall(content)
             {
                 incomplete_text_nudged = true;
-                logging::info(
-                    "chat",
-                    "Text-only reply looks unfinished — nudging model to continue or finish",
-                );
+                logging::info("chat", "Patch plan was not applied — asking for the edit");
                 config.api_messages.push(json!({
                     "role": "user",
-                    "content": if last_round_failed {
-                        "The last command failed. Do not stop. Read the error, adjust, and continue the task (or explain the blocker if you are genuinely stuck)."
-                    } else if looks_like_patch_plan_stall(content) {
-                        NUDGE_IMPLEMENT_THE_PATCH
-                    } else {
-                        NUDGE_CONTINUE_OR_FINISH
-                    },
+                    "content": NUDGE_IMPLEMENT_THE_PATCH,
                 }));
                 continue;
             }
@@ -2444,21 +2366,6 @@ mod file_cache_tests {
 #[cfg(test)]
 mod reply_dedupe_tests {
     use super::*;
-
-    #[test]
-    fn finished_howto_with_ill_is_not_incomplete() {
-        let body = "\
-This IDE has a few modes, and design work lives in Visual mode.\n\
-1. Switch modes via the mode selector.\n\
-2. In Visual mode, design-adjacent things become available.\n\
-3. Tell me what you want changed and I'll implement it following your existing UI patterns, then you can see it in the preview.";
-        assert!(!looks_like_incomplete_work(body));
-    }
-
-    #[test]
-    fn trailing_let_me_is_incomplete() {
-        assert!(looks_like_incomplete_work("Found the bug. Let me try the edit again"));
-    }
 
     #[test]
     fn patch_plan_prose_is_a_stall() {

@@ -31,19 +31,19 @@ export function SentFileCard({
     const canDownload = Boolean(src.trim());
 
     return (
-        <div className="group/file my-2 flex max-w-md items-center gap-3 squircle-2xl border border-border bg-surface-3 px-3 py-2">
+        <div className="group/file my-2 flex max-w-md items-center gap-2 squircle-xl border border-border-subtle/30 bg-surface-3 px-3 py-2">
             <span className="flex size-9 shrink-0 items-center justify-center text-text-secondary">
-                <Icon icon={Document20Regular} className="size-6" />
+                <Icon icon={Document20Regular} className="icon-lg" />
             </span>
-            <span className="min-w-0 flex-1">
-                <span className="block truncate text-sm text-text-primary">{heading}</span>
+            <span className="min-w-0 flex-1 pr-2">
+                <span className="block truncate text-md text-text-primary">{heading}</span>
                 <span className="block truncate text-xs text-text-muted">{kindLabel(mime, name)}</span>
             </span>
             <button
                 type="button"
                 aria-label={`Download ${heading}`}
                 disabled={!canDownload}
-                className="flex size-8 shrink-0 items-center justify-center rounded-full text-text-secondary opacity-0 transition-opacity hover:bg-panel-hover hover:text-text-primary group-hover/file:opacity-100 disabled:pointer-events-none"
+                className="flex size-9 shrink-0 items-center justify-center rounded-full text-text-secondary opacity-0 transition-opacity hover:bg-panel-hover hover:text-text-primary group-hover/file:opacity-100 disabled:pointer-events-none"
                 onClick={() => {
                     if (canDownload) void saveDownloadOrNotify(name, src, mime);
                 }}

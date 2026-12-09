@@ -1,6 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { PanelRight20Filled } from "@fluentui/react-icons/headless/svg/panel-right";
+import { Icon } from "@/components/ui/icon";
+import { ChromeIconButton } from "@/features/agent/chrome";
 import { WindowControlsSpacer } from "@/features/agent/workbench/titlebar/ui/window-controls";
 import { useChromeKind } from "@/lib/ui/chrome-platform";
 import { useProjectState } from "@/lib/backend";
@@ -13,7 +16,7 @@ import Graph from "@/features/git/ui/graph/graph";
 import { PullRequestsPanel } from "@/features/chat/ui/prs/view";
 import { subscribePrUi, getPrUi } from "@/features/chat/ui/prs/store";
 import { isBrowserTab } from "@/lib/window/browser-tab";
-import { WorkspaceTabs } from "./tabs";
+import { NewWorkspaceTabButton, WorkspaceTabs } from "./tabs";
 import { FileBar } from "./file-bar";
 import type { CSSProperties } from "react";
 
@@ -34,10 +37,12 @@ export function AgentWorkspace({
     projectPath,
     expanded,
     onExpand,
+    onToggle,
 }: {
     projectPath: string;
     expanded: boolean;
     onExpand: () => void;
+    onToggle?: () => void;
 }) {
     const { active_file } = useProjectState();
     const macos = useChromeKind() === "macos";
@@ -264,7 +269,7 @@ export function AgentWorkspace({
     }
 
     return (
-        <aside className="relative z-10 flex h-full w-full min-w-0 flex-col overflow-hidden bg-sidebar">
+        <aside className="relative z-10 flex h-full w-full min-w-0 flex-col overflow-hidden">
             <div className="flex h-titlebar shrink-0 items-center gap-1.5 px-2">
                 <WorkspaceTabs
                     dock
@@ -281,7 +286,14 @@ export function AgentWorkspace({
                     onNew={(kind) => addTab(kind, { expand: true })}
                     onReorder={(next) => commitTabs(next, activeIdRef.current)}
                 />
-                <div id="shape-workspace-chrome" className="ml-auto flex shrink-0 items-center" />
+                <div className="ml-auto flex h-12 shrink-0 items-center rounded-full border border-border/20 bg-surface-5 p-1">
+                    <NewWorkspaceTabButton onNew={(kind) => addTab(kind, { expand: true })} />
+                    {onToggle ? (
+                        <ChromeIconButton plain label="Hide panel" onClick={onToggle}>
+                            <Icon icon={PanelRight20Filled} />
+                        </ChromeIconButton>
+                    ) : null}
+                </div>
                 {macos ? null : <WindowControlsSpacer />}
             </div>
             <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
