@@ -21,6 +21,17 @@ export function resolveShapeApiBase(
 
 export const SHAPE_API_BASE = resolveShapeApiBase();
 
+/** A rejected refresh token ends the session. A network miss keeps it. */
+export function sessionAfterRefreshFailure(err: {
+  status?: number;
+  isNetworkError?: boolean;
+}): "keep" | "sign-out" {
+  if (err.isNetworkError) return "keep";
+  const status = err.status ?? 0;
+  if (status === 400 || status === 401) return "sign-out";
+  return "keep";
+}
+
 const USAGE_CHECK_TTL_MS = 5_000;
 const usageCheckCache = new Map<string, { expiresAt: number; promise: Promise<import("./types").UsageCheckResult> }>();
 const usageCheckControllers = new Map<string, AbortController>();

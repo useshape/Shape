@@ -21,7 +21,7 @@ Feature folders: `features/agent`, `features/chat`, `features/editor`, `features
 
 Signed-out `/`, `/settings`, and `/git` show “Authorize your account” after auth finishes (`tests/shell.e2e.ts`). A signed-in catalog refresh and the git empty state passed against mocked `http://localhost:3000` (`tests/catalog-session.e2e.ts`, 8:21 PM). A recent folder can be listed from `shape:repo-history`. Tapping it in the browser does not open a workspace, because `set_project_path` needs the Tauri bridge (`tests/lib/project-bridge.test.ts` is local and not yet committed).
 
-Chat send was not run. It calls the live model. The Tauri process was not started in the earlier passes. This pass starts it when the shell is free.
+The Tauri release binary `src-tauri/target/release/app.exe` was started at 9:16 PM UK (process 20760). The window was not driven. No project was opened in it, and no model call was made.
 
 ## Model selection
 

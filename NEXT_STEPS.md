@@ -4,9 +4,8 @@ Date: 9 December 2026, 9:15 PM UK. Order is the audit order, not a calendar.
 
 ## In progress
 
-1. Auth and OAuth. Confirm the PKCE resume path, signed-out gate, and token refresh against the local website. Do not print tokens.
-2. Launch the Tauri shell and open one project. The browser e2e cannot do this.
-3. Dead UI. Remove a screen only when a test shows the surrounding behavior is unchanged.
+1. Drive the Tauri window that is already running (process 20760, started 9:16 PM UK) and open one project. A rejected refresh token now signs the session out (`tests/lib/auth-session.test.ts`). PKCE resume and a live website login are still open.
+2. Dead UI. Remove a screen only when a test shows the surrounding behavior is unchanged.
 
 ## Open
 
@@ -18,4 +17,4 @@ Date: 9 December 2026, 9:15 PM UK. Order is the audit order, not a calendar.
 
 ## Done this evening
 
-Caret and drag, idle onboarding webview, reload retry, and desktop defaults that follow `defaultFreeModel`.
+Caret and drag, idle onboarding webview, reload retry, desktop defaults that follow `defaultFreeModel` (`a37623d`), and a launch of the release binary.

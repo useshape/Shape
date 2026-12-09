@@ -9,6 +9,7 @@ import {
   refreshAccessToken,
   revokeToken,
   ShapeApiError,
+  sessionAfterRefreshFailure,
   websiteLoginUrl,
   websiteProviderSignInUrl,
 } from "./api";
@@ -295,7 +296,17 @@ export async function refreshShapeAccessToken(): Promise<string | null> {
         offline: false,
       });
       return result.accessToken;
-    } catch {
+    } catch (err) {
+      const failure = err instanceof ShapeApiError
+        ? { status: err.status, isNetworkError: err.isNetworkError }
+        : { status: 0, isNetworkError: true };
+      if (sessionAfterRefreshFailure(failure) === "sign-out") {
+        await saveToken(null);
+        saveRefresh(null);
+        saveCachedProfile(null);
+        clearShapeCatalog();
+        setState({ ...DEFAULT_STATE, isLoading: false });
+      }
       return null;
     }
   })().finally(() => {

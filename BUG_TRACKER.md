@@ -30,6 +30,10 @@ The website’s free model is `defaultFreeModel()`: the first catalog model with
 
 `defaultFreeModelId` uses that same rule. `legacyAutoSettingsPatch` rewrites a saved `auto` default, subagent default, and subagent list when the catalog loads. A catalog that lists `auto` and then `openai/gpt-oss-20b` resolves to `openai/gpt-oss-20b`, not a hardcoded DeepSeek id. `tests/lib/models-keys.test.ts` (15 tests with `tests/usage-display.test.ts` at 9:15 PM UK). The Rust proxy still accepts the word `auto` and the website maps it.
 
+### A rejected refresh token left the session signed in
+
+`refreshShapeAccessToken` caught every failure and returned null, including HTTP 400 and 401. The old access token and refresh token stayed in `localStorage`, so the app still looked signed in. A network error still keeps the session. `sessionAfterRefreshFailure` decides that. `tests/lib/auth-session.test.ts` (2 tests, 9:17 PM UK). The store calls it and clears the token, refresh token, cached profile, and catalog on sign-out.
+
 ### Catalog from one account reused for another
 
 `fetchCatalog` kept one in-memory catalog for 5 minutes and returned it for any missing token, and for any other token once `allowedModelIds` was set. A failed refresh did the same. Sign-out called `clearShapeCatalog` but left that memory cache in place, so the next fetch could write the previous account back.
