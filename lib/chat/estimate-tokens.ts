@@ -202,6 +202,22 @@ export type PredictorPacks = {
     gitWrite: boolean;
 };
 
+/** Same flags mean the composer must not re-render. A new object still counts as the same packs. */
+export function samePredictorPacks(
+    a: PredictorPacks | null | undefined,
+    b: PredictorPacks | null | undefined,
+): boolean {
+    if (a === b) return true;
+    if (!a || !b) return false;
+    return (
+        a.plugins === b.plugins &&
+        a.browse === b.browse &&
+        a.media === b.media &&
+        a.explore === b.explore &&
+        a.gitWrite === b.gitWrite
+    );
+}
+
 export function extraPackTokens(packs: PredictorPacks | null | undefined): number {
     if (!packs) return 0;
     return (

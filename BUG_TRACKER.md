@@ -2,6 +2,14 @@
 
 ## Fixed
 
+### Typing froze and the caret jumped, and window drag stuttered
+
+A letter keydown read `selectionStart` and called `setCaret` before the character was in the value. That re-rendered the controlled textarea mid-keystroke, so the caret jumped. Measuring the composer height sets `height: auto`, and WebView2 drops the selection when that happens. The steer preview also stored a new packs object every 500ms even when the flags had not changed, which rendered the composer again.
+
+Dragging the window fired `tauri://resize` every frame. Each event asked the OS if the window was maximized and updated titlebar width, so the drag stuttered.
+
+`tests/lib/input-jitter.test.ts` (5 tests): a letter does not sample the caret, height measurement restores a moved caret, identical steer packs do not count as a change, and a burst of 30 resizes runs one chrome sync. Also `tests/lib/composer-scroll.test.ts`.
+
 ### Catalog from one account reused for another
 
 `fetchCatalog` kept one in-memory catalog for 5 minutes and returned it for any missing token, and for any other token once `allowedModelIds` was set. A failed refresh did the same. Sign-out called `clearShapeCatalog` but left that memory cache in place, so the next fetch could write the previous account back.

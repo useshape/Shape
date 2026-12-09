@@ -66,7 +66,8 @@ import {
     terminalAttachmentFile,
 } from "@/features/chat/lib/shape-clip";
 import { slashCommandRanges } from "@/lib/chat/workflows";
-import { revealComposerCaret, syncComposerOverlayScroll } from "@/lib/chat/composer-scroll";
+import { planComposerKeyDown } from "@/lib/chat/composer-keydown";
+import { revealComposerCaret, syncComposerOverlayScroll, withCaretPreserved } from "@/lib/chat/composer-scroll";
 import { listSkills, subscribeSkills, type Skill } from "@/lib/chat/skills";
 import { modelMenuNotice } from "@/lib/catalog/menu";
 import { getVisibleModels, isApiModel, resolveChatModels, sanitizeEnabledModels, type ModelInfo } from "@/lib/settings/models";
@@ -84,7 +85,7 @@ import { ChatUsageButton } from "./usage";
 import { useShapeAuth } from "@/lib/cloud/store";
 import { SearchInput } from "@/components/ui/search";
 import { SplitSpinner } from "@/components/ui/split-spinner";
-import { estimateSendCredits, type PredictorPacks } from "@/lib/chat/estimate-tokens";
+import { estimateSendCredits, samePredictorPacks, type PredictorPacks } from "@/lib/chat/estimate-tokens";
 import { loadSteerExtras } from "@/lib/chat/steer-preview";
 import { ContextChip, MentionChipIcon, WorkflowChipIcon } from "../message/context-chip";
 import { effortDisplayLabel, effortsForModel, type ReasoningEffort } from "./reasoning-effort";
@@ -643,14 +644,19 @@ export function ChatInput({
     const ghostBase = spell ? inputValue.slice(0, spell.start) : inputValue;
 
     const onComposerKeyDown = React.useCallback((e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-        if ((mentionOpen || slashOpen) && (e.key === "Enter" || e.key === "ArrowUp" || e.key === "ArrowDown" || e.key === "Escape")) {
-            e.preventDefault();
-            return;
-        }
         const el = e.currentTarget;
         const atEnd = el.selectionStart === el.selectionEnd && el.selectionStart === inputValue.length;
-        if ((ghost || spell) && atEnd && !mentionOpen && !slashOpen && (e.key === "Tab" || e.key === "ArrowRight")) {
-            e.preventDefault();
+        const plan = planComposerKeyDown({
+            key: e.key,
+            shiftKey: e.shiftKey,
+            mentionOpen,
+            slashOpen,
+            ghost: Boolean(ghost || spell),
+            atEnd,
+            hasText: Boolean(inputValue.trim()),
+        });
+        if (plan.preventDefault) e.preventDefault();
+        if (plan.acceptGhost) {
             const next = spell ? inputValue.slice(0, spell.start) + spell.word : inputValue + ghost;
             onInputChange({ target: { value: next } } as React.ChangeEvent<HTMLTextAreaElement>);
             setCaret(next.length);
@@ -660,10 +666,9 @@ export function ChatInput({
             });
             return;
         }
-        if (e.key === "Enter" && !e.shiftKey && inputValue.trim()) {
-            rememberPrompt(inputValue);
-        }
-        setCaret(el.selectionStart ?? inputValue.length);
+        if (plan.preventDefault) return;
+        if (plan.rememberPrompt) rememberPrompt(inputValue);
+        if (plan.sampleCaret) setCaret(el.selectionStart ?? inputValue.length);
         onKeyDown(e);
     }, [mentionOpen, slashOpen, onKeyDown, ghost, spell, inputValue, onInputChange, rememberPrompt]);
 
@@ -671,16 +676,19 @@ export function ChatInput({
         const textarea = textareaRef.current;
         if (!textarea) return;
         const max = 220;
-        textarea.style.paddingTop = "0px";
-        textarea.style.paddingBottom = "0px";
-        textarea.style.lineHeight = "24px";
-        textarea.style.height = "auto";
-        const content = textarea.scrollHeight;
+        const content = withCaretPreserved(textarea, () => {
+            textarea.style.paddingTop = "0px";
+            textarea.style.paddingBottom = "0px";
+            textarea.style.lineHeight = "24px";
+            textarea.style.height = "auto";
+            const measured = textarea.scrollHeight;
+            const next = Math.min(Math.max(measured, 24), max);
+            textarea.style.height = `${next}px`;
+            textarea.style.overflowY = measured > max ? "auto" : "hidden";
+            textarea.style.overflowX = "hidden";
+            return measured;
+        });
         const tall = inputValue.includes("\n") || content > 28;
-        const next = Math.min(Math.max(content, 24), max);
-        textarea.style.height = `${next}px`;
-        textarea.style.overflowY = content > max ? "auto" : "hidden";
-        textarea.style.overflowX = "hidden";
         setComposerTall(tall);
         revealComposerCaret(textarea);
         syncComposerOverlayScroll(textarea, mentionOverlayRef.current);
@@ -853,7 +861,8 @@ export function ChatInput({
         let cancelled = false;
         const timer = window.setTimeout(() => {
             void loadSteerExtras(text, "agent").then((packs) => {
-                if (!cancelled) setSteerPacks(packs);
+                if (cancelled) return;
+                setSteerPacks((prev) => (samePredictorPacks(prev, packs) ? prev : packs));
             });
         }, 500);
         return () => {

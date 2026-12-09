@@ -16,6 +16,7 @@ Times are UK (GMT). Commands were run in `C:\Users\User\Desktop\shape-monorepo\s
 | `cargo test --manifest-path src-tauri/Cargo.toml --lib -- --test-threads=8` | 9 Dec 2026, 8:15 PM | Exit 0. 337 passed, including the fresh-turn cap of 24. |
 | `npx tsc --noEmit --pretty false --incremental false` | 9 Dec 2026, 8:15 PM | Exit 0, after excluding `validation/frontier-harness/tasks`. |
 | `npx e2e run tests/shell.e2e.ts tests/catalog-session.e2e.ts` | 9 Dec 2026, 8:21 PM | Exit 0. 7 passed, on a dev server restarted at 8:18 PM. |
+| `npx vitest run tests/lib/input-jitter.test.ts tests/lib/composer-scroll.test.ts` | 9 Dec 2026, 8:31 PM | Exit 0. 9 tests passed. |
 
 The signed-in catalog test mocked `http://localhost:3000/api/account` and `/api/catalog`. It showed `Audit User` and stored `audit-model` with `e2e-audit-token`. The signed-in git test showed the empty-project message. Signed-out shell tests show `Authorize your account`.
 

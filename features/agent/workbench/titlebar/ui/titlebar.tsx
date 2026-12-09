@@ -18,6 +18,7 @@ import { TitlebarMenubar } from "../ui/app-menu";
 import { WindowControls } from "../ui/window-controls";
 import { TitlebarUpdateButton } from "../ui/update-button";
 import { GIT_WINDOW_TITLE_SLOT } from "@/features/git/ui/manager/chrome";
+import { CHROME_SYNC_QUIET_MS, createTrailingSync } from "@/lib/ui/chrome-sync";
 
 // logo.svg is 46x56 — width must scale with height to avoid Next Image's
 // aspect-ratio warning (and the visual squish into a square icon).
@@ -49,9 +50,15 @@ export default function Titlebar({ onboarding, settings, focus, title, onBack }:
 
     useEffect(() => {
         setWindowWidth(window.innerWidth);
-        const onResize = () => setWindowWidth(window.innerWidth);
+        const trailing = createTrailingSync(CHROME_SYNC_QUIET_MS, () => {
+            setWindowWidth(window.innerWidth);
+        });
+        const onResize = () => trailing.ping();
         window.addEventListener("resize", onResize);
-        return () => window.removeEventListener("resize", onResize);
+        return () => {
+            trailing.cancel();
+            window.removeEventListener("resize", onResize);
+        };
     }, []);
 
     useEffect(() => {

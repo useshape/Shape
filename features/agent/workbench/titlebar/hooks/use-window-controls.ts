@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import type { Window } from "@tauri-apps/api/window";
+import { CHROME_SYNC_QUIET_MS, createTrailingSync } from "@/lib/ui/chrome-sync";
 
 /**
  * Close behavior:
@@ -35,6 +36,10 @@ export function useWindowControls() {
     useEffect(() => {
         let disposed = false;
         let unlisten: (() => void) | undefined;
+        let syncLater = () => {};
+        const trailing = createTrailingSync(CHROME_SYNC_QUIET_MS, () => {
+            syncLater();
+        });
 
         void import("@tauri-apps/api/window").then(async (module) => {
             const win = module.getCurrentWindow();
@@ -50,14 +55,24 @@ export function useWindowControls() {
                     maximized || fullscreen,
                 );
             };
-            await syncChrome();
-            unlisten = await win.listen("tauri://resize", () => {
+            syncLater = () => {
                 void syncChrome();
+            };
+            await syncChrome();
+            if (disposed) return;
+            const stop = await win.listen("tauri://resize", () => {
+                trailing.ping();
             });
+            if (disposed) {
+                stop();
+                return;
+            }
+            unlisten = stop;
         });
 
         return () => {
             disposed = true;
+            trailing.cancel();
             unlisten?.();
         };
     }, []);
