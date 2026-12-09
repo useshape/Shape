@@ -832,7 +832,7 @@ export function ChatInput({
     const freeModel = allModels.find((model) => model.id === freeId);
     const modelInfo = MODELS.find((m) => m.id === selectedModel) ?? freeModel ?? allModels[0] ?? {
         id: selectedModel,
-        name: selectedModel && selectedModel !== "auto" ? selectedModel.split("/").at(-1) || "Model" : "Auto",
+        name: selectedModel && selectedModel !== "auto" && selectedModel !== "openrouter/auto" ? selectedModel.split("/").at(-1) || "Model" : "Model",
         description: "",
         provider: "",
         inputCost: 0,
@@ -1395,7 +1395,7 @@ export function ChatInput({
                             );
                             return (
                                 <div className="flex shrink-0 items-center gap-1">
-                                    <ChatUsageButton compact />
+                                    <ChatUsageButton compact modelId={selectedModel} />
                                     {estimated}
                                 </div>
                             );

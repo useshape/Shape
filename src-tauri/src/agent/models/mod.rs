@@ -439,8 +439,8 @@ impl AgentState {
             chat_memory_enabled: AtomicBool::new(false),
             review_adversarial_enabled: AtomicBool::new(false),
             incognito: AtomicBool::new(false),
-            subagent_models: Mutex::new(vec!["auto".to_string()]),
-            subagent_default_model: Mutex::new("auto".to_string()),
+            subagent_models: Mutex::new(vec![crate::agent::model_router::MODEL_FAST.to_string()]),
+            subagent_default_model: Mutex::new(crate::agent::model_router::MODEL_FAST.to_string()),
             capability: Mutex::new(HashMap::new()),
             session_packs: Mutex::new(HashMap::new()),
         }

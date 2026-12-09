@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { resolveChatModels, sanitizeEnabledModels, sanitizeSubagentModels, resolveSubagentDefaultModel, subagentModelsForSend, defaultFreeModelId, resolveDefaultModel, legacyAutoSettingsPatch, type ModelInfo } from "@/lib/settings/models";
+import { resolveChatModels, sanitizeEnabledModels, sanitizeSubagentModels, resolveSubagentDefaultModel, subagentModelsForSend, defaultFreeModelId, resolveDefaultModel, legacyAutoSettingsPatch, includedModelForSend, goldfishModelForSend, settingsModelRows, type ModelInfo } from "@/lib/settings/models";
 
 function model(partial: Partial<ModelInfo> & Pick<ModelInfo, "id" | "name" | "provider">): ModelInfo {
     return {
@@ -101,5 +101,28 @@ describe("subagentModelsForSend", () => {
             }).models,
         ).toEqual(["deepseek/deepseek-v4-flash", "openai/gpt-4o"]);
         expect(resolveSubagentDefaultModel("openai/gpt-4o", ["deepseek/deepseek-v4-flash", "openai/gpt-4o"])).toBe("openai/gpt-4o");
+    });
+
+    it("sends the free catalog id instead of the word auto", () => {
+        const free = "deepseek/deepseek-v4-flash";
+        expect(includedModelForSend("auto", free)).toBe(free);
+        expect(includedModelForSend("openrouter/auto", free)).toBe(free);
+        expect(includedModelForSend("z-ai/glm-5.3-flash", free)).toBe("z-ai/glm-5.3-flash");
+        expect(goldfishModelForSend("z-ai/glm-5.3-flash", 3, 20, free)).toBe(free);
+        expect(goldfishModelForSend("z-ai/glm-5.3-flash", 100, 20, free)).toBe("z-ai/glm-5.3-flash");
+        expect(goldfishModelForSend("auto", 100, 0, free)).toBe(free);
+        expect(goldfishModelForSend("auto", 100, 0, free)).not.toBe("auto");
+    });
+
+    it("drops the Auto row from settings", () => {
+        const rows = [
+            model({ id: "auto", name: "Shape Auto", provider: "Auto", minTier: "free" }),
+            ...list,
+        ];
+        const featured = new Set(["auto", "deepseek/deepseek-v4-flash"]);
+        expect(settingsModelRows(rows, featured, false).map((row) => row.id)).toEqual([
+            "deepseek/deepseek-v4-flash",
+        ]);
+        expect(settingsModelRows(rows, featured, true).some((row) => row.id === "auto")).toBe(false);
     });
 });

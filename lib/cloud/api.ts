@@ -32,6 +32,15 @@ export function sessionAfterRefreshFailure(err: {
   return "keep";
 }
 
+/** After a 401 on the account, keep the session when the refresh token is still stored. */
+export function sessionAfterAccountAuthError(kept: {
+  accessToken: string | null;
+  refreshToken: string | null;
+}): "keep" | "sign-out" {
+  if (kept.refreshToken) return "keep";
+  return "sign-out";
+}
+
 const USAGE_CHECK_TTL_MS = 5_000;
 const usageCheckCache = new Map<string, { expiresAt: number; promise: Promise<import("./types").UsageCheckResult> }>();
 const usageCheckControllers = new Map<string, AbortController>();

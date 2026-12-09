@@ -32,6 +32,36 @@ function isLegacyAuto(id: string | null | undefined): boolean {
     return id === "auto" || id === "openrouter/auto";
 }
 
+/** Included send id. A legacy `auto` selection becomes the catalog's free model, never the word auto. */
+export function includedModelForSend(selected: string | null | undefined, freeId: string): string {
+    if (selected && !isLegacyAuto(selected)) return selected;
+    return freeId;
+}
+
+/** Free pool first, as a catalog id. The picked model is used only after that pool is gone. */
+export function goldfishModelForSend(
+    selected: string,
+    freeUsedPercent: number | null | undefined,
+    creditsRemaining: number | null | undefined,
+    freeId: string,
+): string {
+    const freeLeft = typeof freeUsedPercent === "number" && freeUsedPercent < 100;
+    const paidLeft = typeof creditsRemaining === "number" && creditsRemaining > 0;
+    if (freeLeft || !paidLeft || isLegacyAuto(selected)) return freeId;
+    return selected;
+}
+
+/** Settings rows never keep the legacy Auto entry. Featured mode is one model per provider. */
+export function settingsModelRows<T extends { id: string }>(
+    models: T[],
+    featuredIds: ReadonlySet<string>,
+    showAll: boolean,
+): T[] {
+    const real = models.filter((model) => !isLegacyAuto(model.id));
+    if (showAll) return real;
+    return real.filter((model) => featuredIds.has(model.id));
+}
+
 /**
  * First real free model in the catalog. Matches the website `defaultFreeModel`:
  * `minTier === "free"`, skipping the legacy `auto` rows. Provider "Free Models"

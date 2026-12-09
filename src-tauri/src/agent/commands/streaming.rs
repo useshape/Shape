@@ -62,7 +62,7 @@ fn llm_http_error(provider: &LlmProvider, status: reqwest::StatusCode, text: &st
 pub fn rewrite_model_for_provider(model: &str, provider: &LlmProvider) -> Result<String, AppError> {
     let m = crate::agent::model_router::normalize_model(model);
     match provider {
-        // Shape Cloud picks Auto's included model — never substitute a catalog slug.
+        // A legacy Auto id is the included fast model, same as a direct catalog send.
         LlmProvider::Shape => {
             if crate::agent::model_router::is_auto_selection(model) {
                 return Ok(crate::agent::model_router::proxy_model_id(model));
@@ -1375,12 +1375,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn shape_auto_stays_auto_for_cloud() {
+    fn shape_auto_uses_the_included_model() {
         let shape = LlmProvider::Shape;
-        assert_eq!(rewrite_model_for_provider("auto", &shape).unwrap(), "auto");
+        assert_eq!(
+            rewrite_model_for_provider("auto", &shape).unwrap(),
+            crate::agent::model_router::MODEL_FAST
+        );
         assert_eq!(
             rewrite_model_for_provider("openrouter/auto", &shape).unwrap(),
-            "auto"
+            crate::agent::model_router::MODEL_FAST
         );
     }
 

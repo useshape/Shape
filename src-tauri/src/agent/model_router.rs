@@ -60,11 +60,10 @@ pub fn normalize_model(model: &str) -> String {
     }
 }
 
-/// Id sent to Shape Cloud. Auto is never remapped here — the website chooses
-/// the backend so forks cannot substitute a cheaper or more expensive model.
+/// Id sent to Shape Cloud. A legacy Auto selection is the included fast model.
 pub fn proxy_model_id(selected: &str) -> String {
     if is_auto_selection(selected) {
-        "auto".to_string()
+        MODEL_FAST.to_string()
     } else {
         selected.trim().to_string()
     }
@@ -74,9 +73,9 @@ pub fn is_auto_selection(model: &str) -> bool {
     matches!(model.trim(), "auto" | "openrouter/auto")
 }
 
-/// Model id for the in-editor single-file rewrite. Always Shape Auto (included).
+/// Model id for the in-editor single-file rewrite. The included fast model.
 pub fn editor_rewrite_model() -> &'static str {
-    "auto"
+    MODEL_FAST
 }
 
 /// True when content has an `<attached_image>` tag that carries a `data:` URL.
@@ -201,8 +200,8 @@ mod tests {
         assert_eq!(normalize_model("auto"), MODEL_FAST);
         assert_eq!(normalize_model("openrouter/auto"), MODEL_FAST);
         assert_eq!(normalize_model("anthropic/claude-sonnet-4"), "anthropic/claude-sonnet-4");
-        assert_eq!(proxy_model_id("auto"), "auto");
-        assert_eq!(proxy_model_id("openrouter/auto"), "auto");
+        assert_eq!(proxy_model_id("auto"), MODEL_FAST);
+        assert_eq!(proxy_model_id("openrouter/auto"), MODEL_FAST);
         assert_eq!(
             proxy_model_id("anthropic/claude-sonnet-4.6"),
             "anthropic/claude-sonnet-4.6"
@@ -210,12 +209,12 @@ mod tests {
     }
 
     #[test]
-    fn editor_rewrite_stays_on_auto() {
+    fn editor_rewrite_uses_the_included_model() {
         let id = editor_rewrite_model();
-        assert_eq!(id, "auto");
-        assert_eq!(proxy_model_id(id), "auto");
-        assert_ne!(id, MODEL_FAST);
-        assert!(!id.contains('/'));
+        assert_eq!(id, MODEL_FAST);
+        assert_eq!(proxy_model_id(id), MODEL_FAST);
+        assert!(id.contains('/'));
+        assert_ne!(id, "auto");
     }
 
     #[test]

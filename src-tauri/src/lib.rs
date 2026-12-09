@@ -22,8 +22,12 @@ fn emit_shape_deep_link(app: &AppHandle, url: &str) {
     }
 }
 
+fn focus_window_labels() -> &'static [&'static str] {
+    &["main", "settings", "branch"]
+}
+
 fn focus_shape_windows(app: &AppHandle) {
-    for label in ["main", "onboarding", "settings", "branch"] {
+    for label in focus_window_labels() {
         if let Some(window) = app.get_webview_window(label) {
             let _ = window.show();
             let _ = window.set_focus();
@@ -457,4 +461,14 @@ pub fn run() {
                 }
             }
         });
+}
+
+#[cfg(test)]
+mod focus_tests {
+    #[test]
+    fn focus_skips_the_removed_onboarding_window() {
+        let labels = super::focus_window_labels();
+        assert!(labels.contains(&"main"));
+        assert!(!labels.contains(&"onboarding"));
+    }
 }

@@ -48,8 +48,8 @@ fn title_for_snapshot(state: &AgentState, store: &str, id: &str, provisional: &s
         .unwrap_or_else(|| provisional.to_string())
 }
 
-const MODEL_DEFAULT: &str = "auto";
-const MODEL_TITLE_GEN: &str = "auto";
+const MODEL_DEFAULT: &str = model_router::MODEL_FAST;
+const MODEL_TITLE_GEN: &str = model_router::MODEL_FAST;
 
 #[tauri::command]
 pub async fn send_chat_message(
@@ -110,7 +110,7 @@ pub async fn send_chat_message(
     // "Cowork" is a retired workspace id; treat stored clients as Chat.
     let talk = matches!(workspace.as_str(), "Chat" | "Cowork");
     let raw_model = if talk {
-        "auto".to_string()
+        MODEL_DEFAULT.to_string()
     } else {
         model
             .filter(|m| !m.trim().is_empty())
@@ -765,12 +765,13 @@ pub async fn send_chat_message(
             .as_deref()
             .map(str::trim)
             .filter(|s| !s.is_empty())
-            .unwrap_or("auto");
+            .unwrap_or(MODEL_DEFAULT);
+        let model = model_router::proxy_model_id(model);
         if let Some(note) = super::goldfish::review_request(
             &client,
             &auth_token,
             &message,
-            model,
+            &model,
             &proxy_base,
             &app_handle,
             &owned_conversation_id,

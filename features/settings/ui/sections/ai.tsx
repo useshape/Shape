@@ -15,7 +15,7 @@ import {
     useShapeCatalog,
 } from "@/lib/catalog/store";
 
-import { getVisibleModels, isApiModel, isModelEnabled, isSubagentModelEnabled, resolveChatModels, resolveDefaultModel, resolveSubagentDefaultModel, sanitizeEnabledModels, sanitizeSubagentModels, type ModelInfo } from "@/lib/settings/models";
+import { getVisibleModels, isApiModel, isModelEnabled, isSubagentModelEnabled, resolveChatModels, resolveDefaultModel, resolveSubagentDefaultModel, sanitizeEnabledModels, sanitizeSubagentModels, settingsModelRows, type ModelInfo } from "@/lib/settings/models";
 import { getShapeAccessToken } from "@/lib/cloud/store";
 import {
     type AutoRunModeSetting,
@@ -163,12 +163,8 @@ export function AiSettingsPanel({
         }
         return new Set(ids);
     }, [allModels]);
-    const displayedModels = showAllModels
-        ? allModels
-        : allModels.filter((m) => featuredIds.has(m.id) || m.id === "auto");
-    const displayedSubagentModels = showAllSubagentModels
-        ? allModels
-        : allModels.filter((m) => featuredIds.has(m.id) || m.id === "auto");
+    const displayedModels = settingsModelRows(allModels, featuredIds, showAllModels);
+    const displayedSubagentModels = settingsModelRows(allModels, featuredIds, showAllSubagentModels);
 
     React.useEffect(() => {
         void commands.getIndexStatus().then((s) => {

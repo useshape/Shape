@@ -5,6 +5,7 @@ import {
     formatModelLabel,
     isAutoModelId,
     resolveChatUsageDisplay,
+    usageChipModel,
 } from "@/lib/chat/usage-display";
 
 describe("usage-display", () => {
@@ -92,6 +93,21 @@ describe("usage-display", () => {
         expect(meter.tooltip).toBe("3% of free usage used");
         expect(`${meter.title} ${meter.tooltip}`).not.toMatch(/auto/i);
         expect(`${meter.title} ${meter.tooltip}`).not.toContain("this month");
+        expect(usageChipModel("z-ai/glm-5.3-flash", "auto")).toBe("z-ai/glm-5.3-flash");
+        expect(usageChipModel(undefined, "auto")).toBe("");
+        const paid = resolveChatUsageDisplay(
+            usageChipModel("z-ai/glm-5.3-flash", "auto"),
+            {
+                loggedIn: true,
+                tier: "pro",
+                freeAutoPercent: 3,
+                creditsIncluded: 1500,
+                creditsRemaining: 1200,
+            },
+            null,
+        );
+        expect(paid.mode).toBe("usage");
+        expect(`${paid.title} ${paid.tooltip}`).not.toMatch(/auto/i);
     });
 
     it("resolves free usage as percent used and paid usage as remaining past 100%", () => {

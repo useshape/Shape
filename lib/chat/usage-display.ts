@@ -128,6 +128,16 @@ function formatUsageAmount(n: number): string {
     return String(Math.round(Math.max(0, n) * 100) / 100);
 }
 
+/** The chip follows the composer selection. A saved `auto` default is not a model name. */
+export function usageChipModel(
+    selected: string | null | undefined,
+    settingsDefault: string | null | undefined,
+): string {
+    const id = (selected ?? "").trim() || (settingsDefault ?? "").trim();
+    if (!id || id === "auto" || id === "openrouter/auto") return "";
+    return id;
+}
+
 export function freeUsageMeter(percent: number | null | undefined): ChatUsageDisplay {
     const used = Math.max(0, Math.round(percent ?? 0));
     if (used >= 100) {
@@ -236,7 +246,7 @@ export function resolveChatUsageDisplay(
         };
     }
 
-    const usingFree = selectedModel === "auto" || isAutoModelId(selectedModel) || auth.tier === "free";
+    const usingFree = !selectedModel || selectedModel === "auto" || selectedModel === "openrouter/auto" || isAutoModelId(selectedModel) || auth.tier === "free";
     if (usingFree) return freeUsageMeter(auth.freeAutoPercent);
     return paidUsageMeter(auth.creditsRemaining, auth.creditsIncluded);
 }

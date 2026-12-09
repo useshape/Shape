@@ -24,7 +24,7 @@ use crate::commands::pty::PtyState;
 use crate::core::workspace_trust::WorkspaceTrustState;
 
 const MAX_SUBAGENTS: usize = 4;
-const DEFAULT_SUBAGENT_MODEL: &str = "auto";
+const DEFAULT_SUBAGENT_MODEL: &str = crate::agent::model_router::MODEL_FAST;
 
 fn is_auto_model(id: &str) -> bool {
     let t = id.trim();
@@ -781,7 +781,7 @@ mod tests {
     fn empty_allowlist_is_auto_even_if_opus_requested() {
         assert_eq!(
             pick_subagent_model(Some("anthropic/claude-opus-5.5"), &[], "auto"),
-            "auto"
+            crate::agent::model_router::MODEL_FAST
         );
     }
 
@@ -790,7 +790,7 @@ mod tests {
         let allowed = vec!["auto".into(), "google/gemini-3.8-flash".into()];
         assert_eq!(
             pick_subagent_model(Some("anthropic/claude-opus-5.5"), &allowed, "auto"),
-            "auto"
+            crate::agent::model_router::MODEL_FAST
         );
     }
 
@@ -807,7 +807,7 @@ mod tests {
     fn auto_backend_slug_counts_as_auto() {
         assert_eq!(
             pick_subagent_model(Some("deepseek/deepseek-v4-flash"), &["auto".into()], "auto"),
-            "auto"
+            crate::agent::model_router::MODEL_FAST
         );
     }
 

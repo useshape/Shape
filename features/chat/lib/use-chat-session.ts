@@ -34,7 +34,7 @@ import {
     groupChatMessages,
 } from "./chat-session-utils";
 import { getSettings } from "@/lib/settings";
-import { getVisibleModels, resolveChatModels, resolveDefaultModel, sanitizeEnabledModels, subagentModelsForSend } from "@/lib/settings/models";
+import { getVisibleModels, goldfishModelForSend, resolveChatModels, resolveDefaultModel, sanitizeEnabledModels, subagentModelsForSend } from "@/lib/settings/models";
 import { getCatalogDefaultEnabledIds, getCatalogModels, isCatalogModelAllowed, useShapeCatalog } from "@/lib/catalog/store";
 import { useShapeAuth } from "@/lib/cloud/store";
 import { notify } from "@/features/notifications";
@@ -166,20 +166,6 @@ function priorityTierForCredits(remaining: number, included: number): string | n
     return "priority";
 }
 
-/** Free usage first. The selected model only after that allowance is gone and paid credits remain. */
-function goldfishModelForSend(
-    selected: string,
-    freeUsedPercent: number | null | undefined,
-    creditsRemaining: number | null | undefined,
-): string {
-    const freeLeft = typeof freeUsedPercent === "number" && freeUsedPercent < 100;
-    const paidLeft = typeof creditsRemaining === "number" && creditsRemaining > 0;
-    if (freeLeft || !paidLeft || !selected || selected === "auto" || selected === "openrouter/auto") {
-        return "auto";
-    }
-    return selected;
-}
-
 function writeComposerPrefs(prefs: ComposerPrefs) {
     try {
         localStorage.setItem(COMPOSER_PREFS_KEY, JSON.stringify(prefs));
@@ -241,7 +227,7 @@ export function useChatSession() {
     );
     const [activeChatTabId, setActiveChatTabId] = React.useState<string>(NEW_CHAT_TAB_ID);
     const [selectedModel, setSelectedModel] = React.useState(
-        () => readComposerPrefs().model || "auto",
+        () => readComposerPrefs().model || "",
     );
     const [modelEfforts, setModelEfforts] = React.useState<Record<string, ReasoningEffort>>(
         () => readComposerPrefs().efforts ?? {},
@@ -1313,6 +1299,7 @@ export function useChatSession() {
                     modelToSend,
                     shapeAuth.freeAutoPercent,
                     shapeAuth.creditsRemaining,
+                    included?.id || "",
                 ),
                 settings.ai.promptOptimizeEnabled,
                 sendConversationId && !isPlaceholderView(sendConversationId) ? sendConversationId : null,

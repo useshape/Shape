@@ -5,7 +5,7 @@ import { cn } from "@/lib/utils";
 import { Tooltip } from "@/components/ui/tooltip";
 import { useShapeAuth } from "@/lib/cloud/store";
 import { useSettings } from "@/lib/settings";
-import { resolveChatUsageDisplay } from "@/lib/chat/usage-display";
+import { resolveChatUsageDisplay, usageChipModel } from "@/lib/chat/usage-display";
 import { getLastTurnUsage, subscribeLastTurnUsage } from "@/lib/chat/last-turn-usage";
 
 export function UsageRing({
@@ -65,11 +65,15 @@ export function UsageRing({
     );
 }
 
-export function ChatUsageButton(_props: { compact?: boolean } = {}) {
+export function ChatUsageButton({ modelId }: { compact?: boolean; modelId?: string } = {}) {
     const shapeAuth = useShapeAuth();
     const settings = useSettings();
     const lastTurnUsage = useSyncExternalStore(subscribeLastTurnUsage, getLastTurnUsage, getLastTurnUsage);
-    const usage = resolveChatUsageDisplay(settings.ai.defaultModel, shapeAuth, lastTurnUsage);
+    const usage = resolveChatUsageDisplay(
+        usageChipModel(modelId, settings.ai.defaultModel),
+        shapeAuth,
+        lastTurnUsage,
+    );
 
     return (
         <Tooltip content={usage.tooltip}>

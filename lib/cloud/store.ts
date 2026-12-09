@@ -9,6 +9,7 @@ import {
   refreshAccessToken,
   revokeToken,
   ShapeApiError,
+  sessionAfterAccountAuthError,
   sessionAfterRefreshFailure,
   websiteLoginUrl,
   websiteProviderSignInUrl,
@@ -449,6 +450,21 @@ async function applyToken(token: string | null, allowRefresh = true) {
         const next = await refreshShapeAccessToken();
         if (next && next !== token) {
           await applyToken(next, false);
+          return;
+        }
+        const kept = sessionAfterAccountAuthError({
+          accessToken: await loadToken(),
+          refreshToken: loadRefresh(),
+        });
+        if (kept === "keep") {
+          setState({
+            loggedIn: true,
+            isLoading: false,
+            revalidating: false,
+            offline: true,
+            error: null,
+            accessToken: await loadToken(),
+          });
           return;
         }
       }
