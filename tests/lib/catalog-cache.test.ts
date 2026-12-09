@@ -40,6 +40,21 @@ describe("fetchCatalog account cache", () => {
         vi.restoreAllMocks();
     });
 
+    it("reloads the same token when a refresh asks for a fresh catalog", async () => {
+        const fetchMock = vi.fn()
+            .mockResolvedValueOnce(jsonResponse(catalog("plus", ["cheap"])))
+            .mockResolvedValueOnce(jsonResponse(catalog("plus", ["cheap", "opus"])));
+        vi.stubGlobal("fetch", fetchMock);
+        clearShapeCatalog();
+
+        const first = await refreshShapeCatalog("token-same-plan");
+        const second = await refreshShapeCatalog("token-same-plan");
+
+        expect(first.allowedModelIds).toEqual(["cheap"]);
+        expect(second.allowedModelIds).toEqual(["cheap", "opus"]);
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+
     it("does not reuse one account's catalog for another account", async () => {
         const fetchMock = vi.fn()
             .mockResolvedValueOnce(jsonResponse(catalog("alpha", ["alpha"])))

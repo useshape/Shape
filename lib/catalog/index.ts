@@ -55,11 +55,14 @@ export function invalidateCatalogCache() {
   cacheEpoch += 1;
 }
 
-export async function fetchCatalog(token?: string | null): Promise<ShapeCatalog> {
+export async function fetchCatalog(
+  token?: string | null,
+  options?: { fresh?: boolean },
+): Promise<ShapeCatalog> {
   const key = catalogTokenKey(token);
   const epoch = cacheEpoch;
   const now = Date.now();
-  if (cache && cache.token === key && now - cache.at < CACHE_MS) {
+  if (!options?.fresh && cache && cache.token === key && now - cache.at < CACHE_MS) {
     return cache.catalog;
   }
 

@@ -2,6 +2,7 @@ import { listen } from "@tauri-apps/api/event";
 import { useSyncExternalStore } from "react";
 import { commands } from "@/lib/backend/commands";
 import { ProjectState } from "@/lib/backend/types";
+import { isTauriRuntime } from "@/lib/window/tauri-window";
 
 const initialState: ProjectState = {
     project_path: null,
@@ -49,6 +50,7 @@ function initializeStateBridge() {
     const store = getStore();
     if (store.initialized || typeof window === "undefined") return;
     store.initialized = true;
+    if (!isTauriRuntime()) return;
 
     commands
         .getProjectState()

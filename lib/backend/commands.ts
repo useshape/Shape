@@ -72,7 +72,12 @@ export const commands = {
     copyPath: (oldPath: string, newPath: string) => invokeCommand("copy_path", { oldPath, newPath }),
     revealPath: (path: string) => invokeCommand("reveal_path", { path }),
     openInApp: (app: string, path: string) => invokeCommand("open_in_app", { app, path }),
-    setProjectPath: (path: string | null) => invokeCommand("set_project_path", { path }),
+    setProjectPath: (path: string | null) => {
+        if (typeof window === "undefined" || !("__TAURI_INTERNALS__" in window)) {
+            return Promise.resolve();
+        }
+        return invokeCommand("set_project_path", { path });
+    },
     openFile: (path: string, name: string) => invokeCommand("open_file", { path, name }),
     closeFile: (path: string) => invokeCommand("close_file", { path }),
     closeAllFiles: () => invokeCommand("close_all_files"),

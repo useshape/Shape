@@ -6,21 +6,13 @@ import { getSettings } from "@/lib/settings";
 import { installUpdateAndRelaunch, startAutoUpdateChecks } from "@/lib/window/updater";
 import { UpgradeRequiredDialog } from "@/features/agent/workbench/titlebar/ui/update-button";
 import { commands } from "@/lib/backend";
+import { resolveShapeClientVersion } from "@/lib/app/client-version";
 
 type CompatResult = {
   status: "ok" | "warn" | "blocked";
   message: string | null;
   downloadUrl: string;
 };
-
-async function getClientVersion(): Promise<string> {
-  try {
-    const { getVersion } = await import("@tauri-apps/api/app");
-    return await getVersion();
-  } catch {
-    return "0.0.0-dev";
-  }
-}
 
 export function UpdateBootstrap() {
   const [blockedMessage, setBlockedMessage] = useState<string | null>(null);
@@ -43,7 +35,7 @@ export function UpdateBootstrap() {
     let cancelled = false;
     void (async () => {
       try {
-        const version = await getClientVersion();
+        const version = await resolveShapeClientVersion();
         const channel = getSettings().updates.channel;
         const res = await fetch(`${SHAPE_API_BASE}/api/client/compat`, {
           headers: {

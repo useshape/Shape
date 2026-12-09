@@ -59,12 +59,8 @@ export class ShapeApiError extends Error {
 }
 
 async function clientVersionHeader(): Promise<string> {
-  try {
-    const { getVersion } = await import("@tauri-apps/api/app");
-    return await getVersion();
-  } catch {
-    return "0.0.0-dev";
-  }
+  const { resolveShapeClientVersion } = await import("@/lib/app/client-version");
+  return resolveShapeClientVersion();
 }
 
 export async function shapeApiFetch<T>(

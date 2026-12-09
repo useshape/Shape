@@ -1,4 +1,5 @@
 import { commands, getProjectSnapshot } from "@/lib/backend";
+import { isTauriRuntime } from "@/lib/window/tauri-window";
 import { clearExtraWorkspaceFolders } from "@/lib/workspace/folders";
 import { notifyWorkspaceOpened } from "@/lib/workspace/trust";
 
@@ -30,6 +31,7 @@ export async function openProject(path: string): Promise<boolean> {
 
     const current = getProjectSnapshot().project_path;
     if (projectPathsEqual(current, normalized)) return true;
+    if (!isTauriRuntime()) return false;
 
     clearExtraWorkspaceFolders();
     await commands.setProjectPath(normalized);

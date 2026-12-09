@@ -114,7 +114,7 @@ export async function refreshShapeCatalog(token?: string | null): Promise<ShapeC
   let last: unknown;
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
-      const catalog = await fetchCatalog(token);
+      const catalog = await fetchCatalog(token, { fresh: true });
       if (gen !== generation) return catalog;
       writeStoredCatalog(tokenKey, catalog);
       setState({ catalog, loading: false, error: null });

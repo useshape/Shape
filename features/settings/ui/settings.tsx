@@ -14,6 +14,7 @@ import { commands, useProjectState } from "@/lib/backend";
 import type { PackageDep, PackageInfo } from "@/lib/backend/types";
 import { resolvePackageManager } from "@/lib/workspace/package-manager";
 import { notify } from "@/features/notifications";
+import { SHAPE_PACKAGE_VERSION, resolveShapeClientVersion } from "@/lib/app/client-version";
 import { appRoute } from "@/lib/window/app-route";
 import { listen, WebviewWindow } from "@/lib/tauri/client-api";
 import { Input } from "@/components/ui/input";
@@ -633,15 +634,12 @@ function DeveloperSettings({ settings }: { settings: ShapeSettings }) {
 
 function UpdatesSettings({ settings }: { settings: ShapeSettings }) {
     const u = settings.updates;
-    const [version, setVersion] = useState("0.0.1");
+    const [version, setVersion] = useState(SHAPE_PACKAGE_VERSION);
     const [busy, setBusy] = useState(false);
     const status = React.useSyncExternalStore(subscribeUpdateStatus, getUpdateStatus, getUpdateStatus);
 
     useEffect(() => {
-        void import("@tauri-apps/api/app")
-            .then(({ getVersion }) => getVersion())
-            .then(setVersion)
-            .catch(() => {});
+        void resolveShapeClientVersion().then(setVersion);
         void (async () => {
             const next = await checkForAppUpdates({ force: true, silent: true });
             if (next.kind === "available" && u.autoUpdate) {
