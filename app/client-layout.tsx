@@ -86,6 +86,8 @@ export default function ClientLayout({ children }: { children: React.ReactNode }
         let unlisten: (() => void) | undefined;
         let cancelled = false;
 
+        if (!isTauriRuntime()) return;
+
         void (async () => {
             try {
                 const { getCurrentWindow } = await import("@tauri-apps/api/window");
@@ -156,6 +158,7 @@ export default function ClientLayout({ children }: { children: React.ReactNode }
         if (isOnboarding) return;
 
         const init = async () => {
+            if (!isTauriRuntime()) return;
             const { getCurrentWindow, getAllWindows } = await import("@tauri-apps/api/window");
 
             try {
