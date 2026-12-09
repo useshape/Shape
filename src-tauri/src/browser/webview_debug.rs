@@ -21,6 +21,9 @@ pub fn base_url() -> String {
 /// Must run before the Tauri webview is created.
 /// Remote-debugging flags stay debug-only — WebView2 docs warn not to ship them.
 pub fn install_env() {
+    #[cfg(windows)]
+    apply_windows_stability_flags();
+
     #[cfg(all(windows, debug_assertions))]
     {
         let port = port();
@@ -61,4 +64,41 @@ pub fn install_env() {
         }
         std::env::set_var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", existing.trim());
     }
+}
+
+/// Chromium treats a covered window as invisible and stops painting it.
+/// On a transparent WebView2 window that guess is often wrong: the page keeps
+/// running, and the window stays a white sheet you can see the chat through.
+/// A stuck GPU process on top of that is what resets an NVIDIA driver
+/// (the screen blinks black) while Task Manager still shows a quiet app.
+#[cfg(windows)]
+fn apply_windows_stability_flags() {
+    let mut existing = std::env::var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS").unwrap_or_default();
+    existing = ensure_disabled_feature(&existing, "CalculateNativeWinOcclusion");
+    if crate::core::webview_recovery::gpu_failed_before()
+        && !existing.split_whitespace().any(|part| part == "--disable-gpu-compositing")
+    {
+        existing = format!("{existing} --disable-gpu-compositing");
+    }
+    std::env::set_var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", existing.trim());
+}
+
+#[cfg(windows)]
+fn ensure_disabled_feature(existing: &str, feature: &str) -> String {
+    let mut parts: Vec<String> = existing.split_whitespace().map(str::to_string).collect();
+    if let Some(flag) = parts.iter_mut().find(|part| part.starts_with("--disable-features=")) {
+        let already = flag
+            .split('=')
+            .nth(1)
+            .unwrap_or("")
+            .split(',')
+            .any(|name| name == feature);
+        if !already {
+            flag.push(',');
+            flag.push_str(feature);
+        }
+        return parts.join(" ");
+    }
+    parts.push(format!("--disable-features={feature}"));
+    parts.join(" ")
 }

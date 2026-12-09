@@ -32,6 +32,14 @@ pub struct Usage {
     pub children_gdi: u32,
 }
 
+/// Stop agent-spawned bun/node servers once they are large enough to push a
+/// 16 GB machine into a graphics reset. Shape's own process is left alone,
+/// and so is WebView2.
+pub fn reap_runaway_dev_servers() {
+    #[cfg(windows)]
+    win::reap_runaway_dev_servers();
+}
+
 pub fn latest_usage() -> Usage {
     Usage {
         ws_mb: LAST_WS_MB.load(Ordering::Relaxed),
@@ -181,6 +189,7 @@ mod win {
         fn OpenProcess(access: u32, inherit: i32, pid: u32) -> *mut c_void;
         fn CloseHandle(handle: *mut c_void) -> i32;
         fn GetProcessHandleCount(process: *mut c_void, count: *mut u32) -> i32;
+        fn TerminateProcess(process: *mut c_void, exit_code: u32) -> i32;
     }
 
     #[link(name = "user32")]
@@ -307,6 +316,130 @@ mod win {
                 mb(total_ws),
                 mb(total_private)
             )
+        }
+    }
+
+    /// One bun/node server past this is the climb in the 1.0.2 log
+    /// (412 MB → 3.7 GB) that filled a 16 GB machine.
+    const DEV_SERVER_KILL_BYTES: u64 = 768 * 1024 * 1024;
+    const DEV_SERVER_PRESSURE_BYTES: u64 = 400 * 1024 * 1024;
+    const MEMORY_PRESSURE: u32 = 90;
+    const PROCESS_TERMINATE: u32 = 0x0001;
+
+    fn is_dev_server(name: &str) -> bool {
+        let name = name.rsplit(['\\', '/']).next().unwrap_or(name);
+        name.eq_ignore_ascii_case("bun.exe") || name.eq_ignore_ascii_case("node.exe")
+    }
+
+    pub fn reap_runaway_dev_servers() {
+        unsafe {
+            let mut sys = std::mem::zeroed::<MemoryStatusEx>();
+            sys.length = std::mem::size_of::<MemoryStatusEx>() as u32;
+            let pressured = GlobalMemoryStatusEx(&mut sys) != 0 && sys.memory_load >= MEMORY_PRESSURE;
+            let limit = if pressured {
+                DEV_SERVER_PRESSURE_BYTES
+            } else {
+                DEV_SERVER_KILL_BYTES
+            };
+
+            let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+            if snapshot == INVALID_HANDLE || snapshot.is_null() {
+                return;
+            }
+            let mut entries: Vec<(u32, u32, String)> = Vec::new();
+            let mut entry = std::mem::zeroed::<ProcessEntry32W>();
+            entry.dw_size = std::mem::size_of::<ProcessEntry32W>() as u32;
+            if Process32FirstW(snapshot, &mut entry) != 0 {
+                loop {
+                    let len = entry
+                        .sz_exe_file
+                        .iter()
+                        .position(|&c| c == 0)
+                        .unwrap_or(entry.sz_exe_file.len());
+                    let name = String::from_utf16_lossy(&entry.sz_exe_file[..len]);
+                    entries.push((entry.th32_process_id, entry.th32_parent_process_id, name));
+                    if Process32NextW(snapshot, &mut entry) == 0 {
+                        break;
+                    }
+                }
+            }
+            CloseHandle(snapshot);
+
+            let root = std::process::id();
+            let mut owned = vec![root];
+            let mut i = 0;
+            while i < owned.len() {
+                let parent = owned[i];
+                for (pid, ppid, _) in &entries {
+                    if *ppid == parent && !owned.contains(pid) {
+                        owned.push(*pid);
+                    }
+                }
+                i += 1;
+            }
+
+            let mut victims: Vec<(u32, String, u64)> = Vec::new();
+            for pid in owned.iter().skip(1) {
+                let name = entries
+                    .iter()
+                    .find(|(p, _, _)| p == pid)
+                    .map(|(_, _, n)| n.clone())
+                    .unwrap_or_default();
+                if !is_dev_server(&name) {
+                    continue;
+                }
+                let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | 0x0400, 0, *pid);
+                if handle.is_null() {
+                    continue;
+                }
+                let mut counters = std::mem::zeroed::<ProcessMemoryCountersEx>();
+                counters.cb = std::mem::size_of::<ProcessMemoryCountersEx>() as u32;
+                if GetProcessMemoryInfo(handle, &mut counters, counters.cb) != 0 {
+                    let private = counters.private_usage as u64;
+                    if private >= limit {
+                        victims.push((*pid, name, private));
+                    }
+                }
+                CloseHandle(handle);
+            }
+
+            for (pid, name, private) in victims {
+                let mut tree = vec![pid];
+                let mut i = 0;
+                while i < tree.len() {
+                    let parent = tree[i];
+                    for (child, ppid, child_name) in &entries {
+                        if *ppid == parent
+                            && !tree.contains(child)
+                            && !child_name.to_ascii_lowercase().contains("msedgewebview2")
+                        {
+                            tree.push(*child);
+                        }
+                    }
+                    i += 1;
+                }
+                let mut killed = false;
+                for target in tree.into_iter().rev() {
+                    let handle = OpenProcess(PROCESS_TERMINATE, 0, target);
+                    if handle.is_null() {
+                        continue;
+                    }
+                    if TerminateProcess(handle, 1) != 0 {
+                        killed = true;
+                    }
+                    CloseHandle(handle);
+                }
+                if killed {
+                    super::snapshot(
+                        "reaped_dev_server",
+                        &format!(
+                            "pid={pid} name={name} private_mb={:.0} sys_load={}",
+                            mb(private),
+                            sys.memory_load
+                        ),
+                    );
+                }
+            }
         }
     }
 }

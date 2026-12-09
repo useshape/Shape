@@ -104,6 +104,9 @@ fn tick(app: &tauri::AppHandle) {
         RESOURCE_STRIKE.store(0, Ordering::Relaxed);
     }
     consider_freeze(app, now);
+    // A background `bun run dev` can climb past a gigabyte while Shape itself
+    // stays near 100 MB. On a 16 GB laptop that is what blanks the window.
+    crate::core::ram_debug::reap_runaway_dev_servers();
 }
 
 fn observe_resources(now: u64) {
