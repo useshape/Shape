@@ -61,26 +61,38 @@ function scalePage(width: number, height: number) {
     return { left: 0, top: 0, width, height: PAGE_H * scale, frameHeight: height, scale };
 }
 
+export function stepWeightedPoint(
+    cursor: { x: number; y: number; vx: number; vy: number },
+    x: number,
+    y: number,
+) {
+    const vx = cursor.vx * 0.62 + (x - cursor.x) * 0.16;
+    const vy = cursor.vy * 0.62 + (y - cursor.y) * 0.16;
+    return { x: cursor.x + vx, y: cursor.y + vy, vx, vy };
+}
+
+export function weightedPointSettled(
+    cursor: { x: number; y: number; vx: number; vy: number },
+    x: number,
+    y: number,
+) {
+    return Math.hypot(x - cursor.x, y - cursor.y) <= 0.15 && Math.hypot(cursor.vx, cursor.vy) <= 0.06;
+}
+
 function useWeightedPoint(x: number, y: number, weighted: boolean) {
     const state = useRef({ x, y, vx: 0, vy: 0 });
     const [pos, setPos] = useState({ x, y });
     useEffect(() => {
         if (!weighted) {
             state.current = { x, y, vx: 0, vy: 0 };
-            setPos({ x, y });
             return;
         }
         let frame = 0;
         const step = () => {
+            state.current = stepWeightedPoint(state.current, x, y);
             const cursor = state.current;
-            cursor.vx = cursor.vx * 0.62 + (x - cursor.x) * 0.16;
-            cursor.vy = cursor.vy * 0.62 + (y - cursor.y) * 0.16;
-            cursor.x += cursor.vx;
-            cursor.y += cursor.vy;
             setPos({ x: cursor.x, y: cursor.y });
-            const left = Math.hypot(x - cursor.x, y - cursor.y);
-            const speed = Math.hypot(cursor.vx, cursor.vy);
-            if (left > 0.15 || speed > 0.06) frame = requestAnimationFrame(step);
+            if (!weightedPointSettled(cursor, x, y)) frame = requestAnimationFrame(step);
         };
         frame = requestAnimationFrame(step);
         return () => cancelAnimationFrame(frame);

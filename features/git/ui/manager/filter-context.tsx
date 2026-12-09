@@ -69,7 +69,10 @@ export function readStoredGitSection(): GitSectionId | null {
         const fromQueryMapped = coerceGitSection(fromQuery);
         if (fromQueryMapped) return fromQueryMapped;
         const stored = localStorage.getItem(SECTION_STORAGE_KEY);
-        return coerceGitSection(stored);
+        const fromStore = coerceGitSection(stored);
+        if (fromStore) return fromStore;
+        if (window.location.pathname.startsWith("/branch")) return "branches";
+        return null;
     } catch {
         /* ignore */
     }

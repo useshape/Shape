@@ -202,6 +202,13 @@ export type PredictorPacks = {
     gitWrite: boolean;
 };
 
+/** Talk mode and short drafts do not load steer packs. */
+export function composerSteerQuery(text: string, talk: boolean): string | null {
+    if (talk) return null;
+    const trimmed = text.trim();
+    return trimmed.length >= 8 ? trimmed : null;
+}
+
 /** Same flags mean the composer must not re-render. A new object still counts as the same packs. */
 export function samePredictorPacks(
     a: PredictorPacks | null | undefined,

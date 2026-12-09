@@ -2,7 +2,7 @@
 
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
-import { usePathname, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { listen } from "@tauri-apps/api/event";
 import { ShapeLogo } from "@/components/ui/shape-logo";
 import { SearchInput } from "@/components/ui/search";
@@ -16,7 +16,7 @@ import { GitHubSection } from "@/features/git/ui/github/section";
 import { ReleasesPage } from "@/features/git/ui/github/releases-page";
 import { ActionsConsole } from "@/features/git/ui/actions/console";
 import { LocalTags } from "@/features/git/ui/tags/panel";
-import { useFilter, coerceGitSection, persistGitSection, readStoredGitSection } from "./filter-context";
+import { useFilter, coerceGitSection, persistGitSection } from "./filter-context";
 import { GitPageChrome } from "./chrome";
 import { useGitRepos } from "@/lib/git/repos";
 import { LoadingBar } from "@/components/ui/loading";
@@ -72,13 +72,16 @@ const NAV: NavGroup[] = [
 
 const ALL_SECTION_IDS = NAV.flatMap((g) => g.children.map((c) => c.id));
 
-function initialSection(pathname: string | null, query: string | null): GitSectionId {
-    const fromQuery = coerceGitSection(query);
-    if (fromQuery && ALL_SECTION_IDS.includes(fromQuery)) return fromQuery;
-    const stored = readStoredGitSection();
-    if (stored && ALL_SECTION_IDS.includes(stored)) return stored;
-    if (pathname?.startsWith("/branch")) return "branches";
-    return "source";
+export function visitSection(visited: ReadonlySet<string>, section: string): Set<string> | null {
+    if (visited.has(section)) return null;
+    const next = new Set(visited);
+    next.add(section);
+    return next;
+}
+
+export function expandGroupsForSearch(query: string, groupIds: readonly string[]): string[] | null {
+    if (!query.trim()) return null;
+    return [...groupIds];
 }
 
 type GitEmptyReason = "no-project" | "no-repo" | "no-commits";
@@ -224,52 +227,33 @@ function GitManagerGate() {
 
 function ManagerShell() {
     const search = useSearchParams();
-    const pathname = usePathname();
     const { project_path } = useProjectState();
     const { section, setSection } = useFilter();
     const { resetLoading } = useLoading();
     const { navPortalTarget, sidebarExpanded = true, onClose } = useContext(GitEmbedCtx);
     const [query, setQuery] = useState("");
-    const [activeLeafId, setActiveLeafId] = useState<string>(() => section);
     const [expandedGroups, setExpandedGroups] = useState<Set<string>>(
         () => new Set(NAV.map((g) => g.id)),
     );
     // Mount each heavy local pane once, then keep it alive while switching.
     const [visited, setVisited] = useState<Set<string>>(() => new Set([section]));
-
-    useEffect(() => {
-        setVisited((prev) => {
-            if (prev.has(section)) return prev;
-            const next = new Set(prev);
-            next.add(section);
-            return next;
-        });
-    }, [section]);
+    const [expandedFor, setExpandedFor] = useState("");
+    const visitedNext = visitSection(visited, section);
+    if (visitedNext) setVisited(visitedNext);
 
     // Clear any leaked global loading starts when leaving Git Manager.
     useEffect(() => () => resetLoading(), [resetLoading]);
 
-    // Sync once from URL / storage on mount; avoid resetting to Source on reload.
     useEffect(() => {
-        const next = initialSection(pathname, search.get("section"));
-        setSection(next);
-        setActiveLeafId(next);
-        persistGitSection(next);
-        // eslint-disable-next-line react-hooks/exhaustive-deps -- mount only
-    }, []);
-
-    useEffect(() => {
-        setActiveLeafId(section);
-    }, [section]);
+        if (search.get("section")) return;
+        persistGitSection(section);
+    }, [section, search]);
 
     useEffect(() => {
         let unlisten: (() => void) | undefined;
         void listen<{ section?: string }>("shape-git-section", (event) => {
             const next = coerceGitSection(event.payload?.section);
-            if (next && ALL_SECTION_IDS.includes(next)) {
-                setSection(next);
-                setActiveLeafId(next);
-            }
+            if (next && ALL_SECTION_IDS.includes(next)) setSection(next);
         }).then((fn) => {
             unlisten = fn;
         });
@@ -277,10 +261,7 @@ function ManagerShell() {
             const next = coerceGitSection(
                 (e as CustomEvent<{ section?: string }>).detail?.section,
             );
-            if (next && ALL_SECTION_IDS.includes(next)) {
-                setSection(next);
-                setActiveLeafId(next);
-            }
+            if (next && ALL_SECTION_IDS.includes(next)) setSection(next);
         };
         window.addEventListener("shape-git-section", onWindow as EventListener);
         return () => {
@@ -302,11 +283,12 @@ function ManagerShell() {
             ),
         })).filter((group) => group.children.length > 0);
     }, [query]);
-
-    useEffect(() => {
-        if (!query.trim()) return;
-        setExpandedGroups(new Set(filteredNav.map((g) => g.id)));
-    }, [query, filteredNav]);
+    const expandedIds = expandGroupsForSearch(query, filteredNav.map((group) => group.id));
+    const queryKey = query.trim().toLowerCase();
+    if (expandedIds && expandedFor !== queryKey) {
+        setExpandedFor(queryKey);
+        setExpandedGroups(new Set(expandedIds));
+    }
 
     const toggleGroup = (id: string) => {
         setExpandedGroups((prev) => {
@@ -319,7 +301,6 @@ function ManagerShell() {
 
     const select = useCallback(
         (id: GitSectionId) => {
-            setActiveLeafId(id);
             setSection(id);
         },
         [setSection],
@@ -382,7 +363,7 @@ function ManagerShell() {
                                                     {group.children.map((leaf) => (
                                                         <NavLeafButton
                                                             key={leaf.id}
-                                                            active={activeLeafId === leaf.id || section === leaf.id}
+                                                            active={section === leaf.id}
                                                             onClick={() => select(leaf.id)}
                                                         >
                                                             <span className="truncate text-sm font-regular">

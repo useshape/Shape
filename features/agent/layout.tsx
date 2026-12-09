@@ -19,6 +19,7 @@ import { useWindowControls } from "@/features/agent/workbench/titlebar/hooks/use
 import { WindowControls } from "@/features/agent/workbench/titlebar/ui/window-controls";
 import { normalizePath } from "@/lib/path/utils";
 import { useEdgeReveal } from "./edge-reveal";
+import { filesTabOnPanelOpen, workspacePaneWidth } from "./workspace-pane";
 
 const MIN_WORKSPACE = 360;
 const MIN_WORKSPACE_SOFT = 280;
@@ -286,16 +287,15 @@ export function AgentLayout({ children }: { children: React.ReactNode }) {
 
     const toggleWorkspace = useCallback(() => {
         if (!project_path) return;
-        setWorkspaceOpen((prev) => {
-            const next = !prev;
-            try {
-                localStorage.setItem("shape-agent-workspace", String(next));
-            } catch {
-                /* ignore */
-            }
-            return next;
-        });
-    }, [project_path]);
+        persistWorkspace(!workspaceOpen);
+    }, [project_path, workspaceOpen, persistWorkspace]);
+    const panelWasOpen = useRef(workspaceOpen);
+    useEffect(() => {
+        const wasOpen = panelWasOpen.current;
+        panelWasOpen.current = workspaceOpen;
+        if (!project_path || !filesTabOnPanelOpen(wasOpen, workspaceOpen)) return;
+        window.dispatchEvent(new CustomEvent("shape-set-active-tab", { detail: "files" }));
+    }, [workspaceOpen, project_path]);
 
     useEffect(() => {
         const onTab = (e: Event) => {
@@ -421,10 +421,11 @@ export function AgentLayout({ children }: { children: React.ReactNode }) {
         };
     }, [workspaceLimits]);
 
+    const paneRequested = workspaceOpen && Boolean(project_path) && overlay == null;
     useEffect(() => {
         const apply = () => {
             const { dockMax } = workspaceLimits();
-            const next = dockMax < MIN_WORKSPACE_SOFT ? 0 : Math.min(dockMax, Math.max(MIN_WORKSPACE_SOFT, widthRef.current));
+            const next = workspacePaneWidth(dockMax, widthRef.current, paneRequested);
             setWorkspaceFits(next > 0);
             if (next > 0) {
                 setWorkspaceWidth((prev) => (prev === next ? prev : next));
@@ -448,7 +449,7 @@ export function AgentLayout({ children }: { children: React.ReactNode }) {
             window.removeEventListener("resize", apply);
             unlisten?.();
         };
-    }, [sidebarOpen, workspaceLimits]);
+    }, [sidebarOpen, workspaceLimits, paneRequested]);
 
     useEffect(() => {
         const wantWorkspace = workspaceOpen && Boolean(project_path);

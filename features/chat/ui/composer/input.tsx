@@ -85,7 +85,7 @@ import { ChatUsageButton } from "./usage";
 import { useShapeAuth } from "@/lib/cloud/store";
 import { SearchInput } from "@/components/ui/search";
 import { SplitSpinner } from "@/components/ui/split-spinner";
-import { estimateSendCredits, samePredictorPacks, type PredictorPacks } from "@/lib/chat/estimate-tokens";
+import { composerSteerQuery, estimateSendCredits, samePredictorPacks, type PredictorPacks } from "@/lib/chat/estimate-tokens";
 import { loadSteerExtras } from "@/lib/chat/steer-preview";
 import { ContextChip, MentionChipIcon, WorkflowChipIcon } from "../message/context-chip";
 import { effortDisplayLabel, effortsForModel, type ReasoningEffort } from "./reasoning-effort";
@@ -390,10 +390,7 @@ function RotatingComposerHint({ paused }: { paused: boolean }) {
     const indexRef = React.useRef(0);
 
     React.useEffect(() => {
-        if (paused) {
-            setPhase("in");
-            return;
-        }
+        if (paused) return;
         let exitTimer: ReturnType<typeof setTimeout> | undefined;
         let enterTimer: ReturnType<typeof setTimeout> | undefined;
         const hold = window.setInterval(() => {
@@ -414,7 +411,7 @@ function RotatingComposerHint({ paused }: { paused: boolean }) {
 
     return (
         <div className="t-composer-hint pl-3" aria-hidden>
-            <span className="text-sm text-text-muted" data-phase={phase}>
+            <span className="text-sm text-text-muted" data-phase={paused ? "in" : phase}>
                 {COMPOSER_HINTS[index]}
             </span>
         </div>
@@ -848,21 +845,16 @@ export function ChatInput({
         ? selectedWorkerModels.filter((id) => id && id !== selectedModel)
         : [];
     const tightening = optimizingPrompt || activityLabel === "Tightening the prompt";
+    const steerQuery = composerSteerQuery(inputValue, talkSurface);
     const [steerPacks, setSteerPacks] = React.useState<PredictorPacks | null>(null);
+    const [steerFor, setSteerFor] = React.useState<string | null>(null);
     React.useEffect(() => {
-        if (talkSurface) {
-            setSteerPacks(null);
-            return;
-        }
-        const text = inputValue.trim();
-        if (text.length < 8) {
-            setSteerPacks(null);
-            return;
-        }
+        if (!steerQuery) return;
         let cancelled = false;
         const timer = window.setTimeout(() => {
-            void loadSteerExtras(text, "agent").then((packs) => {
+            void loadSteerExtras(steerQuery, "agent").then((packs) => {
                 if (cancelled) return;
+                setSteerFor(steerQuery);
                 setSteerPacks((prev) => (samePredictorPacks(prev, packs) ? prev : packs));
             });
         }, 500);
@@ -870,8 +862,9 @@ export function ChatInput({
             cancelled = true;
             window.clearTimeout(timer);
         };
-    }, [inputValue, talkSurface]);
-    const sendEstimate = React.useMemo(() => {
+    }, [steerQuery]);
+    const visibleSteerPacks = steerQuery && steerFor === steerQuery ? steerPacks : null;
+    const sendEstimate = (() => {
         if (!inputValue.trim() && uploadedFiles.length === 0) return null;
         const images = uploadedFiles.filter((file) => file.kind === "image").length;
         const fileBytes = uploadedFiles
@@ -893,15 +886,15 @@ export function ChatInput({
             fileBytes,
             reasoningEffort,
             talk: talkSurface,
-            extraPacks: steerPacks,
+            extraPacks: visibleSteerPacks,
         }).label;
-    }, [inputValue, historyMessages, uploadedFiles, selectedModel, modelInfo.id, modelInfo.minTier, modelInfo.provider, modelInfo.inputCost, modelInfo.outputCost, reasoningEffort, talkSurface, steerPacks]);
+    })();
     const modelNameBase = modelInfo.name;
     const modelName =
         multiSelectModels && workerExtra.length > 0
             ? `${modelNameBase} +${workerExtra.length}`
             : modelNameBase;
-    const providerOrder = React.useMemo(() => {
+    const providerOrder = (() => {
         const seen = new Set<string>();
         const order: string[] = [];
         for (const p of getCatalogProviderOrder()) {
@@ -915,7 +908,7 @@ export function ChatInput({
             order.push(m.provider);
         }
         return order;
-    }, [allModels]);
+    })();
     const modelSearch = modelQuery.trim().toLowerCase();
     const modelMatches = (m: { id: string; name: string; provider: string }) => {
         if (!modelSearch) return true;
