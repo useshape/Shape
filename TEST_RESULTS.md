@@ -21,6 +21,8 @@ Times are UK (GMT). Commands were run in `C:\Users\User\Desktop\shape-monorepo\s
 | `cargo test --manifest-path src-tauri/Cargo.toml --lib browser::webview_debug::` | 9 Dec 2026, 8:34 PM | Exit 0. 1 passed. |
 | `cargo test --manifest-path src-tauri/Cargo.toml --lib webview_recovery::` | 9 Dec 2026, 8:37 PM | Exit 0. 2 passed. |
 | `cargo test --manifest-path src-tauri/Cargo.toml --lib a_posted_controller_reload` | 9 Dec 2026, 8:37 PM | Exit 0. 1 passed. |
+| `npx vitest run` on the chat, agent, jitter, and startup-window files listed in the command | 9 Dec 2026, 8:38 PM | Exit 0. 14 files, 90 tests passed. |
+| `cargo test --manifest-path src-tauri/Cargo.toml --lib -- --test-threads=8` | 9 Dec 2026, 8:38 PM | Exit 0. 341 passed, 0 failed. |
 
 The signed-in catalog test mocked `http://localhost:3000/api/account` and `/api/catalog`. It showed `Audit User` and stored `audit-model` with `e2e-audit-token`. The signed-in git test showed the empty-project message. Signed-out shell tests show `Authorize your account`.
 
