@@ -18,6 +18,23 @@ export function clientVersionForCompat(reported: string | null | undefined): str
     return SHAPE_PACKAGE_VERSION;
 }
 
+export const COMPAT_CHECK_TIMEOUT_MS = 4_000;
+
+/** Compat must give up. A stuck website request used to keep the home page from going idle. */
+export function compatCheckInit(
+    version: string,
+    channel: string,
+    timeoutMs = COMPAT_CHECK_TIMEOUT_MS,
+): RequestInit {
+    return {
+        headers: {
+            "X-Shape-Client-Version": version,
+            "X-Shape-Update-Channel": channel,
+        },
+        signal: AbortSignal.timeout(timeoutMs),
+    };
+}
+
 /** Version sent on compat checks and API requests. Tauri wins when it returns a real semver. */
 export async function resolveShapeClientVersion(): Promise<string> {
     try {

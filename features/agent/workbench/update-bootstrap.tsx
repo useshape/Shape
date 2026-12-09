@@ -6,7 +6,7 @@ import { getSettings } from "@/lib/settings";
 import { installUpdateAndRelaunch, startAutoUpdateChecks } from "@/lib/window/updater";
 import { UpgradeRequiredDialog } from "@/features/agent/workbench/titlebar/ui/update-button";
 import { commands } from "@/lib/backend";
-import { resolveShapeClientVersion } from "@/lib/app/client-version";
+import { compatCheckInit, resolveShapeClientVersion } from "@/lib/app/client-version";
 
 type CompatResult = {
   status: "ok" | "warn" | "blocked";
@@ -37,12 +37,10 @@ export function UpdateBootstrap() {
       try {
         const version = await resolveShapeClientVersion();
         const channel = getSettings().updates.channel;
-        const res = await fetch(`${SHAPE_API_BASE}/api/client/compat`, {
-          headers: {
-            "X-Shape-Client-Version": version,
-            "X-Shape-Update-Channel": channel,
-          },
-        });
+        const res = await fetch(
+          `${SHAPE_API_BASE}/api/client/compat`,
+          compatCheckInit(version, channel),
+        );
         const data = (await res.json()) as CompatResult;
         if (cancelled) return;
         if (data.status === "blocked") {
