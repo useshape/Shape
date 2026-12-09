@@ -531,9 +531,52 @@ fn recovery_text(edited: &[String], last_failure: &str) -> String {
     out
 }
 
-fn note_failure(last_failure: &mut String, content: &str) {
-    if tool_result_looks_failed(content) || content.starts_with("ERROR:") || content.starts_with("BLOCKED:") {
-        *last_failure = content.to_string();
+fn note_failure(last_failure: &mut String, tool: &str, content: &str) {
+    if !(tool_result_looks_failed(content) || content.starts_with("ERROR:") || content.starts_with("BLOCKED:")) {
+        return;
+    }
+    let line = content
+        .lines()
+        .find(|line| !line.trim().is_empty())
+        .unwrap_or(content);
+    let clipped: String = line.trim().chars().take(180).collect();
+    *last_failure = format!("{tool}: {clipped}");
+}
+
+/// One recoverable tool error is not a reason to end the run. Three in a row is a loop.
+fn tool_error_stops_run(consecutive_errors: usize) -> bool {
+    consecutive_errors >= 3
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum StreamDrop {
+    Retry,
+    KeepPartial,
+    FailTurn,
+}
+
+/// A dropped model stream used to end the turn immediately. Retry once, then keep
+/// any reply already shown, or fail the turn when nothing was produced.
+fn stream_drop_action(
+    loop_count: usize,
+    has_visible_text: bool,
+    already_retried: bool,
+    cancelled: bool,
+) -> StreamDrop {
+    if cancelled {
+        return if loop_count > 1 || has_visible_text {
+            StreamDrop::KeepPartial
+        } else {
+            StreamDrop::FailTurn
+        };
+    }
+    if !already_retried {
+        return StreamDrop::Retry;
+    }
+    if loop_count > 1 || has_visible_text {
+        StreamDrop::KeepPartial
+    } else {
+        StreamDrop::FailTurn
     }
 }
 
@@ -819,6 +862,7 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
     let mut interrupt_error: Option<String> = None;
     let mut wrote_files = false;
     let mut empty_response_retried = false;
+    let mut stream_drop_retried = false;
     let mut incomplete_text_nudged = false;
     let mut false_green_nudged = false;
     let mut saw_vacuous_verification = false;
@@ -1007,13 +1051,26 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
                     "chat",
                     &format!("Stream failed on loop {}: {}", loop_count, e),
                 );
-                if loop_count > 1 || !final_full_response.trim().is_empty() {
-                    // Keep the tool transcript for the user, but mark the turn as
-                    // failed so the UI shows an error card (tool_result tags are hidden).
-                    interrupt_error = Some(e.to_string());
-                    break 'outer;
+                match stream_drop_action(
+                    loop_count,
+                    !final_full_response.trim().is_empty(),
+                    stream_drop_retried,
+                    config.cancel.is_cancelled(),
+                ) {
+                    StreamDrop::Retry => {
+                        stream_drop_retried = true;
+                        loop_count = loop_count.saturating_sub(1);
+                        logging::warn("chat", "Dropped model stream — retrying the turn once");
+                        continue;
+                    }
+                    StreamDrop::KeepPartial => {
+                        // Keep the tool transcript for the user, but mark the turn as
+                        // failed so the UI shows an error card (tool_result tags are hidden).
+                        interrupt_error = Some(e.to_string());
+                        break 'outer;
+                    }
+                    StreamDrop::FailTurn => return Err(e),
                 }
-                return Err(e);
             }
         };
 
@@ -1436,7 +1493,7 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
                 if concrete_check(&call.name, &call.arguments, &tool_outcome.tool_result) {
                     saw_concrete_check = true;
                 }
-                note_failure(&mut last_failure, &tool_outcome.tool_result);
+                note_failure(&mut last_failure, &call.name, &tool_outcome.tool_result);
                 if let Some(SideEffect::FileRead { path, content }) = &tool_outcome.side_effect {
                     let abs = resolve_abs(path, config.project_path);
                     read_paths.insert(abs.clone());
@@ -1632,7 +1689,7 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
                 allow_test_files,
             ) {
                 push_tool_result(config.api_messages, &call.id, &call.name, &msg);
-                note_failure(&mut last_failure, &msg);
+                note_failure(&mut last_failure, &call.name, &msg);
                 scope_blocks += 1;
                 if scope_blocks >= 2 {
                     stuck = true;
@@ -1773,7 +1830,7 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
             if concrete_check(&call.name, &call.arguments, &content) {
                 saw_concrete_check = true;
             }
-            note_failure(&mut last_failure, &content);
+            note_failure(&mut last_failure, &call.name, &content);
             if call.name == "run_terminal" && tool_result_looks_failed(&content) {
                 shell_fail_n += 1;
                 if shell_fail_n >= 4 {
@@ -1817,7 +1874,7 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
             } else {
                 error_n = 0;
             }
-            if repeat_n >= 3 || note_repeat(&mut call_counts, &call_key) || error_n >= 3 || shell_fail_n >= 8 {
+            if repeat_n >= 3 || note_repeat(&mut call_counts, &call_key) || tool_error_stops_run(error_n) || shell_fail_n >= 8 {
                 stuck = true;
             }
 
@@ -2360,6 +2417,31 @@ mod file_cache_tests {
         assert!(!empty_length_needs_tool(Some("length"), true, false));
         assert!(!empty_length_needs_tool(Some("stop"), false, false));
         assert!(!empty_length_needs_tool(Some("length"), false, true));
+    }
+
+    #[test]
+    fn a_failed_tool_is_recorded_by_name() {
+        let mut recorded = String::new();
+        note_failure(&mut recorded, "read_file", "ERROR: missing path");
+        assert!(recorded.contains("read_file"), "{recorded}");
+        assert!(recorded.contains("missing path"), "{recorded}");
+        note_failure(&mut recorded, "grep", "found 3 matches");
+        assert!(recorded.contains("read_file"), "a success must not wipe the failed tool");
+    }
+
+    #[test]
+    fn one_tool_error_does_not_stop_the_run() {
+        assert!(!tool_error_stops_run(0));
+        assert!(!tool_error_stops_run(1));
+        assert!(tool_error_stops_run(3));
+    }
+
+    #[test]
+    fn a_dropped_turn_retries_once_then_keeps_the_partial_reply() {
+        assert_eq!(stream_drop_action(2, true, false, false), StreamDrop::Retry);
+        assert_eq!(stream_drop_action(2, true, true, false), StreamDrop::KeepPartial);
+        assert_eq!(stream_drop_action(1, false, true, false), StreamDrop::FailTurn);
+        assert_eq!(stream_drop_action(1, false, false, true), StreamDrop::FailTurn);
     }
 }
 
