@@ -76,6 +76,24 @@ describe("usage-display", () => {
         expect(formatMessageUsageRows(undefined, "auto")).toEqual([]);
     });
 
+    it("does not label the free-usage chip as Auto", () => {
+        const meter = resolveChatUsageDisplay(
+            "auto",
+            {
+                loggedIn: true,
+                tier: "free",
+                freeAutoPercent: 3,
+                creditsIncluded: 0,
+                creditsRemaining: 0,
+            },
+            null,
+        );
+        expect(meter.title).toBe("3% used");
+        expect(meter.tooltip).toBe("3% of free usage used");
+        expect(`${meter.title} ${meter.tooltip}`).not.toMatch(/auto/i);
+        expect(`${meter.title} ${meter.tooltip}`).not.toContain("this month");
+    });
+
     it("resolves free usage as percent used and paid usage as remaining past 100%", () => {
         expect(
             resolveChatUsageDisplay(

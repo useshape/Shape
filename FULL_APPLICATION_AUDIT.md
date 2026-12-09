@@ -21,11 +21,11 @@ Feature folders: `features/agent`, `features/chat`, `features/editor`, `features
 
 Signed-out `/`, `/settings`, and `/git` show “Authorize your account” after auth finishes (`tests/shell.e2e.ts`). A signed-in catalog refresh and the git empty state passed against mocked `http://localhost:3000` (`tests/catalog-session.e2e.ts`, 8:21 PM). A recent folder can be listed from `shape:repo-history`. Tapping it in the browser does not open a workspace, because `set_project_path` needs the Tauri bridge (`tests/lib/project-bridge.test.ts` is local and not yet committed).
 
-The Tauri release binary `src-tauri/target/release/app.exe` was already running (process 20760, started 9:16 PM UK). At 9:28 PM UK the window title was Shape. It was not on the welcome screen. The open project was **portfolio**, branch **main**, chat title **New chat**. The composer was empty. The model control read **GLM 5.3 Flash Extra High**, not the word Auto. Opening that menu showed Effort and a Model submenu. The submenu lists **Shape Auto**, then Free Models (DeepSeek V4 Flash, GPT-OSS 20B, Qwen3.7 Flash, and others), then paid providers. The selected row stayed GLM 5.3 Flash. This exe was built before `a37623d`, so the menu still has the Shape Auto row that current source drops when the catalog id is `auto`.
+The Tauri release binary was rebuilt from current source at 9:51 PM UK (`npx tauri build --no-bundle`, existing `src-tauri/target`, no installer). Process 17880, window title Shape Code. Portfolio was open again. The old process was stopped without saving editor buffers.
 
-No chat was sent. The release UI talks to `https://www.useshape.org`, and the selected model is GLM 5.3 Flash, which is not the free catalog model. A send would be a production model call.
+The model control read **GLM 5.3 Flash**. That is the saved selection, not the free model. The model menu has no **Shape Auto** row. Under Free Models the first row is **DeepSeek V4 Flash** (`deepseek/deepseek-v4-flash` in the catalog). No menu row was chosen, and no chat was sent.
 
-The usage chip read “3% used this month (Auto)”. That is the monthly Auto pool, not the model name.
+The usage chip’s accessible name is **3% of free usage used**. The old exe’s “3% used this month (Auto)” is gone. A compat dialog sat on top: “Shape 0.0.1 is no longer supported. Please update to 1.0.3 or newer.” The exe’s file version is 1.0.5-nightly. Update now was not clicked. Show panel did not reveal a file editor or a file tree; the front surface stayed the portfolio chat.
 
 ## Model selection
 

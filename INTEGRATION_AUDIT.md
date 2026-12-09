@@ -23,7 +23,7 @@ Windows links use `ShellExecuteW` (`commands::open`). The allow list is `http`, 
 
 ## Release window
 
-The running release build (process 20760) was already signed in as the account shown in the sidebar. It had project `portfolio` open. Model menu data came from the live catalog, not from the local website checkout. Chat send was not used, because that build’s API base is production.
+The rebuilt release binary (process 17880, 9:51 PM UK) was signed in and had portfolio open. It called production `/api/client/compat` and showed a block: the reported client version was 0.0.1, while the exe file version is 1.0.5-nightly. No chat was sent. Orbit images now request `https://api.openverse.org` from the page. The CSP `connect-src` already allows `https:`.
 
 ## Not exercised against a live website
 

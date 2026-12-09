@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
+import { fetchOrbitImages } from "@/lib/chat/orbit-images";
 import { cn } from "@/lib/utils";
 
 /**
@@ -54,11 +55,7 @@ function searchWords(text: string): string {
 }
 
 async function searchImages(query: string, page: number): Promise<string[]> {
-    const local = `/api/orbit-images?q=${encodeURIComponent(query)}&page=${page}`;
-    const response = await fetch(local);
-    if (!response.ok) return [];
-    const data = (await response.json()) as { urls?: string[] };
-    return (data.urls ?? []).filter((item) => item.startsWith("https://"));
+    return fetchOrbitImages(query, page);
 }
 
 type OrbitItem = { ring: number; index: number; kind: number };

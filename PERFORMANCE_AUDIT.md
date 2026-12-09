@@ -24,7 +24,7 @@ Live working-set numbers were not measured after the window removal. `bun run te
 
 ## Release window
 
-Driving process 20760 did not add a new measurement. The model menu opened without a send. No working-set sample was taken.
+The 9:51 PM rebuild did not include a new memory sample. The model menu opened and was closed without a send. `next build` compiled in about 7 seconds once the orbit route was gone. The Rust release compile reused `src-tauri/target`.
 
 ## Not measured
 

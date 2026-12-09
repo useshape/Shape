@@ -18,11 +18,11 @@ What was wrong on the desktop: settings defaulted to the string `"auto"`, and th
 - `freeTierModelIds` from `/api/catalog` still appends `"auto"` and `"openrouter/auto"` after the real free ids (`website/lib/catalog/index.ts`). Desktop code must not treat the first entry of that array as the only free model.
 - Shell setting `"auto"`, package manager `"auto"`, and auto-run mode `"auto"` are real modes, not the model id. Leave them.
 
-## What the running release window showed (9:28 PM UK)
+## What the rebuilt window showed (9:51 PM UK)
 
-Process 20760, window title Shape. Project **portfolio** was already open on **main**. The model control read **GLM 5.3 Flash Extra High**, not the word Auto. The model submenu still contains a **Shape Auto** row, then the Free Models group (DeepSeek V4 Flash first). That binary was built before `a37623d`, which drops a catalog id of `auto` from the picker. The usage chip “3% used this month (Auto)” is the monthly pool label.
+`npx tauri build --no-bundle` produced `src-tauri/target/release/app.exe` (file version 1.0.5-nightly). Process 17880. The model menu no longer lists Shape Auto. The selected control is still **GLM 5.3 Flash**. The first Free Models row is **DeepSeek V4 Flash**. The usage chip reads **3% of free usage used**.
 
-No message was sent. A send from this build would call `https://www.useshape.org` with GLM 5.3 Flash.
+The same window showed “Shape 0.0.1 is no longer supported” from `/api/client/compat`. The file version on the exe is not 0.0.1. That mismatch is still open. The file editor was not the front surface.
 
 ## Not removed
 

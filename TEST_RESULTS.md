@@ -28,6 +28,8 @@ Times are UK (GMT). Commands were run in `C:\Users\User\Desktop\shape-monorepo\s
 | `npx tsc --noEmit --pretty false --incremental false` | 9 Dec 2026, 9:28 PM | Exit 0. No type errors. |
 | `npx eslint` on `features/chat/ui/composer/input.tsx`, `features/git/ui/manager/git-manager.tsx`, `features/chat/ui/blocks/browse-frame.tsx` | 9 Dec 2026, 9:30 PM | Exit 1. 13 errors, 12 warnings. Five are `react-hooks/set-state-in-effect` (four in the git manager, one in the browse frame spring). Not rewritten: the git highlight is set together with the section from each caller, and the browse `setPos` is the spring step. No failing behavior was reproduced. |
 | `npx vitest run tests/features/chat-markdown.test.tsx tests/lib/external-link.test.ts` | 9 Dec 2026, 9:30 PM | Exit 0. 6 tests passed. |
+| `npx vitest run tests/lib/orbit-images-route.test.ts tests/usage-display.test.ts` | 9 Dec 2026, 9:43 PM | Exit 0. 10 tests passed. |
+| `npx tauri build --no-bundle --ignore-version-mismatches` | 9 Dec 2026, 9:51 PM | Exit 0. Local release binary only. No installer. `next build` succeeded after the orbit route was removed. |
 
 The signed-in catalog test mocked `http://localhost:3000/api/account` and `/api/catalog`. It showed `Audit User` and stored `audit-model` with `e2e-audit-token`. The signed-in git test showed the empty-project message. Signed-out shell tests show `Authorize your account`.
 
