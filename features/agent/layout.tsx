@@ -18,6 +18,7 @@ import { startAgentBackgroundExitToasts } from "@/features/chat/lib/agent-termin
 import { useWindowControls } from "@/features/agent/workbench/titlebar/hooks/use-window-controls";
 import { WindowControls } from "@/features/agent/workbench/titlebar/ui/window-controls";
 import { normalizePath } from "@/lib/path/utils";
+import { isTauriRuntime } from "@/lib/window/tauri-window";
 import { useEdgeReveal } from "./edge-reveal";
 import { filesTabOnPanelOpen, workspacePaneWidth } from "./workspace-pane";
 
@@ -437,6 +438,7 @@ export function AgentLayout({ children }: { children: React.ReactNode }) {
         let unlisten: (() => void) | undefined;
         let cancelled = false;
         void import("@tauri-apps/api/window").then(async ({ getCurrentWindow }) => {
+            if (!isTauriRuntime()) return;
             const stop = await getCurrentWindow().listen("tauri://resize", apply);
             if (cancelled) {
                 stop();

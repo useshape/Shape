@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import type { Window } from "@tauri-apps/api/window";
 import { CHROME_SYNC_QUIET_MS, createTrailingSync } from "@/lib/ui/chrome-sync";
+import { isTauriRuntime } from "@/lib/window/tauri-window";
 
 /**
  * Close behavior:
@@ -34,6 +35,7 @@ export function useWindowControls() {
     const [appWindow, setAppWindow] = useState<Window | null>(null);
 
     useEffect(() => {
+        if (!isTauriRuntime()) return;
         let disposed = false;
         let unlisten: (() => void) | undefined;
         let syncLater = () => {};

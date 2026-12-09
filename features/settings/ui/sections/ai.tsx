@@ -7,6 +7,7 @@ import { listen } from "@tauri-apps/api/event";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { commands } from "@/lib/backend";
+import { isTauriRuntime } from "@/lib/window/tauri-window";
 import type { IndexProgress, IndexStatus } from "@/lib/backend/types";
 import {
     getCatalogDefaultEnabledIds,
@@ -176,6 +177,7 @@ export function AiSettingsPanel({
     }, []);
 
     React.useEffect(() => {
+        if (!isTauriRuntime()) return;
         const unlisteners: Array<() => void> = [];
 
         void listen<IndexProgress>("codebase-index-progress", (event) => {
