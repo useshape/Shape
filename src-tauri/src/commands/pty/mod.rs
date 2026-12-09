@@ -204,7 +204,7 @@ impl PtyState {
         if let Ok(mut sessions) = self.sessions.lock() {
             for (_, mut session) in sessions.drain() {
                 session.cancellation_token.cancel();
-                let _ = session.child.kill();
+                kill_child_tree(session.child.as_mut());
                 session.meta.mark_exited(Some(-1));
             }
         }
@@ -212,6 +212,7 @@ impl PtyState {
             for (_, session) in piped.drain() {
                 if let Ok(mut guard) = session.child.lock() {
                     if let Some(mut child) = guard.take() {
+                        kill_process_tree(child.id());
                         let _ = child.kill();
                         let _ = child.wait();
                     }
@@ -1566,8 +1567,7 @@ pub async fn kill_session(state: &PtyState, id: u32) -> Result<(), AppError> {
         let mut sessions = state.sessions.lock()?;
         if let Some(mut session) = sessions.remove(&id) {
             session.cancellation_token.cancel();
-            let _ = session.child.kill();
-            // Killed sessions report exit code -1 and wake any waiters.
+            kill_child_tree(session.child.as_mut());
             session.meta.mark_exited(Some(-1));
             return Ok(());
         }
@@ -1579,6 +1579,7 @@ pub async fn kill_session(state: &PtyState, id: u32) -> Result<(), AppError> {
     if let Some(session) = piped {
         if let Ok(mut guard) = session.child.lock() {
             if let Some(mut child) = guard.take() {
+                kill_process_tree(child.id());
                 let _ = child.kill();
                 let _ = child.wait();
             }
@@ -1588,12 +1589,35 @@ pub async fn kill_session(state: &PtyState, id: u32) -> Result<(), AppError> {
     Ok(())
 }
 
+fn kill_child_tree(child: &mut dyn portable_pty::Child) {
+    if let Some(pid) = child.process_id() {
+        kill_process_tree(pid);
+    }
+    let _ = child.kill();
+}
+
+fn kill_process_tree(pid: u32) {
+    #[cfg(windows)]
+    {
+        let _ = std::process::Command::new("taskkill")
+            .args(["/F", "/T", "/PID", &pid.to_string()])
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status();
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = pid;
+    }
+}
+
 pub async fn pty_kill_all(state: tauri::State<'_, PtyState>) -> Result<(), AppError> {
     {
         let mut sessions = state.sessions.lock()?;
         for (_, mut session) in sessions.drain() {
             session.cancellation_token.cancel();
-            let _ = session.child.kill();
+            kill_child_tree(session.child.as_mut());
             session.meta.mark_exited(Some(-1));
         }
     }
@@ -1601,6 +1625,7 @@ pub async fn pty_kill_all(state: tauri::State<'_, PtyState>) -> Result<(), AppEr
     for (_, session) in piped.drain() {
         if let Ok(mut guard) = session.child.lock() {
             if let Some(mut child) = guard.take() {
+                kill_process_tree(child.id());
                 let _ = child.kill();
                 let _ = child.wait();
             }
