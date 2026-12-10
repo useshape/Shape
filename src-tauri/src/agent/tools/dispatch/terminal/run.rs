@@ -369,13 +369,13 @@ pub(super) fn is_benign_stage(segment: &str) -> bool {
 
 #[derive(Default)]
 pub(super) struct ShellReadArgs {
-    path: Option<String>,
-    pattern: Option<String>,
-    head: Option<usize>,
-    tail: Option<usize>,
-    context: usize,
+    pub(super) path: Option<String>,
+    pub(super) pattern: Option<String>,
+    pub(super) head: Option<usize>,
+    pub(super) tail: Option<usize>,
+    pub(super) context: usize,
     /// Arguments with no flag, in the order they appeared.
-    positional: Vec<String>,
+    pub(super) positional: Vec<String>,
 }
 
 /// Best-effort argv parse covering POSIX flags and PowerShell named parameters.
