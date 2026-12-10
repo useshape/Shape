@@ -249,6 +249,7 @@ function DockTabs({
                             <div
                                 key={tab.id}
                                 role="tab"
+                                aria-label={tab.title}
                                 aria-selected={active}
                                 onClick={() => onSelect(tab.id)}
                                 className={cn(

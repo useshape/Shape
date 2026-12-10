@@ -8,7 +8,7 @@ export default {
   video: "retain-on-failure",
   targets: [{
     name: "desktop",
-    engine: web(),
+    engine: web({ viewport: { width: 1440, height: 900 } }),
     app: {
       url: "http://127.0.0.1:48921",
       command: ci
