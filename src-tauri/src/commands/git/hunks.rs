@@ -1,6 +1,7 @@
 //! Partial (hunk / line) staging via `git apply --cached` / `git apply`.
 
-use super::{git_cmd, resolve_repo_relative_path};
+use super::git_cmd;
+use super::network::resolve_repo_relative_path;
 use crate::core::error::AppError;
 use serde::{Deserialize, Serialize};
 use std::io::Write;
