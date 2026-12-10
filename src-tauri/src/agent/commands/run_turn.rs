@@ -14,8 +14,8 @@ use crate::core::ram_debug;
 
 mod policy;
 mod markup;
-use policy::{MAX_FILE_CACHE_BYTES, file_cache_insert, MAX_CONSECUTIVE_EDIT_FAILURES, NUDGE_CONCISE_USER_REPLY, VACUOUS_VERIFY_MARKER, NUDGE_FALSE_GREEN, NUDGE_IMPLEMENT_THE_PATCH, NUDGE_REASONING_ONLY, NUDGE_ASK_REASONING_ONLY, empty_length_needs_tool, NUDGE_START_EDITING, readonly_nudge_after, readonly_hard_stop_after, DEDUPED_READONLY_TOOLS, tool_invalidates_reads, MAX_WAIT_CALLS_PER_TURN, duplicate_call_key, read_file_range_args, parse_read_result_range, duplicate_call_message, read_file_path_arg, is_access_denied_result, denied_path_retry_message, looks_like_premature_success, NUDGE_PREMATURE, note_repeat, user_words, request_text, named_request_paths, path_in_request, narrow_change, scope_refusal, concrete_check, remember_edit, recovery_text, note_failure, tool_error_stops_run, StreamDrop, stream_drop_action, looks_like_patch_plan_stall, is_repeat_prose, is_redundant_coda, tool_result_looks_failed, has_substantive_text, has_written_summary, record_usage, force_text_response};
-use markup::{is_web_lookup, prune_turn_api_history, primary_edit_target, push_tool_result, drop_prior_page_shots, inject_page_screenshot, append_persisted_think, track_stream_chunk, resolve_abs, upsert_terminal_ui_chunk, upsert_media_chunk, clip_text};
+use policy::{file_cache_insert, MAX_CONSECUTIVE_EDIT_FAILURES, NUDGE_CONCISE_USER_REPLY, VACUOUS_VERIFY_MARKER, NUDGE_FALSE_GREEN, NUDGE_IMPLEMENT_THE_PATCH, NUDGE_REASONING_ONLY, NUDGE_ASK_REASONING_ONLY, empty_length_needs_tool, NUDGE_START_EDITING, readonly_nudge_after, readonly_hard_stop_after, DEDUPED_READONLY_TOOLS, tool_invalidates_reads, MAX_WAIT_CALLS_PER_TURN, duplicate_call_key, read_file_range_args, parse_read_result_range, duplicate_call_message, read_file_path_arg, is_access_denied_result, denied_path_retry_message, looks_like_premature_success, NUDGE_PREMATURE, note_repeat, request_text, named_request_paths, narrow_change, scope_refusal, concrete_check, remember_edit, recovery_text, note_failure, tool_error_stops_run, StreamDrop, stream_drop_action, looks_like_patch_plan_stall, is_repeat_prose, is_redundant_coda, tool_result_looks_failed, has_substantive_text, has_written_summary, record_usage, force_text_response};
+use markup::{is_web_lookup, prune_turn_api_history, primary_edit_target, push_tool_result, drop_prior_page_shots, inject_page_screenshot, append_persisted_think, track_stream_chunk, resolve_abs, upsert_terminal_ui_chunk, clip_text};
 
 
 pub const MAX_TOOL_LOOPS: usize = 50;
@@ -1349,6 +1349,7 @@ const ENOUGH_RESEARCH: &str = "Enough research this turn. Implement the files th
 
 #[cfg(test)]
 mod file_cache_tests {
+    use super::markup::upsert_media_chunk;
     use super::policy::*;
     use super::*;
 
@@ -1482,8 +1483,8 @@ mod loop_guard_tests {
         let request = "Fix the typo in src/app.ts only";
         let named = super::named_request_paths(request);
         assert_eq!(named, vec!["src/app.ts".to_string()]);
-        assert!(super::path_in_request("src/app.ts", &named, false));
-        assert!(!super::path_in_request("src/unrelated.rs", &named, false));
+        assert!(super::policy::path_in_request("src/app.ts", &named, false));
+        assert!(!super::policy::path_in_request("src/unrelated.rs", &named, false));
         let refusal = super::scope_refusal(
             "edit_file",
             r#"{"target_file":"src/unrelated.rs"}"#,
@@ -1521,7 +1522,7 @@ mod loop_guard_tests {
     #[test]
     fn turn_context_is_not_a_file_list() {
         let text = "Fix the parser.\n\n<turn_context>\nM src/generated.rs\n</turn_context>";
-        assert!(super::named_request_paths(super::user_words(text)).is_empty());
+        assert!(super::named_request_paths(super::policy::user_words(text)).is_empty());
     }
 
     #[test]
