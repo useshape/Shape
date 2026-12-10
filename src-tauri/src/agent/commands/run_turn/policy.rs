@@ -1,16 +1,9 @@
-use reqwest::Client;
 use serde_json::{json, Value};
-use std::collections::{HashMap, HashSet};
-use tauri::Emitter;
+use std::collections::HashMap;
 
 use crate::agent::commands::logging;
-use crate::agent::commands::streaming::{self, ProxyContext};
-use crate::agent::model_router;
-use crate::agent::models::AgentState;
-use crate::agent::tools::dispatch::{self, SideEffect, ToolCtx, ToolOutcome};
-use crate::commands::pty::PtyState;
-use crate::core::error::AppError;
-use crate::core::ram_debug;
+use crate::agent::commands::streaming;
+use crate::agent::tools::dispatch;
 
 use super::*;
 

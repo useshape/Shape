@@ -1,10 +1,7 @@
 use crate::core::error::AppError;
-use git2::{DiffFormat, DiffOptions, Repository, StatusOptions};
+use git2::Repository;
 use serde::Serialize;
-use std::collections::{HashMap, HashSet};
-use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::str;
 
 use super::*;

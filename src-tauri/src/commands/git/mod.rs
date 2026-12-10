@@ -1,5 +1,5 @@
 use crate::core::error::AppError;
-use git2::{DiffFormat, DiffOptions, Repository, StatusOptions};
+use git2::{Repository, StatusOptions};
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
 use std::fs;

@@ -1,7 +1,5 @@
 use serde_json::{json, Value};
 
-use super::*;
-
 pub(super) fn tool(name: &str, description: &str, parameters: Value) -> Value {
     json!({
         "type": "function",

@@ -14,8 +14,8 @@ use crate::core::ram_debug;
 
 mod policy;
 mod markup;
-use policy::{MAX_FILE_CACHE_BYTES, file_cache_insert, MAX_CONSECUTIVE_EDIT_FAILURES, SYNTHESIS_MIN_PROSE_CHARS, SYNTHESIS_MAX_TOKENS, NUDGE_CONCISE_USER_REPLY, VACUOUS_VERIFY_MARKER, NUDGE_FALSE_GREEN, NUDGE_IMPLEMENT_THE_PATCH, NUDGE_REASONING_ONLY, NUDGE_ASK_REASONING_ONLY, empty_length_needs_tool, NUDGE_START_EDITING, readonly_nudge_after, readonly_hard_stop_after, DEDUPED_READONLY_TOOLS, READ_INVALIDATING_TOOLS, tool_invalidates_reads, MAX_WAIT_CALLS_PER_TURN, duplicate_call_key, read_file_range_args, parse_read_result_range, duplicate_call_message, read_file_path_arg, is_access_denied_result, denied_path_retry_message, looks_like_premature_success, NUDGE_PREMATURE, note_repeat, user_words, request_text, is_injected_nudge, named_request_paths, norm_path, path_in_request, narrow_change, write_targets, already_edited, scope_refusal, concrete_check, remember_edit, display_path, recovery_text, note_failure, tool_error_stops_run, StreamDrop, stream_drop_action, looks_like_patch_plan_stall, is_repeat_prose, is_redundant_coda, tool_result_looks_failed, PROMPT_SYNTHESIS_USER, strip_tool_markup, has_substantive_text, has_written_summary, record_usage, collect_tool_context, synthesize_from_tool_context, force_text_response};
-use markup::{is_web_lookup, prune_turn_api_history, primary_edit_target, push_tool_result, drop_prior_page_shots, is_injected_page_shot, inject_page_screenshot, append_persisted_think, track_stream_chunk, resolve_abs, upsert_terminal_ui_chunk, upsert_media_chunk, upsert_tagged_block, extract_xml_attr, clip_text};
+use policy::{MAX_FILE_CACHE_BYTES, file_cache_insert, MAX_CONSECUTIVE_EDIT_FAILURES, NUDGE_CONCISE_USER_REPLY, VACUOUS_VERIFY_MARKER, NUDGE_FALSE_GREEN, NUDGE_IMPLEMENT_THE_PATCH, NUDGE_REASONING_ONLY, NUDGE_ASK_REASONING_ONLY, empty_length_needs_tool, NUDGE_START_EDITING, readonly_nudge_after, readonly_hard_stop_after, DEDUPED_READONLY_TOOLS, tool_invalidates_reads, MAX_WAIT_CALLS_PER_TURN, duplicate_call_key, read_file_range_args, parse_read_result_range, duplicate_call_message, read_file_path_arg, is_access_denied_result, denied_path_retry_message, looks_like_premature_success, NUDGE_PREMATURE, note_repeat, user_words, request_text, named_request_paths, path_in_request, narrow_change, scope_refusal, concrete_check, remember_edit, recovery_text, note_failure, tool_error_stops_run, StreamDrop, stream_drop_action, looks_like_patch_plan_stall, is_repeat_prose, is_redundant_coda, tool_result_looks_failed, has_substantive_text, has_written_summary, record_usage, force_text_response};
+use markup::{is_web_lookup, prune_turn_api_history, primary_edit_target, push_tool_result, drop_prior_page_shots, inject_page_screenshot, append_persisted_think, track_stream_chunk, resolve_abs, upsert_terminal_ui_chunk, upsert_media_chunk, clip_text};
 
 
 pub const MAX_TOOL_LOOPS: usize = 50;
@@ -1349,7 +1349,6 @@ const ENOUGH_RESEARCH: &str = "Enough research this turn. Implement the files th
 
 #[cfg(test)]
 mod file_cache_tests {
-    use super::markup::*;
     use super::policy::*;
     use super::*;
 
@@ -1423,8 +1422,6 @@ mod file_cache_tests {
 
 #[cfg(test)]
 mod reply_dedupe_tests {
-    use super::markup::*;
-    use super::policy::*;
     use super::*;
 
     #[test]
