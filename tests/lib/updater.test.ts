@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { describeUpdateStatus, type UpdateStatus } from "@/lib/window/updater";
+import { describeUpdateStatus, updatesApplyInThisProcess, type UpdateStatus } from "@/lib/window/updater";
 
 describe("describeUpdateStatus", () => {
     it("does not call an unchecked update ready to install", () => {
@@ -27,6 +27,13 @@ describe("describeUpdateStatus", () => {
                 progress: 40,
             }),
         ).toBe("Downloading 1.0.1… 40%");
+    });
+
+    it("does not download or relaunch while the dev server is running", () => {
+        expect(updatesApplyInThisProcess("development")).toBe(false);
+        expect(updatesApplyInThisProcess("test")).toBe(false);
+        expect(updatesApplyInThisProcess(undefined)).toBe(false);
+        expect(updatesApplyInThisProcess("production")).toBe(true);
     });
 
     it("stays boring when nothing is pending", () => {

@@ -5,6 +5,11 @@ import { relaunch } from "@tauri-apps/plugin-process";
 import { getSettings, type UpdateChannel } from "@/lib/settings";
 import { isTauriRuntime } from "@/lib/window/tauri-window";
 
+/** Packaged builds may download an update. The dev server must not install or relaunch. */
+export function updatesApplyInThisProcess(nodeEnv: string | undefined = process.env.NODE_ENV): boolean {
+  return nodeEnv === "production";
+}
+
 export type UpdateStatus =
   | { kind: "idle" }
   | { kind: "checking" }
@@ -97,6 +102,7 @@ export async function checkForAppUpdates(options?: {
   channel?: UpdateChannel;
 }): Promise<UpdateStatus> {
   if (typeof window === "undefined") return status;
+  if (!updatesApplyInThisProcess()) return status;
   if (!isTauriRuntime()) {
     if (!options?.silent) {
       setStatus({ kind: "error", message: "Updates are only available in the desktop app." });
@@ -160,6 +166,7 @@ export async function checkForAppUpdates(options?: {
 }
 
 export async function downloadAndInstallUpdate(): Promise<void> {
+  if (!updatesApplyInThisProcess()) return;
   if (installing) return;
   installing = true;
   try {
@@ -201,6 +208,7 @@ export async function downloadAndInstallUpdate(): Promise<void> {
 }
 
 export async function relaunchToApplyUpdate(): Promise<void> {
+  if (!updatesApplyInThisProcess()) return;
   await relaunch();
 }
 
@@ -215,6 +223,7 @@ let autoCheckStarted = false;
 
 /** Start background update checks (call once from the main workbench). */
 export function startAutoUpdateChecks(): () => void {
+  if (!updatesApplyInThisProcess()) return () => {};
   if (autoCheckStarted || typeof window === "undefined") return () => {};
   autoCheckStarted = true;
 
