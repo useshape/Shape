@@ -7,6 +7,7 @@ import { Search20Regular } from "@fluentui/react-icons/headless/svg/search";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { commands, type FileEntry } from "@/lib/backend";
+import { commandErrorText } from "@/lib/backend/command-error";
 import { Icon } from "@/components/ui/icon";
 import { FileIcon } from "@/components/ui/file-icon";
 
@@ -217,7 +218,7 @@ export function FileTree({
                 }
             } catch (e) {
                 if (!cancelled) {
-                    setError(e instanceof Error ? e.message : String(e));
+                    setError(commandErrorText(e, "Couldn't read this folder."));
                     setRoots([]);
                 }
             }

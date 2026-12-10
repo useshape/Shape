@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { commandErrorText } from "@/lib/backend/command-error";
 import { commands } from "@/lib/backend/commands";
 import type { GitHubAuthStatus } from "@/lib/backend/types";
 
@@ -95,7 +96,7 @@ export async function loginGitHub(): Promise<{ success: boolean; error: string |
                         return;
                     }
                 } catch (error) {
-                    const message = error instanceof Error ? error.message : String(error);
+                    const message = commandErrorText(error, "Couldn't reach GitHub.");
                     setState({
                         isLoggingIn: false,
                         error: message,
@@ -112,7 +113,7 @@ export async function loginGitHub(): Promise<{ success: boolean; error: string |
             void poll();
         });
     } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
+        const message = commandErrorText(error, "Couldn't reach GitHub.");
         setState({
             isLoggingIn: false,
             error: message,
@@ -128,7 +129,7 @@ export async function logoutGitHub(username?: string): Promise<void> {
         await refreshGitHubAuthStatus();
     } catch (error) {
         setState({
-            error: error instanceof Error ? error.message : String(error),
+            error: commandErrorText(error, "Couldn't reach GitHub."),
         });
         throw error;
     }
