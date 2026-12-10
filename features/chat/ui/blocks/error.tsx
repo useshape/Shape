@@ -47,17 +47,12 @@ export function ChatErrorDialog({
                 : "Rate limited"
             : entry.title;
 
-    const hint = !message
-        ? ""
-        : isTransient
-            ? isModelBusy
-                ? "This model is under heavy load. Wait a moment or switch models."
-                : "Try again or switch models."
-            : openaiBilling || (isQuota && /openai api error/i.test(message))
-                ? "(api.openai.com) has exausted its credits, Add credits to continue."
-                : isQuota && /openrouter api error/i.test(message)
-                    ? "(openrouter.ai) has exausted its credits, Add credits to continue."
-                    : entry.description;
+    const detail = message?.trim() ?? "";
+    const hint = detail
+        ? detail.length > 400
+            ? `${detail.slice(0, 400)}…`
+            : detail
+        : entry.description;
 
     return (
         <AlertDialog open={Boolean(message)} onOpenChange={(open) => { if (!open) onDismiss(); }}>

@@ -36,6 +36,16 @@ import {
 } from "@/components/ui/alert-dialog";
 import { SettingCard, SettingRow, SettingSection, SettingSwitch, SETTING_CONTROL_BTN } from "../shared/controls";
 
+function thrownText(err: unknown, fallback: string): string {
+    if (typeof err === "string" && err.trim()) return err.trim();
+    if (err instanceof Error && err.message.trim()) return err.message.trim();
+    if (err && typeof err === "object" && "message" in err) {
+        const message = (err as { message?: unknown }).message;
+        if (typeof message === "string" && message.trim()) return message.trim();
+    }
+    return fallback;
+}
+
 function statusLabel(status: McpStatusEntry["status"] | undefined): string {
     if (status === "connected") return "Connected";
     if (status === "needs_auth") return "Sign in";
@@ -246,7 +256,7 @@ function ServerDetail({
             }
             await loadTools();
         } catch (err) {
-            notify.error(err instanceof Error ? err.message : "Sign-in failed. Try again.");
+            notify.error(thrownText(err, "Sign-in failed."));
             await reload().catch(() => undefined);
         } finally {
             setWorking(false);

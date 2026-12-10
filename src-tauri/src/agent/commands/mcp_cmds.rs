@@ -82,9 +82,17 @@ pub async fn mcp_start_oauth(
         .restart_server(&server_id)
         .map_err(|e| AppError::Message(e))?;
     if entry.status != crate::mcp::McpServerStatus::Connected {
-        let message = entry
-            .error
-            .unwrap_or_else(|| "Sign-in did not connect this server.".to_string());
+        let message = match entry.error.clone() {
+            Some(error) if !error.trim().is_empty() => error,
+            _ if entry.status == crate::mcp::McpServerStatus::NeedsAuth => format!(
+                "{}: the browser sign-in finished, but no access token was stored. The callback did not leave a token this server will accept.",
+                entry.name
+            ),
+            _ => format!(
+                "{} did not connect after sign-in (status {:?}).",
+                entry.name, entry.status
+            ),
+        };
         return Err(AppError::Message(message));
     }
     Ok(server_id)

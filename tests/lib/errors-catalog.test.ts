@@ -22,6 +22,13 @@ describe("error catalog", () => {
     });
 
     it("classifies AI error strings", () => {
+        const provider = classifyAiError(
+            "OpenRouter API error 502 for model deepseek/deepseek-v4-flash: Provider overloaded",
+        );
+        expect(provider.code).toBe(SHAPE_ERRORS.AI_PROVIDER);
+        expect(provider.description).toContain("502");
+        expect(provider.description).toContain("deepseek/deepseek-v4-flash");
+        expect(provider.description).toContain("Provider overloaded");
         expect(classifyAiError("OpenRouter API error").code).toBe(SHAPE_ERRORS.AI_PROVIDER);
         expect(classifyAiError("Please sign in").code).toBe(SHAPE_ERRORS.AUTH_REQUIRED);
         expect(classifyAiError("credit limit").code).toBe(SHAPE_ERRORS.AI_CREDITS);

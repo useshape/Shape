@@ -48,13 +48,27 @@ impl LlmProvider {
     }
 }
 
-fn llm_http_error(provider: &LlmProvider, status: reqwest::StatusCode, text: &str) -> String {
-    format!(
-        "{} API error {}: {}",
-        provider.label(),
-        status,
-        &text[..text.floor_char_boundary(800)]
-    )
+fn llm_http_error(provider: &LlmProvider, model: &str, status: reqwest::StatusCode, text: &str) -> String {
+    let parsed: Value = serde_json::from_str(text).unwrap_or(Value::Null);
+    let detail = api_error_message(&parsed, text);
+    let detail = detail.trim();
+    if detail.is_empty() {
+        format!(
+            "{} API error {} for model {}",
+            provider.label(),
+            status,
+            model
+        )
+    } else {
+        let clipped: String = detail.chars().take(400).collect();
+        format!(
+            "{} API error {} for model {}: {}",
+            provider.label(),
+            status,
+            model,
+            clipped
+        )
+    }
 }
 
 /// Map catalog / Auto model ids onto the provider's expected slug.
@@ -506,6 +520,7 @@ pub async fn stream_chat(
 
         return Err(AppError::Message(llm_http_error(
             &proxy_ctx.provider,
+            &model,
             status,
             &text,
         )));

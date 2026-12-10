@@ -256,14 +256,9 @@ export function classifyAiError(raw: string): ShapeErrorEntry {
         return getError(SHAPE_ERRORS.AI_NETWORK);
     }
     if (lower.includes("openrouter") || lower.includes("api error")) {
-        return getError(SHAPE_ERRORS.AI_PROVIDER);
+        return withDetail(getError(SHAPE_ERRORS.AI_PROVIDER), raw);
     }
-    const unknown = getError(SHAPE_ERRORS.UNKNOWN);
-    const detail = raw.trim();
-    return {
-        ...unknown,
-        description: detail.length > 220 ? `${detail.slice(0, 220)}…` : detail || unknown.description,
-    };
+    return withDetail(getError(SHAPE_ERRORS.UNKNOWN), raw);
 }
 
 /** Map common IDE/git/file error strings to a catalog entry. */
