@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import { Add20Regular } from "@fluentui/react-icons/headless/svg/add";
 import { ChevronUp24Regular } from "@fluentui/react-icons/headless/svg/chevron-up";
@@ -92,6 +92,8 @@ import { effortDisplayLabel, effortsForModel, type ReasoningEffort } from "./rea
 import { ShapeAutoIcon } from "@/lib/ui/provider-icon";
 import { WorkerMark } from "@/features/agent/sidebar/worker-mark";
 import { Add20Filled } from "@fluentui/react-icons";
+
+import { ComposerSurface } from "./input/surface";
 export type { ReasoningEffort };
 
 type ChatInputProps = {
@@ -141,336 +143,6 @@ type ChatInputProps = {
     /** Code mode with no folder: composer is a folder-open prompt. */
     folderLocked?: boolean;
 };
-
-function formatContextWindow(raw?: string): string {
-    const t = (raw ?? "").trim();
-    if (!t) return "";
-    return t.replace(/([0-9.]+)\s*K\b/i, "$1k").replace(/([0-9.]+)\s*M\b/i, "$1m");
-}
-
-function contextWindowTokens(raw?: string): number | null {
-    const t = (raw ?? "").trim();
-    const m = t.match(/^([0-9.]+)\s*([KM])$/i);
-    if (!m) return null;
-    const n = Number(m[1]);
-    if (!Number.isFinite(n) || n <= 0) return null;
-    return m[2].toUpperCase() === "M" ? Math.round(n * 1_000_000) : Math.round(n * 1000);
-}
-
-/** Listed provider USD per 1M tokens, marked up the same way billing turns them into credits. */
-const CREDIT_USD = 0.02;
-const COST_MARKUP = 1.4;
-/** A middle-length agent turn. Real spend follows how long the prompt is. */
-const ESTIMATE_INPUT_TOKENS = 25_000;
-const ESTIMATE_OUTPUT_TOKENS = 1_500;
-
-function estimateCredits(model: ModelInfo): string | null {
-    if (model.inputCost <= 0 && model.outputCost <= 0) return null;
-    const usd =
-        (ESTIMATE_INPUT_TOKENS / 1_000_000) * model.inputCost +
-        (ESTIMATE_OUTPUT_TOKENS / 1_000_000) * model.outputCost;
-    const credits = (usd * COST_MARKUP) / CREDIT_USD;
-    if (!Number.isFinite(credits) || credits <= 0) return null;
-    if (credits < 0.1) return credits.toFixed(2);
-    if (credits < 10) return credits.toFixed(1);
-    return String(Math.round(credits));
-}
-
-/**
- * Artificial Analysis Intelligence Index, 0–100.
- * Scores OpenRouter publishes on `benchmarks.artificial_analysis.intelligence_index`
- * are copied from that field (checked 2026-11-21). Where that field is empty, the
- * number is a published Artificial Analysis Intelligence Index for the same model.
- * Models with no published index are omitted on purpose.
- */
-const INTELLIGENCE_INDEX: Record<string, number> = {
-    "anthropic/claude-opus-5.5": 59.1,
-    "anthropic/claude-sonnet-5.5": 54.5,
-    "anthropic/claude-haiku-5.5": 36.5,
-    "x-ai/grok-4.7": 35.5,
-    "qwen/qwen3.8-max-0902": 33.7,
-    "deepseek/deepseek-v4.1-flash": 32.6,
-    "z-ai/glm-5.3": 31.7,
-    "google/gemini-3.8-flash": 30.8,
-    "qwen/qwen3.8-flash": 28.6,
-    "z-ai/glm-5.3-flash": 27.8,
-    "mistralai/mistral-large-4-0": 26.1,
-    "openai/gpt-5.6-luna": 23.8,
-    "deepseek/deepseek-v4-pro": 20.8,
-    "qwen/qwen3.8-27b": 20.1,
-    "minimax/minimax-m3": 18.9,
-    "meta-llama/llama-4-maverick": 10,
-    "mistralai/devstral-2512": 9,
-    "mistralai/mistral-small-2603": 4.3,
-};
-
-const QUALITY_STOPS = 10;
-/** Left stops stay grey, the middle goes green, the far end is purple. */
-const QUALITY_STOP_COLORS = [
-    "#8a8a8a",
-    "#8e8e88",
-    "#7d9478",
-    "#5ea874",
-    "#3fbe78",
-    "#2fbf86",
-    "#2aaa84",
-    "#4a8fd4",
-    "#6d6eef",
-    "#8b5cf6",
-];
-
-function intelligenceFor(id: string): number | undefined {
-    const key = id.trim().toLowerCase().replace(/:free$/, "");
-    if (INTELLIGENCE_INDEX[key] != null) return INTELLIGENCE_INDEX[key];
-    const slug = key.split("/").pop() ?? key;
-    const hit = Object.entries(INTELLIGENCE_INDEX).find(([name]) => name === slug || name.endsWith(`/${slug}`));
-    return hit?.[1];
-}
-
-const ModelTooltip = ({ model }: { model: ModelInfo }) => {
-    const ctx = formatContextWindow(model.contextWindow);
-    const cost = estimateCredits(model);
-    const quality = intelligenceFor(model.id);
-    const filled = quality == null ? 0 : Math.min(QUALITY_STOPS, Math.ceil((quality / 100) * QUALITY_STOPS));
-
-    return (
-        <div className="flex min-w-[220px] max-w-[280px] select-none flex-col gap-1.5 p-3">
-            <div className="flex items-center gap-1.5 text-sm font-normal leading-tight text-text-primary">
-                {providerIcon(model.id, 16)}
-                <span className="min-w-0">{model.name}</span>
-            </div>
-            {model.description ? (
-                <p className="text-xs leading-snug text-text-secondary">{model.description}</p>
-            ) : null}
-            {quality != null ? (
-                <div
-                    className="mt-0.5 flex items-center gap-2"
-                    aria-label={`Intelligence ${Math.round(quality)}`}
-                >
-                    <div className="flex min-w-[9rem] flex-1 gap-0.5">
-                        {QUALITY_STOP_COLORS.map((color, i) => (
-                            <span
-                                key={color}
-                                className="h-1.5 flex-1 rounded-[2px]"
-                                style={{ backgroundColor: i < filled ? color : "rgba(255,255,255,0.12)" }}
-                            />
-                        ))}
-                    </div>
-                    <span className="shrink-0 text-xs tabular-nums text-text-muted">
-                        {Math.round(quality)}
-                    </span>
-                </div>
-            ) : null}
-            {ctx ? (
-                <p className="text-xs text-text-muted">{ctx} context</p>
-            ) : null}
-            {cost ? (
-                <div className="mt-0.5 pt-2">
-                    <div className="flex items-baseline justify-between gap-3">
-                        <span className="text-xs text-text-muted">Average</span>
-                        <span className="text-xs tabular-nums text-text-primary">{cost}% Usage</span>
-                    </div>
-                </div>
-            ) : null}
-        </div>
-    );
-};
-
-const ModelItem = ({
-    model,
-    isSelected,
-    onSelect,
-    disabled = false,
-    disabledReason,
-}: {
-    model: ModelInfo,
-    isSelected: boolean,
-    onSelect: (id: string) => void,
-    disabled?: boolean,
-    disabledReason?: string,
-}) => {
-    const unavailableTooltip =
-        disabledReason ??
-        "Direct model selection for this model is limited to paid plans. Upgrade to use.";
-
-    return (
-        <Tooltip
-            side="right"
-            align="start"
-            sideOffset={6}
-            delayDuration={200}
-            className={disabled ? "px-2.5 py-2" : "p-0!"}
-            content={
-                disabled ? (
-                    <span className="text-xs leading-snug text-text-secondary">{unavailableTooltip}</span>
-                ) : (
-                    <ModelTooltip model={model} />
-                )
-            }
-        >
-            <DropdownMenuItem
-                onClick={(event) => {
-                    if (disabled) {
-                        event.preventDefault();
-                        return;
-                    }
-                    onSelect(model.id);
-                }}
-                onKeyDown={(event) => {
-                    if (disabled && (event.key === "Enter" || event.key === " ")) {
-                        event.preventDefault();
-                    }
-                }}
-                aria-disabled={disabled || undefined}
-                className={cn(
-                    "flex items-center cursor-pointer w-full",
-                    isSelected && "bg-panel-hover",
-                    disabled && "opacity-40 cursor-not-allowed",
-                )}
-            >
-                <div className="flex items-center gap-1.5 w-full">
-                    {providerIcon(model.id, 16)}
-                    <span className="flex-1 font-regular text-sm text-text-primary group-hover:text-text-primary transition-colors">
-                        {model.name}
-                    </span>
-                    {isApiModel(model) ? (
-                        <span className="shrink-0 text-sm font-normal text-text-muted">API</span>
-                    ) : null}
-                    {isSelected && <Icon icon={Checkmark20Regular} className="text-text-primary font-bold" />}
-                </div>
-            </DropdownMenuItem>
-        </Tooltip>
-    );
-};
-
-/** Same chip as a sent message, laid over the raw token so the caret stays put. */
-function ComposerMirrorChip({ raw, icon, label }: { raw: string; icon: React.ReactNode; label: string }) {
-    return (
-        <span className="relative inline">
-            <span className="invisible">{raw}</span>
-            <span className="absolute top-1/2 left-0 -translate-y-1/2">
-                <ContextChip icon={icon} className="mx-0 my-0">
-                    {label}
-                </ContextChip>
-            </span>
-        </span>
-    );
-}
-
-const COMPOSER_HINTS = [
-    "Ask a task. @ for files. / for a workflow.",
-    "Escape stops the current turn.",
-    "Queue a follow-up while the agent is working.",
-    "Drop a screenshot to redesign",
-    "Paste a stack trace to debug",
-] as const;
-
-function SlideChevron({ group }: { group: "model" | "effort" }) {
-    return (
-        <span
-            className={cn(
-                "inline-flex w-0 shrink-0 items-center justify-end overflow-hidden opacity-0 transition-[width,opacity] duration-150",
-                group === "model"
-                    ? "group-hover/model:ml-1 group-hover/model:w-5 group-hover/model:opacity-100 group-data-[state=open]/model:ml-1 group-data-[state=open]/model:w-5 group-data-[state=open]/model:opacity-100"
-                    : "group-hover/effort:ml-1 group-hover/effort:w-5 group-hover/effort:opacity-100 group-data-[state=open]/effort:ml-1 group-data-[state=open]/effort:w-5 group-data-[state=open]/effort:opacity-100",
-            )}
-        >
-            <Icon
-                icon={ChevronDown20Regular}
-                className="size-4"
-                style={{ width: 16, height: 16, minWidth: 16, minHeight: 16 }}
-            />
-        </span>
-    );
-}
-
-function RotatingComposerHint({ paused }: { paused: boolean }) {
-    const [index, setIndex] = React.useState(0);
-    const [phase, setPhase] = React.useState<"in" | "out" | "enter">("in");
-    const indexRef = React.useRef(0);
-
-    React.useEffect(() => {
-        if (paused) return;
-        let exitTimer: ReturnType<typeof setTimeout> | undefined;
-        let enterTimer: ReturnType<typeof setTimeout> | undefined;
-        const hold = window.setInterval(() => {
-            setPhase("out");
-            exitTimer = setTimeout(() => {
-                indexRef.current = (indexRef.current + 1) % COMPOSER_HINTS.length;
-                setIndex(indexRef.current);
-                setPhase("enter");
-                enterTimer = setTimeout(() => setPhase("in"), 30);
-            }, 320);
-        }, 8000);
-        return () => {
-            window.clearInterval(hold);
-            if (exitTimer) clearTimeout(exitTimer);
-            if (enterTimer) clearTimeout(enterTimer);
-        };
-    }, [paused]);
-
-    return (
-        <div className="t-composer-hint pl-3" aria-hidden>
-            <span className="text-sm text-text-muted" data-phase={paused ? "in" : phase}>
-                {COMPOSER_HINTS[index]}
-            </span>
-        </div>
-    );
-}
-
-function EdgeFadeRow({ children, className }: { children: React.ReactNode; className?: string }) {
-    const ref = React.useRef<HTMLDivElement>(null);
-    const [edges, setEdges] = React.useState({ left: false, right: false });
-    React.useLayoutEffect(() => {
-        const el = ref.current;
-        if (!el) return;
-        const measure = () => {
-            const max = el.scrollWidth - el.clientWidth;
-            setEdges({ left: el.scrollLeft > 2, right: max - el.scrollLeft > 2 });
-        };
-        const onWheel = (event: WheelEvent) => {
-            const max = el.scrollWidth - el.clientWidth;
-            if (max <= 1) return;
-            const unit = event.deltaMode === WheelEvent.DOM_DELTA_LINE
-                ? 48
-                : event.deltaMode === WheelEvent.DOM_DELTA_PAGE
-                  ? el.clientWidth
-                  : 1;
-            const raw = Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY;
-            const delta = raw * unit;
-            if (delta === 0) return;
-            const next = Math.max(0, Math.min(max, el.scrollLeft + delta));
-            if (next === el.scrollLeft) return;
-            event.preventDefault();
-            el.scrollLeft = next;
-        };
-        measure();
-        el.addEventListener("scroll", measure, { passive: true });
-        el.addEventListener("wheel", onWheel, { capture: true, passive: false });
-        const observer = new ResizeObserver(measure);
-        observer.observe(el);
-        return () => {
-            el.removeEventListener("scroll", measure);
-            el.removeEventListener("wheel", onWheel, true);
-            observer.disconnect();
-        };
-    }, []);
-    const mask = edges.left || edges.right
-        ? `linear-gradient(to right, ${edges.left ? "transparent" : "#000"} 0, #000 24px, #000 calc(100% - 24px), ${edges.right ? "transparent" : "#000"} 100%)`
-        : undefined;
-    return (
-        <div
-            ref={ref}
-            className={cn(
-                "no-scrollbar flex min-w-0 items-center gap-1 overflow-x-auto px-1 [&>*]:shrink-0",
-                className,
-            )}
-            style={mask ? { maskImage: mask, WebkitMaskImage: mask } : undefined}
-        >
-            {children}
-        </div>
-    );
-}
 
 export function ChatInput({
     inputValue,
@@ -985,641 +657,94 @@ export function ChatInput({
         !uploadedFiles.some((a) => a.status === "processing");
 
     return (
-        <div
-            className={cn(
-                "relative shrink-0 overflow-visible",
-                talkSurface ? "w-full px-0 pb-5 pt-0" : variant === "empty" ? "w-full px-0 pb-0 pt-0" : "px-0 pb-3 pt-0",
-            )}
-        >
-            <div className="relative z-10 flex w-full flex-col gap-1.5">
-                <div
-                    ref={composerBoxRef}
-                    className={cn(
-                        "relative flex w-full flex-col transition-colors p-1.5 border border-border",
-                        "bg-surface-4",
-                        !composerTall && uploadedFiles.length === 0 ? "rounded-full" : "rounded-[22px]",
-                        dragOver && "bg-surface-3/80",
-                        (needsSignIn || folderLocked) && "cursor-default",
-                        folderLocked && "opacity-70",
-                    )}
-                    onDrop={needsSignIn || folderLocked ? undefined : handleDrop}
-                    onDragEnter={needsSignIn || folderLocked ? undefined : handleDragEnter}
-                    onDragLeave={needsSignIn || folderLocked ? undefined : handleDragLeave}
-                    onDragOver={needsSignIn || folderLocked ? undefined : handleDragOver}
-                >
-                    {folderLocked ? (
-                        <button
-                            type="button"
-                            className="absolute inset-0 z-30 cursor-pointer rounded-[inherit]"
-                            aria-label="Open a folder to start coding"
-                            onClick={openFolder}
-                        />
-                    ) : null}
-                    {dragOver ? (
-                        <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center rounded-[inherit] border-2 border-border-subtle bg-surface-3/95">
-                            <p className="text-sm font-regular text-text-primary">Drop files to attach</p>
-                        </div>
-                    ) : null}
-                    <MentionPicker
-                        open={mentionOpen || slashOpen}
-                        query={slashOpen ? slashQuery : mentionQuery}
-                        mode={slashOpen ? "slash" : "mention"}
-                        workflows={settings.ai.workflows ?? []}
-                        onPick={slashOpen ? insertSlash : insertMention}
-                        onClose={() => {
-                            setMentionOpen(false);
-                            setSlashOpen(false);
-                        }}
-                        anchorRef={textareaRef}
-                        boxRef={composerBoxRef}
-                        caretIndex={mentionCaret}
-                    />
-                    <ComposerAttachments
-                        attachments={uploadedFiles}
-                        onRemove={(id) =>
-                            setUploadedFiles((prev) => prev.filter((a) => a.id !== id))
-                        }
-                    />
-                    <div className="relative flex flex-col gap-0.5 px-0.5 pb-0.5">
-                        <div className={cn("flex min-w-0 gap-1", composerTall ? "items-end" : "h-9 items-center")}>
-                        <input
-                            type="file"
-                            id="chat-media-upload"
-                            className="hidden"
-                            multiple
-                            accept={acceptString}
-                            onChange={handleFilteredFileUpload}
-                        />
-                        <input
-                            type="file"
-                            id="chat-folder-upload"
-                            className="hidden"
-                            multiple
-                            {...{ webkitdirectory: "", directory: "" }}
-                            onChange={handleFilteredFileUpload}
-                        />
-                        <DropdownMenu>
-                            <DropdownMenuTrigger asChild>
-                                <button
-                                    className={cn(
-                                        "inline-flex size-9 shrink-0 items-center justify-center p-0",
-                                        "text-text-muted hover:text-text-primary",
-                                        "rounded-full bg-panel-hover hover:bg-panel-active",
-                                    )}
-                                    aria-label="Add"
-                                    disabled={needsSignIn}
-                                >
-                                    <Icon icon={Add20Filled} />
-                                </button>
-                            </DropdownMenuTrigger>
-                            <DropdownMenuContent align="start" className="w-66">
-                                <DropdownMenuSub>
-                                    <DropdownMenuSubTrigger>
-                                        <Icon icon={Shield20Regular} />
-                                        Permission
-                                    </DropdownMenuSubTrigger>
-                                    <DropdownMenuSubContent className="w-52">
-                                        {([
-                                            ["ask", "Ask every time"],
-                                            ["auto", "Auto"],
-                                            ["always", "Run everything"],
-                                        ] as const).map(([id, label]) => (
-                                            <DropdownMenuItem key={id} onClick={() => setRunMode(id)}>
-                                                <span className="min-w-0 flex-1">{label}</span>
-                                                {runMode === id ? <Icon icon={Checkmark20Regular} /> : null}
-                                            </DropdownMenuItem>
-                                        ))}
-                                        <DropdownMenuItem
-                                            onClick={() => {
-                                                void import("@/lib/window/open-settings").then(({ openSettingsWindow }) =>
-                                                    openSettingsWindow({ category: "ai" }),
-                                                );
-                                            }}
-                                        >
-                                            Global setting
-                                        </DropdownMenuItem>
-                                    </DropdownMenuSubContent>
-                                </DropdownMenuSub>
-                                <DropdownMenuItem
-                                    onClick={() => document.getElementById("chat-media-upload")?.click()}
-                                >
-                                    Upload photos & files
-                                </DropdownMenuItem>
-                                {talkSurface ? null : (
-                                <DropdownMenuItem
-                                    onClick={() => document.getElementById("chat-folder-upload")?.click()}
-                                >
-                                    Attach folder
-                                </DropdownMenuItem>
-                                )}
-                                <DropdownMenuSub>
-                                    <DropdownMenuSubTrigger>
-                                        <Icon icon={DocumentEdit24Regular} />
-                                        Skills
-                                    </DropdownMenuSubTrigger>
-                                    <DropdownMenuSubContent className="w-56">
-                                        {skills.length === 0 ? (
-                                            <DropdownMenuItem disabled>No skills yet</DropdownMenuItem>
-                                        ) : (
-                                            skills.map((skill) => (
-                                                <DropdownMenuItem
-                                                    key={skill.id}
-                                                    onClick={() =>
-                                                        appendToken(
-                                                            formatMentionToken({
-                                                                kind: "skill",
-                                                                id: skill.id,
-                                                                path: skill.id,
-                                                                label: skill.name,
-                                                            }),
-                                                        )
-                                                    }
-                                                >
-                                                    <Icon icon={DocumentText20Regular} />
-                                                    <span className="min-w-0 flex-1 truncate">{skill.name}</span>
-                                                </DropdownMenuItem>
-                                            ))
-                                        )}
-                                    </DropdownMenuSubContent>
-                                </DropdownMenuSub>
-                            </DropdownMenuContent>
-                        </DropdownMenu>
-                        <div className="relative min-w-0 flex-1">
-                        <div className={cn("relative", !composerTall && "flex h-6 items-center")}>
-                        {folderLocked && !inputValue ? (
-                            <div className="pointer-events-none absolute inset-0 z-0 flex items-center pl-3 text-sm font-normal leading-6 text-text-muted">
-                                Open a folder to start coding.
-                            </div>
-                        ) : !needsSignIn && !inputValue ? (
-                            talkSurface ? (
-                                <div className="pointer-events-none absolute inset-0 z-0 flex items-center pl-3 text-sm font-normal leading-6 text-text-muted">
-                                    Message {talkName}
-                                </div>
-                            ) : (
-                            <RotatingComposerHint paused={false} />
-                            )
-                        ) : needsSignIn && !inputValue ? (
-                            <div className="pointer-events-none absolute inset-0 z-0 flex items-center pl-3 text-sm font-normal leading-6 text-text-muted">
-                                Sign in to use the chat
-                            </div>
-                        ) : null}
-                        <div
-                            ref={mentionOverlayRef}
-                            aria-hidden
-                            className={cn(
-                                "pointer-events-none absolute inset-0 z-0 overflow-hidden pl-3 text-sm font-normal leading-6 whitespace-pre-wrap break-words",
-                                tightening ? "agent-progress-loading-text" : "text-text-primary",
-                            )}
-                        >
-                            {(() => {
-                                const mentionRs = mentionRanges(inputValue);
-                                const slashRs = slashCommandRanges(inputValue, settings.ai.workflows ?? []);
-                                const ranges = [
-                                    ...mentionRs.map((r) => ({ kind: "mention" as const, ...r })),
-                                    ...slashRs.map((r) => ({ kind: "slash" as const, ...r })),
-                                ].sort((a, b) => a.start - b.start);
-                                const merged: typeof ranges = [];
-                                for (const r of ranges) {
-                                    const prev = merged[merged.length - 1];
-                                    if (prev && r.start < prev.end) continue;
-                                    merged.push(r);
-                                }
-                                const ghostNode = ghostText ? (
-                                    <span className="text-text-muted opacity-40">{ghostText}</span>
-                                ) : null;
-                                const painted = ghostBase;
-                                if (merged.length === 0) {
-                                    return (
-                                        <>
-                                            {painted || "\u00a0"}
-                                            {ghostNode}
-                                        </>
-                                    );
-                                }
-                                const nodes: React.ReactNode[] = [];
-                                let cursor = 0;
-                                merged.forEach((range, i) => {
-                                    if (range.start > cursor) {
-                                        nodes.push(inputValue.slice(cursor, range.start));
-                                    }
-                                    const raw = inputValue.slice(range.start, range.end);
-                                    nodes.push(
-                                        range.kind === "slash" ? (
-                                            <ComposerMirrorChip
-                                                key={`slash-${i}`}
-                                                raw={raw}
-                                                icon={<WorkflowChipIcon workflow={range.workflow} />}
-                                                label={range.token}
-                                            />
-                                        ) : (
-                                            <ComposerMirrorChip
-                                                key={`mention-${i}`}
-                                                raw={raw}
-                                                icon={<MentionChipIcon mention={range.mention} />}
-                                                label={`@${mentionDisplayLabel(range.mention)}`}
-                                            />
-                                        ),
-                                    );
-                                    cursor = range.end;
-                                });
-                                if (cursor < inputValue.length) {
-                                    nodes.push(inputValue.slice(cursor));
-                                }
-                                nodes.push(ghostNode);
-                                return nodes;
-                            })()}
-                        </div>
-                        <ContextMenu>
-                            <ContextMenuTrigger asChild>
-                                <textarea
-                                    data-chat-composer="true"
-                                    ref={textareaRef}
-                                    value={inputValue}
-                                    onChange={(e) => {
-                                        setCaret(e.target.selectionStart ?? e.target.value.length);
-                                        handleInputChangeWithMentions(e);
-                                    }}
-                                    onKeyUp={(e) => setCaret(e.currentTarget.selectionStart ?? inputValue.length)}
-                                    onKeyDown={onComposerKeyDown}
-                                    onPaste={handlePaste}
-                                    onSelect={(e) => {
-                                        const el = e.currentTarget;
-                                        const caretPos = el.selectionStart ?? 0;
-                                        setCaret(caretPos);
-                                        if (!mentionOpen && !slashOpen) return;
-                                        const before = el.value.slice(0, caretPos);
-                                        const atMatch = before.match(/@([\w./:-]*)$/);
-                                        const slashMatch = before.match(/(?:^|\s)(\/[^\s]*)$/);
-                                        if (atMatch) {
-                                            setMentionCaret(caretPos - atMatch[0].length);
-                                            setMentionQuery(atMatch[1] ?? "");
-                                            setMentionOpen(true);
-                                            setSlashOpen(false);
-                                        } else if (slashMatch) {
-                                            setSlashQuery((slashMatch[1] ?? "/").replace(/^\//, ""));
-                                            setSlashOpen(true);
-                                            setMentionOpen(false);
-                                        } else {
-                                            setMentionOpen(false);
-                                            setSlashOpen(false);
-                                        }
-                                    }}
-                                    onScroll={(e) => {
-                                        syncComposerOverlayScroll(e.currentTarget, mentionOverlayRef.current);
-                                    }}
-                                    placeholder=""
-                                    readOnly={folderLocked || tightening}
-                                    aria-label={
-                                        folderLocked
-                                            ? "Open a folder to start coding"
-                                            : needsSignIn
-                                            ? "Sign in to use the chat"
-                                            : COMPOSER_HINTS[0]
-                                    }
-                                    rows={1}
-                                    className="no-scrollbar relative z-[1] box-border block w-full resize-none overflow-x-hidden border-0 bg-transparent p-0 pl-3 text-sm font-normal leading-6 text-transparent outline-none selection:bg-accent/30 whitespace-pre-wrap break-words"
-                                    style={{ caretColor: tightening ? "transparent" : "var(--text-primary)" }}
-                                />
-                            </ContextMenuTrigger>
-                            <ContextMenuContent onCloseAutoFocus={(e) => e.preventDefault()}>
-                                <ContextMenuItem onClick={() => document.execCommand("cut")}>
-                                    Cut
-                                    <ContextMenuShortcut>Ctrl+X</ContextMenuShortcut>
-                                </ContextMenuItem>
-                                <ContextMenuItem onClick={() => document.execCommand("copy")}>
-                                    Copy
-                                    <ContextMenuShortcut>Ctrl+C</ContextMenuShortcut>
-                                </ContextMenuItem>
-                                <ContextMenuItem
-                                    onClick={() => {
-                                        void navigator.clipboard.readText().then((text) => {
-                                            const el = textareaRef.current;
-                                            if (!el || needsSignIn) return;
-                                            const start = el.selectionStart;
-                                            const end = el.selectionEnd;
-                                            const next =
-                                                inputValue.slice(0, start) + text + inputValue.slice(end);
-                                            onInputChange({
-                                                target: { value: next },
-                                            } as React.ChangeEvent<HTMLTextAreaElement>);
-                                            requestAnimationFrame(() => {
-                                                el.focus();
-                                                const pos = start + text.length;
-                                                el.setSelectionRange(pos, pos);
-                                            });
-                                        });
-                                    }}
-                                >
-                                    Paste
-                                    <ContextMenuShortcut>Ctrl+V</ContextMenuShortcut>
-                                </ContextMenuItem>
-                                <ContextMenuSeparator />
-                                <ContextMenuItem
-                                    onClick={() => {
-                                        const el = textareaRef.current;
-                                        if (!el) return;
-                                        el.focus();
-                                        el.select();
-                                    }}
-                                >
-                                    Select All
-                                    <ContextMenuShortcut>Ctrl+A</ContextMenuShortcut>
-                                </ContextMenuItem>
-                                <ContextMenuSeparator />
-                                <ContextMenuItem
-                                    onClick={() => document.getElementById("chat-media-upload")?.click()}
-                                >
-                                    Upload photos & files
-                                </ContextMenuItem>
-                                {inputValue ? (
-                                    <ContextMenuItem
-                                        onClick={() =>
-                                            onInputChange({
-                                                target: { value: "" },
-                                            } as React.ChangeEvent<HTMLTextAreaElement>)
-                                        }
-                                    >
-                                        Clear
-                                    </ContextMenuItem>
-                                ) : null}
-                            </ContextMenuContent>
-                        </ContextMenu>
-                        </div>
-                        </div>
-                        {(() => {
-                            const sendButton = (
-                        <button
-                            type="button"
-                            onClick={() => {
-                                if (inputValue.trim()) rememberPrompt(inputValue);
-                                if (isLoading && inputValue.trim()) {
-                                    onSendMessage();
-                                } else if (isLoading) {
-                                    onStopMessage();
-                                } else {
-                                    onSendMessage();
-                                }
-                            }}
-                            disabled={sendDisabled || tightening}
-                            className={cn(
-                                "flex size-8 shrink-0 items-center justify-center rounded-full text-white transition-all disabled:opacity-40",
-                                sendActive ? "bg-accent hover:opacity-90" : "bg-panel-hover text-text-muted",
-                            )}
-                            aria-label={
-                                tightening
-                                    ? "Tightening the prompt"
-                                    : isLoading && inputValue.trim()
-                                    ? "Queue message"
-                                    : isLoading
-                                      ? "Stop"
-                                      : "Send"
-                            }
-                        >
-                            {tightening ? (
-                                <SplitSpinner size={16} />
-                            ) : isLoading && !inputValue.trim() ? (
-                                <span role="status" aria-label="Generating" className="imsg-typing imsg-typing-sm text-text-primary">
-                                    <span />
-                                    <span />
-                                    <span />
-                                </span>
-                            ) : (
-                                <Icon icon={ChevronUp24Regular} />
-                            )}
-                        </button>
-                            );
-                            const estimated = !sendEstimate || isLoading ? sendButton : (
-                                <Tooltip content={sendEstimate} side="top">
-                                    {sendButton}
-                                </Tooltip>
-                            );
-                            return (
-                                <div className="flex shrink-0 items-center gap-1">
-                                    <ChatUsageButton compact modelId={selectedModel} />
-                                    {estimated}
-                                </div>
-                            );
-                        })()}
-                        </div>
-                    </div>
-                </div>
-                {talkSurface ? null : (
-                        <EdgeFadeRow className="order-first justify-between">
-                        <div className="flex min-w-0 items-center gap-1.5">
-                            {project_path && variant !== "empty" ? (
-                                <CommitMenu
-                                    projectPath={project_path}
-                                    edits={pendingEdits}
-                                    onAcceptAll={onAcceptAllEdits}
-                                    onRejectAll={onRejectAllEdits}
-                                    onAccept={onAcceptEdit}
-                                    onReject={onRejectEdit}
-                                />
-                            ) : null}
-                            {pendingEdits.length > 0 && !project_path ? (
-                                <PendingEditsPanel
-                                    edits={pendingEdits}
-                                    onAcceptAll={onAcceptAllEdits ?? (() => {})}
-                                    onRejectAll={onRejectAllEdits ?? (() => {})}
-                                    onAccept={onAcceptEdit}
-                                    onReject={onRejectEdit}
-                                />
-                            ) : null}
-                            {hasQueue ? (
-                                <QueuedMessagesPanel
-                                    items={queuedMessages}
-                                    onEdit={onEditQueuedMessage ?? (() => {})}
-                                    onRemove={onRemoveQueuedMessage ?? (() => {})}
-                                    onSendNow={onSendQueuedNow}
-                                />
-                            ) : null}
-                            {hasTasks ? <ComposerTasksStrip items={taskItems} /> : null}
-                            {projectRuleFiles.length > 0 ? (
-                                <Tooltip content={projectRuleFiles.join("\n")}>
-                                    <span className="flex h-6 min-w-0 max-w-56 items-center gap-1.5 rounded-md px-1.5 text-sm text-text-secondary">
-                                        <Icon icon={Document20Regular} />
-                                        <span className="truncate">
-                                            {projectRuleFiles
-                                                .map((name) => name.split(/[\\/]/).pop() || name)
-                                                .join(", ")}
-                                        </span>
-                                    </span>
-                                </Tooltip>
-                            ) : null}
-                        </div>
-                        <div className="flex shrink-0 items-center">
-                        <DropdownMenu
-                            onOpenChange={(open) => {
-                                if (!open) setModelQuery("");
-                            }}
-                        >
-                            <DropdownMenuTrigger asChild>
-                                <Button
-                                    variant="ghost"
-                                    size="xs"
-                                    className="group/model h-8 max-w-[260px] px-2 font-normal text-text-muted hover:text-text-primary hover:bg-transparent"
-                                    aria-label={modelName}
-                                >
-                                    <div className="flex min-w-0 items-center gap-1.5 text-sm">
-                                        {providerIcon(modelInfo.id, 16)}
-                                        <span className="min-w-0 truncate">{modelName}</span>
-                                        <SlideChevron group="model" />
-                                    </div>
-                                </Button>
-                            </DropdownMenuTrigger>
-                            <DropdownMenuContent align="end" className="w-70">
-                                        <SearchInput
-                                            borderless
-                                            placeholder="Search models"
-                                            autoFocus
-                                            value={modelQuery}
-                                            onChange={(e) => setModelQuery(e.target.value)}
-                                            onKeyDown={(e) => e.stopPropagation()}
-                                            onKeyUp={(e) => e.stopPropagation()}
-                                            onPointerDown={(e) => e.stopPropagation()}
-                                        />
-                                        <div className="custom-scrollbar max-h-[280px] overflow-y-auto">
-                                            {multiSelectModels ? (
-                                                <div className="px-2.5 py-1.5 text-xs text-text-muted">
-                                                    Orchestrator uses the primary model. Extra picks become the worker pool.
-                                                </div>
-                                            ) : null}
-                                            {providerOrder.map((provider) => {
-                                                const providerModels = MODELS.filter(
-                                                    (m) => m.provider === provider && modelMatches(m),
-                                                );
-                                                if (providerModels.length === 0) return null;
-                                                return (
-                                                    <div key={provider}>
-                                                        <DropdownMenuLabel className="text-xs font-regular text-text-muted">
-                                                            {provider}
-                                                        </DropdownMenuLabel>
-                                                        {providerModels.map((m) => {
-                                                            const allowed =
-                                                                Boolean(shapeAuth.loggedIn && !shapeAuth.offline) &&
-                                                                (isCatalogModelAllowed(m.id) || isApiModel(m));
-                                                            if (multiSelectModels) {
-                                                                const inPool =
-                                                                    selectedModel === m.id
-                                                                    || selectedWorkerModels.includes(m.id);
-                                                                return (
-                                                                    <DropdownMenuCheckboxItem
-                                                                        key={m.id}
-                                                                        checked={inPool}
-                                                                        disabled={!allowed}
-                                                                        onCheckedChange={(checked) => {
-                                                                            if (!allowed) return;
-                                                                            if (checked) {
-                                                                                if (selectedModel !== m.id) {
-                                                                                    setSelectedWorkerModels?.(
-                                                                                        [...selectedWorkerModels.filter((id) => id !== m.id), m.id],
-                                                                                    );
-                                                                                }
-                                                                            } else if (selectedModel === m.id) {
-                                                                                const [next, ...rest] = selectedWorkerModels;
-                                                                                if (next) {
-                                                                                    setSelectedModel(next);
-                                                                                    setSelectedWorkerModels?.(rest);
-                                                                                }
-                                                                            } else {
-                                                                                setSelectedWorkerModels?.(
-                                                                                    selectedWorkerModels.filter((id) => id !== m.id),
-                                                                                );
-                                                                            }
-                                                                        }}
-                                                                    >
-                                                                        <span className="flex min-w-0 items-center gap-1.5">
-                                                                            {providerIcon(m.id, 18)}
-                                                                            <span className="truncate">{m.name}</span>
-                                                                        </span>
-                                                                    </DropdownMenuCheckboxItem>
-                                                                );
-                                                            }
-                                                            return (
-                                                                <ModelItem
-                                                                    key={m.id}
-                                                                    model={m}
-                                                                    isSelected={selectedModel === m.id}
-                                                                    onSelect={setSelectedModel}
-                                                                    disabled={!allowed}
-                                                                    disabledReason="This model is not available on your plan. Upgrade on the website or keep a free model selected."
-                                                                />
-                                                            );
-                                                        })}
-                                                    </div>
-                                                );
-                                            })}
-                                            {(() => {
-                                                const notice = modelMenuNotice({
-                                                    matching: MODELS.filter(modelMatches).length,
-                                                    query: modelQuery,
-                                                    loading: catalogState.loading && MODELS.length === 0,
-                                                    failed: Boolean(catalogState.error) && MODELS.length === 0,
-                                                });
-                                                return notice ? (
-                                                    <div className="px-2.5 py-3 text-sm text-text-muted">
-                                                        {notice}
-                                                    </div>
-                                                ) : null;
-                                            })()}
-                                        </div>
-                            </DropdownMenuContent>
-                        </DropdownMenu>
-                        <DropdownMenu>
-                            <DropdownMenuTrigger asChild>
-                                <Button
-                                    variant="ghost"
-                                    size="xs"
-                                    disabled={needsSignIn}
-                                    className="group/effort h-8 px-2 font-normal text-text-muted hover:bg-transparent hover:text-text-primary"
-                                    aria-label="Reasoning"
-                                >
-                                    <span className="text-sm">{effortDisplayLabel(reasoningEffort)}</span>
-                                    <SlideChevron group="effort" />
-                                </Button>
-                            </DropdownMenuTrigger>
-                            <DropdownMenuContent align="end" className="w-44">
-                                {effortsForModel(selectedModel).map((stop) => (
-                                    <DropdownMenuItem
-                                        key={stop.value}
-                                        disabled={needsSignIn}
-                                        onClick={() => setReasoningEffort(stop.value)}
-                                        className={reasoningEffort === stop.value ? "bg-panel-hover" : undefined}
-                                    >
-                                        <span className="min-w-0 flex-1">{stop.label}</span>
-                                    </DropdownMenuItem>
-                                ))}
-                            </DropdownMenuContent>
-                        </DropdownMenu>
-                        </div>
-                        </EdgeFadeRow>
-                        )}
-                {talkSurface ? (
-                    <div className="order-last flex items-center justify-center gap-2 px-2 pb-1 pt-3 text-center text-xs text-text-muted">
-                        {talkMark ? (
-                            <WorkerMark
-                                shape={talkMark.shape}
-                                color={talkMark.color}
-                                size={16}
-                                live
-                                mood={inputValue.trim() ? "typing" : "idle"}
-                            />
-                        ) : (
-                            <ShapeAutoIcon size={16} className="text-text-muted" />
-                        )}
-                        <span>You are chatting to {talkName}</span>
-                    </div>
-                ) : null}
-            </div>
-            <MediaLightbox
-                open={!!mediaViewer}
-                onClose={() => setMediaViewer(null)}
-                src={mediaViewer?.src}
-                title={mediaViewer?.title}
-                kind={mediaViewer?.kind || "image"}
-            />
-        </div>
+        <ComposerSurface
+            inputValue={inputValue}
+            isLoading={isLoading}
+            uploadedFiles={uploadedFiles}
+            onInputChange={onInputChange}
+            onKeyDown={onKeyDown}
+            onSendMessage={onSendMessage}
+            onStopMessage={onStopMessage}
+            setUploadedFiles={setUploadedFiles}
+            selectedModel={selectedModel}
+            setSelectedModel={setSelectedModel}
+            selectedWorkerModels={selectedWorkerModels}
+            setSelectedWorkerModels={setSelectedWorkerModels}
+            multiSelectModels={multiSelectModels}
+            reasoningEffort={reasoningEffort}
+            setReasoningEffort={setReasoningEffort}
+            pendingEdits={pendingEdits}
+            onAcceptAllEdits={onAcceptAllEdits}
+            onRejectAllEdits={onRejectAllEdits}
+            onAcceptEdit={onAcceptEdit}
+            onRejectEdit={onRejectEdit}
+            taskItems={taskItems}
+            queuedMessages={queuedMessages}
+            onEditQueuedMessage={onEditQueuedMessage}
+            onRemoveQueuedMessage={onRemoveQueuedMessage}
+            onSendQueuedNow={onSendQueuedNow}
+            projectRuleFiles={projectRuleFiles}
+            variant={variant}
+            talkSurface={talkSurface}
+            talkName={talkName}
+            talkMark={talkMark}
+            folderLocked={folderLocked}
+            settings={settings}
+            shapeAuth={shapeAuth}
+            catalogState={catalogState}
+            textareaRef={textareaRef}
+            mentionOverlayRef={mentionOverlayRef}
+            composerBoxRef={composerBoxRef}
+            mentionOpen={mentionOpen}
+            setMentionOpen={setMentionOpen}
+            mentionQuery={mentionQuery}
+            setMentionQuery={setMentionQuery}
+            mentionCaret={mentionCaret}
+            setMentionCaret={setMentionCaret}
+            slashOpen={slashOpen}
+            setSlashOpen={setSlashOpen}
+            slashQuery={slashQuery}
+            setSlashQuery={setSlashQuery}
+            handleInputChangeWithMentions={handleInputChangeWithMentions}
+            insertMention={insertMention}
+            appendToken={appendToken}
+            insertSlash={insertSlash}
+            composerTall={composerTall}
+            setCaret={setCaret}
+            rememberPrompt={rememberPrompt}
+            ghost={ghost}
+            ghostText={ghostText}
+            ghostBase={ghostBase}
+            onComposerKeyDown={onComposerKeyDown}
+            handlePaste={handlePaste}
+            dragOver={dragOver}
+            handleDrop={handleDrop}
+            handleDragEnter={handleDragEnter}
+            handleDragLeave={handleDragLeave}
+            handleDragOver={handleDragOver}
+            handleFilteredFileUpload={handleFilteredFileUpload}
+            modelQuery={modelQuery}
+            setModelQuery={setModelQuery}
+            MODELS={MODELS}
+            modelInfo={modelInfo}
+            tightening={tightening}
+            sendEstimate={sendEstimate}
+            modelName={modelName}
+            providerOrder={providerOrder}
+            modelMatches={modelMatches}
+            needsSignIn={needsSignIn}
+            skills={skills}
+            acceptString={acceptString}
+            mediaViewer={mediaViewer}
+            setMediaViewer={setMediaViewer}
+            hasQueue={hasQueue}
+            hasTasks={hasTasks}
+            sendDisabled={sendDisabled}
+            openFolder={openFolder}
+            runMode={runMode}
+            setRunMode={setRunMode}
+            sendActive={sendActive}
+            project_path={project_path}
+        />
     );
 }
-
-
