@@ -49,6 +49,7 @@ pub fn run() {
     // Release GUI builds have no console; ConPTY needs a hidden one to inherit
     // or Windows pops a visible console window for every terminal/shell spawn.
     crate::core::process::ensure_hidden_console_for_conpty();
+    crate::core::webview_recovery::clear_disabled_gpu_compositing();
     crate::browser::webview_debug::install_env();
     crate::core::ram_debug::init();
 

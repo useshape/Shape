@@ -1653,7 +1653,7 @@ function generateSmallVariantCSS(options: GenerateStylesOptions): string {
   mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
   mask-composite: exclude;
   padding: ${borderWidth}px;
-  filter: blur(${scaleBlur(8, glowSize)}px) brightness(${brightness.toFixed(2)}) saturate(${saturation.toFixed(2)});
+  filter: brightness(${brightness.toFixed(2)}) saturate(${saturation.toFixed(2)});
   pointer-events: none;
   z-index: 3;
   opacity: 0;
@@ -1715,9 +1715,9 @@ function generateBorderVariantCSS(options: GenerateStylesOptions): string {
   
   const hueShiftKeyframes = staticColors ? '' : `
 @keyframes beam-hue-shift-${id} {
-  0% { filter: blur(100px) hue-rotate(calc(var(--beam-hue-base, 0deg) - ${hueRange}deg)) brightness(${brightness.toFixed(2)}) saturate(${saturation.toFixed(2)}); }
-  50% { filter: blur(100px) hue-rotate(calc(var(--beam-hue-base, 0deg) + ${hueRange}deg)) brightness(${brightness.toFixed(2)}) saturate(${saturation.toFixed(2)}); }
-  100% { filter: blur(100px) hue-rotate(calc(var(--beam-hue-base, 0deg) - ${hueRange}deg)) brightness(${brightness.toFixed(2)}) saturate(${saturation.toFixed(2)}); }
+  0% { filter: hue-rotate(calc(var(--beam-hue-base, 0deg) - ${hueRange}deg)) brightness(${brightness.toFixed(2)}) saturate(${saturation.toFixed(2)}); }
+  50% { filter: hue-rotate(calc(var(--beam-hue-base, 0deg) + ${hueRange}deg)) brightness(${brightness.toFixed(2)}) saturate(${saturation.toFixed(2)}); }
+  100% { filter: hue-rotate(calc(var(--beam-hue-base, 0deg) - ${hueRange}deg)) brightness(${brightness.toFixed(2)}) saturate(${saturation.toFixed(2)}); }
 }`;
 
   const isDark = theme === 'dark';
@@ -1904,7 +1904,7 @@ function generateBorderVariantCSS(options: GenerateStylesOptions): string {
   mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
   mask-composite: exclude;
   padding: ${borderWidth}px;
-  filter: blur(${scaleBlur(8, glowSize)}px) brightness(${brightness.toFixed(2)}) saturate(${saturation.toFixed(2)});
+  filter: brightness(${brightness.toFixed(2)}) saturate(${saturation.toFixed(2)});
   pointer-events: none;
   z-index: 3;
   opacity: 0;
@@ -1970,8 +1970,8 @@ function generatePulseInnerVariantCSS(options: GenerateStylesOptions): string {
   // Bloom shares the SAME hue rotation as the ring so the wide glow and the tight
   // ring stay color-synced. Gradients keep frozen opacity; only hue-rotate varies.
   const bloomAnim = staticColors
-    ? `filter: blur(${bloomBlur}px) brightness(${b}) saturate(${s});`
-    : `filter: blur(${bloomBlur}px) hue-rotate(calc(var(--beam-hue-base, 0deg) + var(--beam-hue-${id}))) brightness(${b}) saturate(${s});`;
+    ? `filter: brightness(${b}) saturate(${s});`
+    : `filter: hue-rotate(calc(var(--beam-hue-base, 0deg) + var(--beam-hue-${id}))) brightness(${b}) saturate(${s});`;
 
   const ringGradients = pulseRingGradients(colorVariant, id);
   const innerGradients = pulseInnerGradients(colorVariant, id, isDark);
@@ -2140,14 +2140,14 @@ function generatePulseOuterVariantCSS(options: GenerateStylesOptions): string {
   // glow colors from the stroke ring.
   const glowBright = `brightness(var(--beam-glow-brightness, ${b})) saturate(var(--beam-glow-saturate, ${s}))`;
   const coreAnim = staticColors
-    ? `filter: blur(var(--beam-core-blur, ${glowBlur}px)) ${glowBright};`
-    : `filter: blur(var(--beam-core-blur, ${glowBlur}px)) hue-rotate(calc(var(--beam-hue-base, 0deg) + var(--beam-hue-${id}))) ${glowBright};`;
+    ? `filter: ${glowBright};`
+    : `filter: hue-rotate(calc(var(--beam-hue-base, 0deg) + var(--beam-hue-${id}))) ${glowBright};`;
   // Bloom (large halo) shares the SAME hue rotation as the core/stroke so the
   // wide glow and the tight glow stay in color sync (most visible on blue/green).
   // Its gradients keep frozen opacity, so only the cheap hue-rotate varies.
   const bloomAnim = staticColors
-    ? `filter: blur(var(--beam-bloom-blur, ${bloomBlur}px)) ${glowBright};`
-    : `filter: blur(var(--beam-bloom-blur, ${bloomBlur}px)) hue-rotate(calc(var(--beam-hue-base, 0deg) + var(--beam-hue-${id}))) ${glowBright};`;
+    ? `filter: ${glowBright};`
+    : `filter: hue-rotate(calc(var(--beam-hue-base, 0deg) + var(--beam-hue-${id}))) ${glowBright};`;
 
   const strokeGradients = pulseTableGradients(PULSE_OUTER_CORE, colorVariant, id);
   const coreGradients = pulseTableGradients(PULSE_OUTER_CORE, colorVariant, id);
@@ -2312,9 +2312,9 @@ function generateLineVariantCSS(options: GenerateStylesOptions): string {
 }
 
 @keyframes beam-hue-shift-bloom-${id} {
-  0% { filter: blur(${scaleBlur(8, glowSize)}px) hue-rotate(calc(var(--beam-hue-base, 0deg) - ${hueRange + 10}deg)) brightness(${brightness.toFixed(2)}) saturate(${saturation.toFixed(2)}); }
-  50% { filter: blur(${scaleBlur(8, glowSize)}px) hue-rotate(calc(var(--beam-hue-base, 0deg) + ${hueRange + 10}deg)) brightness(${brightness.toFixed(2)}) saturate(${saturation.toFixed(2)}); }
-  100% { filter: blur(${scaleBlur(8, glowSize)}px) hue-rotate(calc(var(--beam-hue-base, 0deg) - ${hueRange + 10}deg)) brightness(${brightness.toFixed(2)}) saturate(${saturation.toFixed(2)}); }
+  0% { filter: hue-rotate(calc(var(--beam-hue-base, 0deg) - ${hueRange + 10}deg)) brightness(${brightness.toFixed(2)}) saturate(${saturation.toFixed(2)}); }
+  50% { filter: hue-rotate(calc(var(--beam-hue-base, 0deg) + ${hueRange + 10}deg)) brightness(${brightness.toFixed(2)}) saturate(${saturation.toFixed(2)}); }
+  100% { filter: hue-rotate(calc(var(--beam-hue-base, 0deg) - ${hueRange + 10}deg)) brightness(${brightness.toFixed(2)}) saturate(${saturation.toFixed(2)}); }
 }`;
 
   const whiteHighlight = isDark
@@ -2335,7 +2335,7 @@ function generateLineVariantCSS(options: GenerateStylesOptions): string {
   const innerGradients = getLineInnerGradients(colorVariant, id);
 
   const bloomGradients = getLineBloomGradients(colorVariant, isDark, id);
-  const monoBloomBlur = colorVariant === 'mono' ? 'filter: blur(6px);' : '';
+  const monoBloomBlur = colorVariant === 'mono' ? '' : '';
 
   return `
 @property --beam-x-${id} {

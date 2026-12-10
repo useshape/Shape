@@ -63,38 +63,10 @@ export function useOverflowFade() {
             root.querySelectorAll(SELECTOR).forEach(watch);
         }
 
-        function drop(node: Node) {
-            if (!(node instanceof Element)) return;
-            const gone: Element[] = node.matches(SELECTOR) ? [node] : [];
-            node.querySelectorAll(SELECTOR).forEach((el) => gone.push(el));
-            for (const el of gone) {
-                if (!(el instanceof HTMLElement) || !seen.has(el)) continue;
-                ro.unobserve(el);
-                seen.delete(el);
-            }
-        }
-
         scan(document.body);
         void document.fonts?.ready.then(() => scan(document.body));
-        const mo = new MutationObserver((records) => {
-            for (const record of records) {
-                if (record.type === "characterData") {
-                    const parent = record.target.parentElement;
-                    if (parent) mark(parent);
-                    continue;
-                }
-                record.removedNodes.forEach(drop);
-                record.addedNodes.forEach((node) => {
-                    if (node instanceof Element) scan(node);
-                    else if (node.parentElement) mark(node.parentElement);
-                });
-                if (record.target instanceof Element) mark(record.target);
-            }
-        });
-        mo.observe(document.body, { subtree: true, childList: true, characterData: true });
         return () => {
             ro.disconnect();
-            mo.disconnect();
         };
     }, []);
 }

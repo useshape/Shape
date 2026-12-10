@@ -90,8 +90,85 @@ fn clear_pending() {
     retry_lock().pending = false;
 }
 
+const GPU_COMPOSITING_DISABLE: &str = "--disable-gpu-compositing";
+
+/// One GPU-process exit must not leave compositing off for this session or the next launch.
+pub fn browser_args_without_disabled_gpu_compositing(args: &str) -> String {
+    args.split_whitespace()
+        .filter(|part| *part != GPU_COMPOSITING_DISABLE)
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+pub fn clear_disabled_gpu_compositing() {
+    if let Ok(existing) = std::env::var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS") {
+        let next = browser_args_without_disabled_gpu_compositing(&existing);
+        if next != existing {
+            std::env::set_var("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", next);
+        }
+    }
+    let Some(root) = dirs::data_local_dir() else {
+        return;
+    };
+    let base = root.join("com.shape.app").join("EBWebView");
+    clear_gpu_compositing_file(&base.join("Local State"));
+    clear_gpu_compositing_file(&base.join("Default").join("Preferences"));
+}
+
+fn clear_gpu_compositing_file(path: &std::path::Path) {
+    let Ok(text) = std::fs::read_to_string(path) else {
+        return;
+    };
+    let Ok(mut value) = serde_json::from_str::<serde_json::Value>(&text) else {
+        return;
+    };
+    if !strip_disabled_gpu_compositing(&mut value) {
+        return;
+    }
+    if let Ok(next) = serde_json::to_string(&value) {
+        let _ = std::fs::write(path, next);
+    }
+}
+
+fn strip_disabled_gpu_compositing(value: &mut serde_json::Value) -> bool {
+    match value {
+        serde_json::Value::Object(map) => {
+            let mut changed = false;
+            if let Some(mode) = map.get_mut("hardware_acceleration_mode") {
+                if let Some(enabled) = mode.get("enabled").and_then(|v| v.as_bool()) {
+                    if !enabled {
+                        if let Some(mode) = mode.as_object_mut() {
+                            mode.insert("enabled".into(), serde_json::Value::Bool(true));
+                            changed = true;
+                        }
+                    }
+                }
+            }
+            for child in map.values_mut() {
+                changed |= strip_disabled_gpu_compositing(child);
+            }
+            changed
+        }
+        serde_json::Value::Array(items) => {
+            let before = items.len();
+            items.retain(|item| item.as_str() != Some(GPU_COMPOSITING_DISABLE));
+            let mut changed = items.len() != before;
+            for item in items {
+                changed |= strip_disabled_gpu_compositing(item);
+            }
+            changed
+        }
+        serde_json::Value::String(text) if text.contains(GPU_COMPOSITING_DISABLE) => {
+            *text = browser_args_without_disabled_gpu_compositing(text);
+            true
+        }
+        _ => false,
+    }
+}
+
 #[cfg(windows)]
 pub fn install(app: &tauri::AppHandle) {
+    clear_disabled_gpu_compositing();
     use std::sync::atomic::{AtomicBool, Ordering};
     use tauri::{Emitter, Manager};
     use webview2_com::NavigationCompletedEventHandler;
@@ -202,5 +279,22 @@ mod tests {
     fn a_canceled_navigation_is_not_a_failed_load() {
         assert_eq!(fail_action(14, 0, false), FailAction::Ignore);
         assert_eq!(fail_action(1, 0, false), FailAction::GiveUp);
+    }
+
+    #[test]
+    fn one_gpu_exit_does_not_keep_compositing_disabled() {
+        assert_eq!(
+            browser_args_without_disabled_gpu_compositing(
+                "--disable-gpu-compositing --remote-debugging-port=9222"
+            ),
+            "--remote-debugging-port=9222"
+        );
+        let mut state = serde_json::json!({
+            "hardware_acceleration_mode": { "enabled": false },
+            "switches": ["--disable-gpu-compositing", "--other"]
+        });
+        assert!(strip_disabled_gpu_compositing(&mut state));
+        assert_eq!(state["hardware_acceleration_mode"]["enabled"], true);
+        assert_eq!(state["switches"], serde_json::json!(["--other"]));
     }
 }

@@ -906,8 +906,6 @@ body[data-resizing] .xterm {
   border: 1px solid var(--border-subtle) !important;
   border-radius: var(--radius-lg) !important;
   box-shadow: 0 4px 24px rgba(0, 0, 0, 0.4) !important;
-  backdrop-filter: blur(8px) !important;
-  -webkit-backdrop-filter: blur(8px) !important;
   padding: 4px !important;
   z-index: var(--z-dropdown) !important;
 }
@@ -1167,8 +1165,6 @@ html[data-chrome="macos"] [data-chrome-leading="true"] {
   inset: 0;
   z-index: var(--z-overlay);
   background-color: var(--overlay-scrim);
-  backdrop-filter: blur(3px);
-  -webkit-backdrop-filter: blur(3px);
   animation: shape-overlay-in var(--transition-base) var(--ease-out);
 }
 
@@ -1377,9 +1373,7 @@ html[data-chrome="macos"] [data-chrome-leading="true"] {
   position: sticky;
   top: 0;
   z-index: 6;
-  background: color-mix(in srgb, var(--sidebar) 94%, transparent);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
+  background: var(--sidebar);
 }
 
 .dropdown-search-sticky::after {
@@ -1536,7 +1530,6 @@ html[data-chrome="macos"] [data-chrome-leading="true"] {
   content: "";
   position: absolute;
   border-radius: 9999px;
-  filter: blur(28px);
   opacity: 0.85;
   will-change: transform;
 }
@@ -1927,7 +1920,6 @@ html[data-chrome="macos"] [data-chrome-leading="true"] {
   border-radius: 9999px;
   pointer-events: none;
   background: radial-gradient(circle, color-mix(in srgb, var(--accent) 85%, white) 0%, transparent 68%);
-  filter: blur(72px);
   animation: shape-orb-breathe 5.2s ease-in-out infinite;
 }
 

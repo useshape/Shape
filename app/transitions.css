@@ -337,13 +337,11 @@
   color: var(--think-base);
   white-space: nowrap;
   transform: translateY(0);
-  filter: blur(0);
   opacity: 1;
   transition:
     transform var(--think-swap) var(--think-ease),
-    filter var(--think-swap) var(--think-ease),
     opacity var(--think-swap) var(--think-ease);
-  will-change: transform, filter, opacity;
+  will-change: transform, opacity;
 }
 
 .t-think-text::before {
@@ -379,14 +377,12 @@
 
 .t-think-text.is-exit {
   transform: translateY(calc(var(--think-distance) * -1));
-  filter: blur(var(--think-blur));
   opacity: 0;
 }
 
 .t-think-text.is-enter-start {
   transition: none;
   transform: translateY(var(--think-distance));
-  filter: blur(var(--think-blur));
   opacity: 0;
 }
 
@@ -423,22 +419,18 @@
 
 .t-stream-w {
   opacity: 0;
-  filter: blur(var(--stream-blur));
-  transition:
-    opacity var(--stream-fade) var(--stream-ease),
-    filter var(--stream-fade) var(--stream-ease);
+  transition: opacity var(--stream-fade) var(--stream-ease);
 }
 
 .t-stream-w.is-in {
   opacity: 1;
-  filter: blur(0);
 }
 
 .t-success-check {
   display: inline-block;
   transform-origin: center;
   opacity: 0;
-  will-change: transform, opacity, filter;
+  will-change: transform, opacity;
 }
 
 .t-success-check svg {
@@ -455,7 +447,6 @@
   animation:
     t-check-fade var(--check-opacity-dur) var(--check-ease-opacity) forwards,
     t-check-rotate var(--check-rotate-dur) var(--check-ease-rotate) forwards,
-    t-check-blur var(--check-blur-dur) var(--check-ease-out) forwards,
     t-check-bob var(--check-bob-dur) var(--check-ease-bob) forwards;
 }
 
@@ -479,15 +470,6 @@
   }
   to {
     transform: rotate(0deg);
-  }
-}
-
-@keyframes t-check-blur {
-  from {
-    filter: blur(var(--check-blur-from));
-  }
-  to {
-    filter: blur(0);
   }
 }
 
@@ -650,19 +632,16 @@
   to {
     opacity: 0;
     transform: translateY(calc(var(--hint-distance) * -1));
-    filter: blur(var(--hint-blur));
   }
 }
 @keyframes t-swap-in {
   from {
     opacity: 0;
     transform: translateY(var(--hint-distance));
-    filter: blur(var(--hint-blur));
   }
   to {
     opacity: 1;
     transform: translateY(0);
-    filter: blur(0);
   }
 }
 

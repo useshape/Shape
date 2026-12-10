@@ -1,5 +1,5 @@
-//! Always-on memory log. One line every 10s while idle, plus agent-turn
-//! snapshots. Covers this process and the WebView2 processes it owns.
+//! Memory log written at startup and during agent turns. It does not walk
+//! the Windows process list on a timer.
 //! File: `%LOCALAPPDATA%\shape\ram-debug.log` on Windows, or
 //! `~/Library/Application Support/shape/ram-debug.log` on macOS. Set
 //! `SHAPE_RAM_DEBUG=0` to turn it off.
@@ -54,9 +54,8 @@ pub fn enabled() -> bool {
     })
 }
 
-/// Truncate the log once it passes this so idle sampling never fills a disk.
+/// Truncate the log once it passes this so a long session never fills a disk.
 const MAX_LOG_BYTES: u64 = 8 * 1024 * 1024;
-const IDLE_SAMPLE_SECS: u64 = 10;
 
 fn elapsed_s() -> f64 {
     STARTED
@@ -194,6 +193,7 @@ mod win {
 
     /// Handles + GDI/USER objects for this process. A GDI leak blacks out
     /// windows at 10k objects, which is what a frozen idle app looks like.
+    #[allow(dead_code)]
     pub fn resources_line() -> String {
         unsafe {
             let me = GetCurrentProcess();
@@ -208,6 +208,8 @@ mod win {
 
     /// Working set of every descendant process (WebView2 browser, renderers,
     /// GPU, headless Chromium the agent spawned, PTY shells).
+    /// Not called on a timer: CreateToolhelp32Snapshot stalls the machine.
+    #[allow(dead_code)]
     pub fn children_line() -> String {
         unsafe {
             let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
@@ -316,9 +318,11 @@ mod win {
     pub fn process_line() -> String {
         "ws=? (non-windows)".into()
     }
+    #[allow(dead_code)]
     pub fn resources_line() -> String {
         String::new()
     }
+    #[allow(dead_code)]
     pub fn children_line() -> String {
         String::new()
     }
@@ -366,13 +370,6 @@ pub fn init() {
             path.display()
         ),
     );
-    std::thread::Builder::new()
-        .name("shape-ram-sampler".into())
-        .spawn(|| loop {
-            std::thread::sleep(std::time::Duration::from_secs(IDLE_SAMPLE_SECS));
-            snapshot("idle", &format!("{} {}", win::resources_line(), win::children_line()));
-        })
-        .ok();
 }
 
 fn write_line(line: &str) {
