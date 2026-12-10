@@ -863,10 +863,35 @@ export function ChatStreamProvider({ children }: { children: React.ReactNode }) 
             }),
         );
 
+        const releaseClosedChat = (id: string) => {
+            if (!id) return;
+            ignoredIdsRef.current.add(id);
+            liveTurnsRef.current.delete(id);
+            snapshotsRef.current.delete(id);
+            setChatGenerating(id, false);
+            if (paintFrame) {
+                cancelAnimationFrame(paintFrame);
+                paintFrame = 0;
+            }
+            void Promise.resolve(commands.stopChatMessage(id)).catch(() => {});
+            if (viewingIdRef.current !== id) return;
+            turnIdRef.current = null;
+            setIsLoading(false);
+            setActivityLabel(null);
+            setTurnPhase("cancelled");
+            setTurnId(null);
+        };
+        const onChatTabClosed = (event: Event) => {
+            const id = (event as CustomEvent<{ id?: string }>).detail?.id;
+            if (id) releaseClosedChat(id);
+        };
+        window.addEventListener("shape-chat-tab-closed", onChatTabClosed);
+
         void syncFromBackend();
 
         return () => {
             disposed = true;
+            window.removeEventListener("shape-chat-tab-closed", onChatTabClosed);
             if (paintFrame) cancelAnimationFrame(paintFrame);
             unlisteners.forEach((fn) => fn());
         };

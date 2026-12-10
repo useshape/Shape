@@ -324,18 +324,17 @@ export function useChatSession() {
     // Restore open chat tabs per repo so switching projects keeps your session strip.
     React.useEffect(() => {
         let cancelled = false;
-        setTabsReady(false);
         const key = chatTabsStorageKey(storePath);
         const switching = seenStoreRef.current !== null && seenStoreRef.current !== key;
         // A second run for the same project must not replace the open strip
         // with the last disk snapshot. That drops tabs that were just opened
         // and leaves the active one on the empty draft.
         if (!switching && tabsHydratedForRef.current === key) {
-            setTabsReady(true);
             return () => {
                 cancelled = true;
             };
         }
+        setTabsReady(false);
         seenStoreRef.current = key;
         // The write effect still sees the previous tabs on this commit. Leave
         // the ref empty until this project's tabs are loaded, or those tabs
@@ -851,6 +850,14 @@ export function useChatSession() {
                 setCurrentConversationId(convId);
                 const viewing = conversationIdRef.current;
                 syncOpenTabs(convId, title, { activate: !viewing || viewing === convId });
+
+                const sameSessionLoaded =
+                    !reloadConversation
+                    && !!viewAtStart
+                    && viewAtStart === convId
+                    && !isPlaceholderView(viewAtStart)
+                    && messagesRef.current.length > 0;
+                if (sameSessionLoaded) return;
 
                 await syncFromBackend();
                 const currentHistory = await commands.getChatHistory();

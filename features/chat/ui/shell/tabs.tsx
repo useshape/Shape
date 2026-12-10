@@ -246,29 +246,37 @@ export function ChatTabBar({
         [onReorderTabs, tabs],
     );
 
+    const closeTab = useCallback(
+        (id: string) => {
+            window.dispatchEvent(new CustomEvent("shape-chat-tab-closed", { detail: { id } }));
+            onCloseTab?.(id);
+        },
+        [onCloseTab],
+    );
+
     const closeOthers = useCallback(
         (keepId: string) => {
             if (!onCloseTab || !tabs) return;
             for (const t of tabs) {
-                if (t.id !== keepId) onCloseTab(t.id);
+                if (t.id !== keepId) closeTab(t.id);
             }
         },
-        [onCloseTab, tabs],
+        [closeTab, onCloseTab, tabs],
     );
 
     const closeAll = useCallback(() => {
         if (!onCloseTab || !tabs) return;
-        for (const t of tabs) onCloseTab(t.id);
-    }, [onCloseTab, tabs]);
+        for (const t of tabs) closeTab(t.id);
+    }, [closeTab, onCloseTab, tabs]);
 
     const closeToRight = useCallback(
         (id: string) => {
             if (!onCloseTab || !tabs) return;
             const idx = tabs.findIndex((t) => t.id === id);
             if (idx < 0) return;
-            for (const t of tabs.slice(idx + 1)) onCloseTab(t.id);
+            for (const t of tabs.slice(idx + 1)) closeTab(t.id);
         },
-        [onCloseTab, tabs],
+        [closeTab, onCloseTab, tabs],
     );
 
     return (
@@ -285,7 +293,7 @@ export function ChatTabBar({
                     isActive={tab.id === active}
                     canClose={Boolean(onCloseTab) && list.length > 1}
                     onSelect={(id) => onSelectTab?.(id)}
-                    onClose={onCloseTab}
+                    onClose={onCloseTab ? closeTab : undefined}
                     onCloseOthers={onCloseTab ? closeOthers : undefined}
                     onCloseToRight={onCloseTab ? closeToRight : undefined}
                     onCloseAll={onCloseTab ? closeAll : undefined}

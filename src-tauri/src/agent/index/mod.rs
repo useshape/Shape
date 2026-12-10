@@ -425,12 +425,36 @@ fn is_indexable(path: &Path) -> bool {
         .unwrap_or(false)
 }
 
+fn index_result_belongs_to_project(job_generation: u64, active_generation: u64) -> bool {
+    job_generation == active_generation
+}
+
+#[cfg(test)]
+mod project_switch_tests {
+    use super::*;
+
+    #[test]
+    fn project_switch_drops_the_previous_index_watcher() {
+        let state = IndexState::new();
+        let started = state.inner.generation.load(Ordering::SeqCst);
+        state.drop_for_project_switch();
+        let active = state.inner.generation.load(Ordering::SeqCst);
+        assert!(active > started);
+        assert!(!index_result_belongs_to_project(started, active));
+        assert!(state.inner.current.lock().unwrap().is_none());
+        assert!(!state.is_indexing());
+    }
+}
+
 struct IndexStateInner {
     current: Mutex<Option<IndexManager>>,
     indexing: AtomicBool,
     progress: Mutex<Option<IndexProgress>>,
     embeddings_enabled: AtomicBool,
     api_context: Mutex<ApiContext>,
+    /// Bumped when the open project changes so a finished index for the previous
+    /// project cannot install itself again.
+    generation: std::sync::atomic::AtomicU64,
 }
 
 impl IndexStateInner {
@@ -477,7 +501,20 @@ impl IndexState {
                 progress: Mutex::new(None),
                 embeddings_enabled: AtomicBool::new(true),
                 api_context: Mutex::new(ApiContext::default()),
+                generation: std::sync::atomic::AtomicU64::new(0),
             }),
+        }
+    }
+
+    /// Drop the previous project's in-memory index before a switch starts another.
+    pub fn drop_for_project_switch(&self) {
+        self.inner.generation.fetch_add(1, Ordering::SeqCst);
+        self.inner.indexing.store(false, Ordering::SeqCst);
+        if let Ok(mut guard) = self.inner.current.lock() {
+            *guard = None;
+        }
+        if let Ok(mut snap) = self.inner.progress.lock() {
+            *snap = None;
         }
     }
 
@@ -561,6 +598,7 @@ impl IndexState {
             return false;
         }
 
+        let generation = self.inner.generation.load(Ordering::SeqCst);
         let inner = self.inner.clone();
         let spawned = std::thread::Builder::new()
             .name("shape-index".into())
@@ -582,7 +620,14 @@ impl IndexState {
                 Ok((manager, status))
             };
 
-            match run() {
+            let result = run();
+            if !index_result_belongs_to_project(
+                generation,
+                inner.generation.load(Ordering::SeqCst),
+            ) {
+                return;
+            }
+            match result {
                 Ok((manager, status)) => {
                     if let Ok(mut guard) = inner.current.lock() {
                         *guard = Some(manager);

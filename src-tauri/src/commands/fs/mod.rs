@@ -996,6 +996,12 @@ pub async fn set_project_path(
         }
     };
 
+    if changed {
+        if let Some(index_state) = app.try_state::<crate::agent::index::IndexState>() {
+            index_state.drop_for_project_switch();
+        }
+    }
+
     if let Some(p) = path.as_ref() {
         start_watcher(app.clone(), p);
         if changed {
@@ -1007,6 +1013,9 @@ pub async fn set_project_path(
                 }
             }
         }
+    } else if changed {
+        let mut watcher_guard = FILE_WATCHER.get_or_init(|| Mutex::new(None)).lock().unwrap();
+        *watcher_guard = None;
     }
 
     clear_cache();
