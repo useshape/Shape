@@ -10,6 +10,7 @@ import { LayoutColumnTwo20Regular } from "@fluentui/react-icons/headless/svg/lay
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { commands, useProjectState } from "@/lib/backend";
+import { commandErrorText } from "@/lib/backend/command-error";
 import type { TerminalShellProfile } from "@/lib/backend/types";
 import { cn } from "@/lib/utils";
 import { Icon } from "@/components/ui/icon";
@@ -448,9 +449,10 @@ function TerminalInstance({ tab, isActive }: { tab: TerminalTab, isActive: boole
                 }
             } catch (e) {
                 unlistenOutput?.();
-                if (term) term.write(`\r\n\x1b[31mError spawning terminal: ${e}\x1b[0m\r\n`);
+                const message = commandErrorText(e, "Couldn't open the terminal.");
+                if (term) term.write(`\r\n\x1b[31m${message}\x1b[0m\r\n`);
                 void import("@/features/notifications").then(({ notify }) => {
-                    notify.error("Terminal", `Error spawning terminal: ${e}`, { code: 4400 });
+                    notify.error("Terminal", message, { code: 4400 });
                 });
             }
         };
