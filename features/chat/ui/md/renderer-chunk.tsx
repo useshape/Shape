@@ -120,6 +120,26 @@ export function dedupeTerminalChunks(chunks: Chunk[]): Chunk[] {
         byPendingCommand.set(cmd, index);
     });
 
+    // Several access cards can share one id when the same grant is emitted
+    // more than once. Keep the latest body so React keys stay unique.
+    const byAccess = new Map<string, number>();
+    chunks.forEach((chunk, index) => {
+        if (skip.has(index) || chunk.type !== 'access_request' || !chunk.commandId) return;
+        const existing = byAccess.get(chunk.commandId);
+        if (existing === undefined) {
+            byAccess.set(chunk.commandId, index);
+            return;
+        }
+        const prevLen = chunks[existing].content?.length ?? 0;
+        const nextLen = chunk.content?.length ?? 0;
+        if (nextLen >= prevLen) {
+            skip.add(existing);
+            byAccess.set(chunk.commandId, index);
+        } else {
+            skip.add(index);
+        }
+    });
+
     return chunks.filter((_, index) => !skip.has(index));
 }
 

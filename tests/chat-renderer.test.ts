@@ -29,6 +29,18 @@ describe("parseMessageContent", () => {
         expect(terminals[0].commandStatus).toBe("completed");
     });
 
+    it("keeps one access request when the same id is emitted twice", () => {
+        const text = [
+            '<access_request id="write" title="Grant write" scope="repo">Need the source files</access_request>',
+            '<access_request id="write" title="Grant write" scope="repo">Need the source files and CSS</access_request>',
+            '<access_request id="env" title="Grant env" scope="env">Names only</access_request>',
+        ].join("\n");
+        const access = parseMessageContent(text).filter((c) => c.type === "access_request");
+        expect(access).toHaveLength(2);
+        expect(access.map((c) => c.commandId)).toEqual(["write", "env"]);
+        expect(access[0].content).toContain("CSS");
+    });
+
     it("dedupes duplicate pending commands with the same command text", () => {
         const cmd = "npx create-next-app@latest . --yes";
         const text = [

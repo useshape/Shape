@@ -329,7 +329,7 @@ export function MessageRenderer({
         if (chunk.type === 'access_request') {
             return (
                 <AccessRequestCard
-                    key={`access-${chunk.commandId || index}`}
+                    key={`access-${index}-${chunk.commandId || "open"}`}
                     id={chunk.commandId}
                     title={chunk.visitTitle || "Grant access for this task?"}
                     body={chunk.content || ""}
