@@ -152,6 +152,8 @@ export interface ShapeSettings {
         autonomy: "cautious" | "balanced" | "autonomous" | "custom";
         computerUse: boolean;
         shellAutomation: boolean;
+        /** When a background command finishes, continue the same chat. Off by default. */
+        resumeExistingTurn: boolean;
     };
     files: {
         exclude: string;
@@ -331,6 +333,7 @@ export const DEFAULT_SETTINGS: ShapeSettings = {
         allowCapabilityUpgrade: true,
         computerUse: true,
         shellAutomation: true,
+        resumeExistingTurn: false,
     },
     files: {
         exclude: "**/node_modules,**/.git,**/dist,**/build,**/.next",
@@ -697,6 +700,11 @@ export async function initSettings(): Promise<void> {
             /* desktop bridge may not be ready yet */
         });
         commands.setChatMemoryEnabled(currentSettings.ai.chatMemoryEnabled).catch(() => {
+            /* desktop bridge may not be ready yet */
+        });
+        commands.updateTurnPolicy({
+            resumeExistingTurn: currentSettings.ai.resumeExistingTurn,
+        }).catch(() => {
             /* desktop bridge may not be ready yet */
         });
     });

@@ -149,11 +149,13 @@ fn make_callbacks(
     app: &AppHandle,
     command_id: &str,
     forward_panel_data: bool,
+    conversation_id: Option<String>,
 ) -> AgentSessionCallbacks {
     let app_out = app.clone();
     let app_exit = app.clone();
     let cmd_id_out = command_id.to_string();
     let cmd_id_exit = command_id.to_string();
+    let exit_conversation = conversation_id.clone();
     let output_buf = Arc::new(std::sync::Mutex::new(String::new()));
     let waiting_emitted = Arc::new(std::sync::atomic::AtomicBool::new(false));
     AgentSessionCallbacks {
@@ -199,6 +201,12 @@ fn make_callbacks(
             }
         }),
         on_exit: Arc::new(move |session_id, exit_code| {
+            if let Some(cid) = exit_conversation.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                let note = format!(
+                    "Background command {cmd_id_exit} in session {session_id} finished with exit code {exit_code}."
+                );
+                crate::agent::parent_resume::notify_parent_finished(&app_exit, Some(cid), note);
+            }
             emit_chat_stream(
                 &app_exit,
                 json!({
@@ -231,6 +239,7 @@ pub async fn run_agent_command(
     agent_state: &AgentState,
     cancel: tokio_util::sync::CancellationToken,
     command_id: &str,
+    conversation_id: Option<&str>,
 ) -> AgentCommandResult {
     let mode = classify_command(command);
     logging::info(
@@ -240,7 +249,12 @@ pub async fn run_agent_command(
 
     let (session_id, is_pty) = match mode {
         CommandExecutionMode::DevServer => {
-            let callbacks = make_callbacks(app, command_id, false);
+            let callbacks = make_callbacks(
+                app,
+                command_id,
+                false,
+                conversation_id.map(|s| s.to_string()),
+            );
             match pty::spawn_agent_pty_command(app, pty_state, command, cwd, Some(callbacks)).await
             {
                 Ok(id) => (id, true),
@@ -248,7 +262,12 @@ pub async fn run_agent_command(
             }
         }
         CommandExecutionMode::OneShot => {
-            let callbacks = make_callbacks(app, command_id, true);
+            let callbacks = make_callbacks(
+                app,
+                command_id,
+                true,
+                conversation_id.map(|s| s.to_string()),
+            );
             match pty::spawn_piped_session(pty_state, command, cwd, Some(callbacks)) {
                 Ok(id) => (id, false),
                 Err(e) => return spawn_failure(app, command_id, command, e.to_string()),

@@ -389,6 +389,15 @@ pub async fn send_chat_message(
                 hist.pop();
             }
         }
+        // A background result arrived while this chat is still in its turn.
+        // Put it back on that turn instead of starting a second run.
+        if system_resume {
+            crate::agent::parent_resume::enqueue_parent_message(
+                &owned_conversation_id,
+                message.clone(),
+            );
+            return Ok(String::new());
+        }
         return Err(AppError::Message(
             "This chat is already generating. Stop it or wait before sending another message."
                 .to_string(),
@@ -780,6 +789,16 @@ pub async fn send_chat_message(
         .await
         {
             turn_context.push_str(&super::goldfish::context_note(&note));
+        }
+    }
+    if !system_resume {
+        let parked = crate::agent::parent_resume::take_pending(&owned_conversation_id);
+        if !parked.is_empty() {
+            turn_context.push_str(
+                "\nBackground results that finished after the previous turn. Use them if they still matter:\n",
+            );
+            turn_context.push_str(&parked.join("\n\n"));
+            turn_context.push('\n');
         }
     }
     turn_context.push_str("\n");
@@ -1208,6 +1227,7 @@ pub fn update_turn_policy(
     command_timeout_sec: Option<u64>,
     allow_capability_upgrade: Option<bool>,
     max_context_lines: Option<u32>,
+    resume_existing_turn: Option<bool>,
 ) -> Result<(), String> {
     let mut policy = state.turn_policy();
     if let Some(mode) = auto_run_mode.as_deref() {
@@ -1242,6 +1262,9 @@ pub fn update_turn_policy(
     }
     if let Some(v) = max_context_lines {
         policy.max_context_lines = v.clamp(40, 2000);
+    }
+    if let Some(v) = resume_existing_turn {
+        crate::agent::parent_resume::set_resume_existing_turn(v);
     }
     if let Some(id) = state.current_conversation_id.lock().ok().and_then(|g| g.clone()) {
         state.set_turn_policy_for(&id, policy);

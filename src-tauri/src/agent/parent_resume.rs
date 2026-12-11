@@ -1,4 +1,5 @@
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{LazyLock, Mutex};
 
 use serde_json::json;
@@ -11,6 +12,27 @@ static WAKING: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(|| Mutex::new(Ha
 /// User pressed Stop. Queued thread updates and follow-ups stay dropped until
 /// the next message they actually typed.
 static SILENCED: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(|| Mutex::new(HashSet::new()));
+/// Off unless the user turns on "Resume the current turn".
+static RESUME_ENABLED: AtomicBool = AtomicBool::new(false);
+
+pub fn set_resume_existing_turn(enabled: bool) {
+    RESUME_ENABLED.store(enabled, Ordering::SeqCst);
+}
+
+pub fn resume_existing_turn_enabled() -> bool {
+    RESUME_ENABLED.load(Ordering::SeqCst)
+}
+
+/// A finished process may continue the same chat only when the user opted in,
+/// that chat is idle, and they did not press Stop.
+pub fn should_auto_resume(
+    enabled: bool,
+    turn_active: bool,
+    silenced: bool,
+    has_pending: bool,
+) -> bool {
+    enabled && !turn_active && !silenced && has_pending
+}
 
 fn is_parent_chat(id: &str) -> bool {
     !id.is_empty()
@@ -106,7 +128,12 @@ pub fn notify_parent_finished(app: &AppHandle, conversation_id: Option<&str>, te
         return;
     }
     enqueue_parent_message(id, text);
-    if parent_turn_active(id) {
+    if !should_auto_resume(
+        resume_existing_turn_enabled(),
+        parent_turn_active(id),
+        false,
+        true,
+    ) {
         return;
     }
     schedule_wake(app.clone(), id.to_string());
@@ -116,10 +143,12 @@ pub fn schedule_wake_if_idle(app: &AppHandle, conversation_id: Option<&str>) {
     let Some(id) = conversation_id.filter(|s| is_parent_chat(s)) else {
         return;
     };
-    if parent_turn_active(id) {
-        return;
-    }
-    if !has_pending(id) {
+    if !should_auto_resume(
+        resume_existing_turn_enabled(),
+        parent_turn_active(id),
+        is_silenced(id),
+        has_pending(id),
+    ) {
         return;
     }
     schedule_wake(app.clone(), id.to_string());
@@ -136,7 +165,7 @@ fn schedule_wake(app: AppHandle, id: String) {
     }
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(std::time::Duration::from_millis(80)).await;
-        if parent_turn_active(&id) || is_silenced(&id) {
+        if !resume_existing_turn_enabled() || parent_turn_active(&id) || is_silenced(&id) {
             if let Ok(mut waking) = WAKING.lock() {
                 waking.remove(&id);
             }
@@ -230,6 +259,25 @@ mod tests {
         enqueue_parent_message("boss", "later".into());
         assert_eq!(take_pending("boss"), vec!["later".to_string()]);
         assert!(!has_pending("boss"));
+    }
+
+    #[test]
+    fn auto_resume_stays_off_until_the_setting_is_on() {
+        assert!(!should_auto_resume(false, false, false, true));
+        assert!(!should_auto_resume(true, true, false, true));
+        assert!(!should_auto_resume(true, false, true, true));
+        assert!(!should_auto_resume(true, false, false, false));
+        assert!(should_auto_resume(true, false, false, true));
+    }
+
+    #[test]
+    fn one_chat_does_not_take_another_chats_queue() {
+        let _lock = TEST_LOCK.lock().unwrap();
+        reset();
+        enqueue_parent_message("chat-a", "a-done".into());
+        enqueue_parent_message("chat-b", "b-done".into());
+        assert_eq!(take_pending("chat-a"), vec!["a-done".to_string()]);
+        assert_eq!(take_pending("chat-b"), vec!["b-done".to_string()]);
     }
 
     #[test]

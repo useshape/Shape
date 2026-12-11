@@ -664,6 +664,7 @@ export function useChatSession() {
     React.useEffect(() => {
         isLoadingRef.current = isLoading;
         if (isLoading) return;
+        if (!getSettings().ai.resumeExistingTurn) return;
         const cid = conversationId;
         if (!cid) return;
         const queued = pendingResumeRef.current.get(cid);
@@ -1280,6 +1281,7 @@ export function useChatSession() {
                 const cid = event.payload?.conversationId?.trim();
                 const message = event.payload?.message;
                 if (!cid || !message || stoppedChatsRef.current.has(cid)) return;
+                if (!getSettings().ai.resumeExistingTurn) return;
                 pendingResumeRef.current.set(cid, message);
                 if (conversationIdRef.current !== cid) return;
                 if (isLoadingRef.current) return;

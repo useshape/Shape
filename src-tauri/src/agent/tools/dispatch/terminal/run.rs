@@ -146,6 +146,7 @@ pub(in crate::agent::tools::dispatch) async fn execute_terminal_session(command:
         ctx.agent_state,
         ctx.cancel.clone(),
         cmd_id,
+        ctx.conversation_id.as_deref(),
     )
     .await;
 

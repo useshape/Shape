@@ -516,6 +516,18 @@ export function AiSettingsPanel({
                         }}
                     />
                 </SettingRow>
+                <SettingRow
+                    title="Resume the current turn"
+                    description="When a background command or thread finishes, continue this chat. Off by default."
+                >
+                    <SettingSwitch
+                        checked={a.resumeExistingTurn}
+                        onChange={(on) => {
+                            updateSettingSection("ai", { resumeExistingTurn: on });
+                            void commands.updateTurnPolicy({ resumeExistingTurn: on });
+                        }}
+                    />
+                </SettingRow>
                 <SettingRow title="Protect destructive git" description="Ask before destructive git commands.">
                     <SettingSwitch
                         checked={a.protectDestructiveGit}

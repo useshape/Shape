@@ -217,9 +217,14 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
             let updates = crate::agent::parent_resume::take_pending(cid);
             if !updates.is_empty() {
                 let body = updates.join("\n\n");
+                let content = if updates.len() == 1 && updates[0].contains("<subagent_update>") {
+                    updates[0].clone()
+                } else {
+                    format!("<subagent_update>\n{body}\n</subagent_update>\nThe background work finished. Use this result and reply to the user. Do not stay silent, and do not wait for another thread unless you still need it.")
+                };
                 config.api_messages.push(json!({
                     "role": "user",
-                    "content": format!("<subagent_update>\n{body}\n</subagent_update>\nThe background thread finished. Use this result and reply to the user. Do not stay silent, and do not wait for another thread unless you still need it."),
+                    "content": content,
                 }));
             }
         }

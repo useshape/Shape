@@ -639,6 +639,7 @@ export const commands = {
         commandTimeoutSec?: number;
         allowCapabilityUpgrade?: boolean;
         maxContextLines?: number;
+        resumeExistingTurn?: boolean;
     }) =>
         invokeCommand<void>("update_turn_policy", {
             autoRunMode: policy.autoRunMode ?? null,
@@ -652,6 +653,7 @@ export const commands = {
             commandTimeoutSec: policy.commandTimeoutSec ?? null,
             allowCapabilityUpgrade: policy.allowCapabilityUpgrade ?? null,
             maxContextLines: policy.maxContextLines ?? null,
+            resumeExistingTurn: policy.resumeExistingTurn ?? null,
         }),
     setOpenAtLogin: (enabled: boolean) => invokeCommand<boolean>("set_open_at_login", { enabled }),
     cleanupDesignSandbox: (sessionId?: string) =>
