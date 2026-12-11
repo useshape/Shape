@@ -207,6 +207,24 @@ pub async fn execute_tool(name: &str, args_json: &str, ctx: &ToolCtx<'_>) -> Too
         "edit_file" => files::tool_edit_file(&args, ctx).await,
         "apply_patch" => files::tool_apply_patch(&args, ctx).await,
         "read_lints" => files::tool_read_lints(&args, ctx),
+        "plan_tests" => {
+            let changed = args
+                .get("changed")
+                .and_then(|v| v.as_array())
+                .map(|items| {
+                    items
+                        .iter()
+                        .filter_map(|v| v.as_str().map(|s| s.to_string()))
+                        .collect::<Vec<_>>()
+                })
+                .unwrap_or_default();
+            let text = crate::commands::testing::plan_project_tests(ctx.project_path, &changed);
+            ToolOutcome {
+                tool_result: text.clone(),
+                ui_chunk: format!("\n<status>Planned tests</status>\n"),
+                side_effect: None,
+            }
+        },
         "delete_file" => files::tool_delete_file(&args, ctx),
         "rename_file" => files::tool_rename_file(&args, ctx),
         "run_terminal" => terminal::tool_run_terminal(&args, ctx).await,

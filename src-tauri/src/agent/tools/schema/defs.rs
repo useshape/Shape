@@ -1231,6 +1231,24 @@ If lookup finds nothing, the program is not on PATH. Do not invent a path. Text 
     )
 }
 
+pub(super) fn plan_tests() -> Value {
+    tool(
+        "plan_tests",
+        "Pick the test engine for this project (e2e, Playwright, Vitest, Jest, Cargo, pytest, Go, Tauri, Electron) and the tests affected by the files you changed. Uses the import graph and skips unchanged areas. Then run the printed command with run_terminal. Do not guess a framework when this tool can see one.",
+        json!({
+            "type": "object",
+            "properties": {
+                "changed": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "Project-relative files changed this turn. Empty plans the whole suite."
+                }
+            },
+            "additionalProperties": false
+        }),
+    )
+}
+
 pub(super) fn visit_url() -> Value {
     tool(
         "visit_url",

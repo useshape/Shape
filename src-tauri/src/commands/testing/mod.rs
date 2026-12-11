@@ -1,3 +1,5 @@
+mod engine;
+
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -153,6 +155,10 @@ fn is_test_file(path: &Path) -> bool {
         return true;
     }
     false
+}
+
+pub fn plan_project_tests(project_path: &str, changed: &[String]) -> String {
+    engine::plan_project(std::path::Path::new(project_path), changed)
 }
 
 pub fn discover_tests(project_path: String) -> Result<TestDiscovery, String> {
