@@ -40,6 +40,8 @@ class TerminalSessionStore {
     instances = new Map<string, Instance>();
     /** Output captured while no xterm is attached (background Run). */
     ptyScrollback = new Map<number, string>();
+    /** PTY ids the agent is currently typing into. */
+    agentControlled: number[] = [];
     listeners = new Set<() => void>();
 
     subscribe(l: () => void): () => void {
@@ -82,6 +84,18 @@ class TerminalSessionStore {
 
     clearPtyScrollback(ptyId: number) {
         this.ptyScrollback.delete(ptyId);
+    }
+
+    setAgentControlled(ptyId: number, active: boolean) {
+        const next = new Set(this.agentControlled);
+        if (active) next.add(ptyId);
+        else next.delete(ptyId);
+        const listed = [...next];
+        if (listed.length === this.agentControlled.length && listed.every((id, i) => id === this.agentControlled[i])) {
+            return;
+        }
+        this.agentControlled = listed;
+        this.notify();
     }
 }
 

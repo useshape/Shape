@@ -671,12 +671,31 @@ export default function Terminal({
         };
     }, []);
 
+    const [agentControlled, setAgentControlled] = useState<number[]>(globalTerminalStore.agentControlled);
+
     useEffect(() => globalTerminalStore.subscribe(() => {
         setTerminalTabs([...globalTerminalStore.tabs]);
         setProjectActiveTabs({ ...globalTerminalStore.activeProjectTabs });
         setSecondaryActiveTabs({ ...globalTerminalStore.activeSecondaryTabs });
         setFocusedGroups({ ...globalTerminalStore.focusedGroup });
+        setAgentControlled([...globalTerminalStore.agentControlled]);
     }), []);
+
+    useEffect(() => {
+        let unlisten: (() => void) | undefined;
+        void import("@tauri-apps/api/event").then(({ listen }) => {
+            void listen<{ sessionId?: number; active?: boolean }>("agent-terminal-control", (event) => {
+                const id = event.payload?.sessionId;
+                if (typeof id !== "number") return;
+                globalTerminalStore.setAgentControlled(id, event.payload?.active !== false);
+            }).then((fn) => {
+                unlisten = fn;
+            });
+        });
+        return () => {
+            unlisten?.();
+        };
+    }, []);
 
     const setActiveTerminalId = useCallback((id: string | null) => {
         globalTerminalStore.setActive(safeCwd, id);
@@ -988,6 +1007,8 @@ export default function Terminal({
         >
             {tabs.map((tab) => {
                 const isActive = activeId === tab.id;
+                const ptyId = tab.boundPtyId ?? globalTerminalStore.instances.get(tab.id)?.ptyId;
+                const agentOn = typeof ptyId === "number" && ptyId >= 0 && agentControlled.includes(ptyId);
                 return (
                     <div
                         key={tab.id}
@@ -995,6 +1016,26 @@ export default function Terminal({
                         className={workbenchTabItemClass(isActive)}
                     >
                         <span className="max-w-[160px] truncate text-sm">{tab.title}</span>
+                        {agentOn ? (
+                            <span className="flex shrink-0 items-center gap-0.5 rounded-full bg-accent/15 px-1.5 text-[11px] text-text-secondary">
+                                Agent
+                                <button
+                                    type="button"
+                                    aria-label="Stop agent control"
+                                    className="inline-flex items-center text-text-muted hover:text-text-primary"
+                                    onClick={(event) => {
+                                        event.stopPropagation();
+                                        if (typeof ptyId !== "number") return;
+                                        globalTerminalStore.setAgentControlled(ptyId, false);
+                                        void commands.ptyReleaseAgent(ptyId).catch(() => {
+                                            globalTerminalStore.setAgentControlled(ptyId, true);
+                                        });
+                                    }}
+                                >
+                                    <Icon icon={Dismiss20Regular} className="size-3" />
+                                </button>
+                            </span>
+                        ) : null}
                         <button
                             type="button"
                             onClick={(e) => {

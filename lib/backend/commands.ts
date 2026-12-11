@@ -944,6 +944,8 @@ export const commands = {
     setChatMemoryEnabled: (enabled: boolean) =>
         invokeCommand<void>("set_chat_memory_enabled", { enabled }),
     setDiagnostics: (path: string, diagnostics: unknown[]) => invokeCommand<void>("set_diagnostics", { path, diagnostics }),
+    ptyReleaseAgent: (id: number) =>
+        invokeCommand<void>("pty_release_agent", { id }),
     ptyAvailableShells: () =>
         invokeCommand<import("./types").TerminalShellProfile[]>("pty_available_shells"),
     saveColorToHistory: (color: string) => invokeCommand<void>("save_color_to_history", { color }),

@@ -67,6 +67,35 @@ pub struct SessionMeta {
     /// Only `pty_spawn_run` sessions scrape preview URLs from output.
     pub scrape_preview: AtomicBool,
     pub cwd: Mutex<Option<String>>,
+    /// Chat that is currently typing into this session. Empty when nobody is.
+    pub agent_owner: Mutex<Option<String>>,
+    /// The user pressed X on the Terminal tab. The process stays up.
+    pub agent_blocked: AtomicBool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AgentControlDecision {
+    Allow,
+    Blocked,
+    OtherChat,
+}
+
+/// Whether this chat may type into a live session. A released session stays open.
+pub fn decide_agent_control(
+    blocked: bool,
+    owner: Option<&str>,
+    requester: &str,
+) -> AgentControlDecision {
+    if blocked {
+        return AgentControlDecision::Blocked;
+    }
+    let requester = requester.trim();
+    if let Some(owner) = owner.map(str::trim).filter(|s| !s.is_empty()) {
+        if !requester.is_empty() && owner != requester {
+            return AgentControlDecision::OtherChat;
+        }
+    }
+    AgentControlDecision::Allow
 }
 
 impl SessionMeta {
@@ -80,6 +109,8 @@ impl SessionMeta {
             kind,
             scrape_preview: AtomicBool::new(false),
             cwd: Mutex::new(None),
+            agent_owner: Mutex::new(None),
+            agent_blocked: AtomicBool::new(false),
         }
     }
 
@@ -243,6 +274,67 @@ impl PtyState {
             if let Some(meta) = meta_map.get(&id) {
                 meta.scrape_preview.store(true, Ordering::SeqCst);
             }
+        }
+    }
+
+    pub fn claim_agent_control(&self, id: u32, conversation_id: &str) -> Result<(), AppError> {
+        let meta = self.session_meta(id).ok_or_else(|| {
+            AppError::Message(format!("Terminal session {id} not found"))
+        })?;
+        let owner = meta.agent_owner.lock().ok().and_then(|g| g.clone());
+        let blocked = meta.agent_blocked.load(Ordering::SeqCst);
+        match decide_agent_control(blocked, owner.as_deref(), conversation_id) {
+            AgentControlDecision::Blocked => Err(AppError::Message(
+                "The user stopped agent control of this terminal. The session is still open."
+                    .into(),
+            )),
+            AgentControlDecision::OtherChat => Err(AppError::Message(
+                "Another chat is controlling this terminal.".into(),
+            )),
+            AgentControlDecision::Allow => {
+                if let Ok(mut guard) = meta.agent_owner.lock() {
+                    let id = conversation_id.trim();
+                    *guard = if id.is_empty() {
+                        Some("agent".to_string())
+                    } else {
+                        Some(id.to_string())
+                    };
+                }
+                Ok(())
+            }
+        }
+    }
+
+    /// Drop agent keystrokes. Does not kill the shell.
+    pub fn release_agent_control(&self, id: u32) -> Result<(), AppError> {
+        let meta = self.session_meta(id).ok_or_else(|| {
+            AppError::Message(format!("Terminal session {id} not found"))
+        })?;
+        meta.agent_blocked.store(true, Ordering::SeqCst);
+        if let Ok(mut guard) = meta.agent_owner.lock() {
+            *guard = None;
+        }
+        Ok(())
+    }
+
+    pub fn agent_control_label(&self, id: u32) -> &'static str {
+        let Some(meta) = self.session_meta(id) else {
+            return "no";
+        };
+        if meta.agent_blocked.load(Ordering::SeqCst) {
+            return "released";
+        }
+        if meta
+            .agent_owner
+            .lock()
+            .ok()
+            .and_then(|g| g.clone())
+            .filter(|s| !s.is_empty())
+            .is_some()
+        {
+            "controlling"
+        } else {
+            "no"
         }
     }
 
@@ -472,6 +564,39 @@ impl PtyState {
                 piped.remove(id);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod control_tests {
+    use super::{decide_agent_control, AgentControlDecision};
+
+    #[test]
+    fn user_release_blocks_without_a_new_claim() {
+        assert_eq!(
+            decide_agent_control(true, None, "chat-a"),
+            AgentControlDecision::Blocked
+        );
+    }
+
+    #[test]
+    fn another_chat_cannot_take_the_session() {
+        assert_eq!(
+            decide_agent_control(false, Some("chat-a"), "chat-b"),
+            AgentControlDecision::OtherChat
+        );
+        assert_eq!(
+            decide_agent_control(false, Some("chat-a"), "chat-a"),
+            AgentControlDecision::Allow
+        );
+    }
+
+    #[test]
+    fn an_idle_shell_can_be_claimed() {
+        assert_eq!(
+            decide_agent_control(false, None, "chat-a"),
+            AgentControlDecision::Allow
+        );
     }
 }
 

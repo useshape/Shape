@@ -34,17 +34,24 @@ pub(in crate::agent::tools::dispatch) fn tool_list_terminals(ctx: &ToolCtx<'_>) 
         .iter()
         .map(|s| {
             format!(
-                "session_id: {} | running: {} | command: {}",
+                "session_id: {} | kind: {} | agent: {} | running: {} | command: {}",
                 s.session_id,
+                serde_json::to_value(s.kind)
+                    .ok()
+                    .and_then(|v| v.as_str().map(|s| s.to_string()))
+                    .unwrap_or_else(|| "unknown".to_string()),
+                ctx.pty_state
+                    .map(|pty| pty.agent_control_label(s.session_id))
+                    .unwrap_or("no"),
                 s.running,
-                s.command.as_deref().unwrap_or("(unknown)")
+                s.command.as_deref().unwrap_or("(shell)")
             )
         })
         .collect();
     let result = listing.join("\n");
     ToolOutcome {
         tool_result: format!(
-            "{}\n\nUse read_terminal with a session_id to inspect output.",
+            "{}\n\nUse read_terminal with a session_id to inspect output. kind user_shell is the user's open terminal. Pass that session_id to run_terminal or write_to_terminal to share it. The Terminal tab shows Agent while you control it. The user can release control without closing the shell.",
             result
         ),
         ui_chunk: format!("\n<list_terminals>\n{}\n</list_terminals>\n", result),
@@ -241,12 +248,25 @@ pub(in crate::agent::tools::dispatch) fn tool_write_to_terminal(args: &Value, ct
             "Installing a skill uses install_skill, which asks you first. Run-everything does not skip that.",
         );
     }
-    if snapshot.command.is_none() {
+    let user_shell = snapshot.kind == SessionKind::UserShell;
+    if snapshot.command.is_none() && !user_shell {
         return blocked_outcome(
             "write_to_terminal",
-            "Refusing to write to an interactive user terminal. Use run_terminal_command for agent shells.",
+            "That session has no command and is not the user's shell.",
         );
     }
+    let requester = ctx.conversation_id.clone().unwrap_or_default();
+    if let Err(e) = pty_state.claim_agent_control(session_id, &requester) {
+        return error_outcome("write_to_terminal", &e.to_string());
+    }
+    let _ = ctx.app_handle.emit(
+        "agent-terminal-control",
+        json!({
+            "sessionId": session_id,
+            "conversationId": requester,
+            "active": true,
+        }),
+    );
 
     match pty_state.write_to_session(session_id, &input) {
         Ok(()) => ToolOutcome {
@@ -259,5 +279,60 @@ pub(in crate::agent::tools::dispatch) fn tool_write_to_terminal(args: &Value, ct
             side_effect: None,
         },
         Err(e) => error_outcome("write_to_terminal", &e.to_string()),
+    }
+}
+
+/// Type a command into the user's already-open shell. Does not start a second session.
+pub(in crate::agent::tools::dispatch) fn share_shell_command(
+    session_id: u32,
+    command: &str,
+    ctx: &ToolCtx<'_>,
+) -> ToolOutcome {
+    let Some(pty_state) = ctx.pty_state else {
+        return error_outcome("run_terminal", "Terminal state is not available.");
+    };
+    let snapshot = match pty_state.read_session_output(session_id, 200) {
+        Ok(s) => s,
+        Err(e) => return error_outcome("run_terminal", &e.to_string()),
+    };
+    if snapshot.kind != SessionKind::UserShell {
+        return error_outcome(
+            "run_terminal",
+            "session_id must be the user's open terminal (kind user_shell). Omit it to run in an agent session.",
+        );
+    }
+    if !snapshot.running {
+        return error_outcome("run_terminal", "That terminal session has already exited.");
+    }
+    let requester = ctx.conversation_id.clone().unwrap_or_default();
+    if let Err(e) = pty_state.claim_agent_control(session_id, &requester) {
+        return error_outcome("run_terminal", &e.to_string());
+    }
+    let line = if command.ends_with('\n') || command.ends_with('\r') {
+        command.to_string()
+    } else {
+        format!("{command}\r")
+    };
+    match pty_state.write_to_session(session_id, &line) {
+        Ok(()) => {
+            let _ = ctx.app_handle.emit(
+                "agent-terminal-control",
+                json!({
+                    "sessionId": session_id,
+                    "conversationId": requester,
+                    "active": true,
+                }),
+            );
+            ToolOutcome {
+                tool_result: format!(
+                    "Sent `{command}` to the user's terminal session {session_id}. The shell stays open. Read it with read_terminal. The Terminal tab shows Agent until the user releases control."
+                ),
+                ui_chunk: format!(
+                    "\n<terminal_command status=\"shared\" session=\"{session_id}\">{command}\n</terminal_command>\n"
+                ),
+                side_effect: None,
+            }
+        }
+        Err(e) => error_outcome("run_terminal", &e.to_string()),
     }
 }

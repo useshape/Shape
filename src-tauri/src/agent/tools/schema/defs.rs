@@ -269,11 +269,12 @@ pub(super) fn rename_file() -> Value {
 pub(super) fn run_terminal() -> Value {
     tool(
         "run_terminal",
-        "Run a shell command in the project. Follow CURRENT CONTEXT for OS and shell. Prefer file tools for reading source. A command that is still running after 90s returns session_id — then call wait. Do not retry a rejected command. Do not use cat/ls/dir.",
+        "Run a shell command in the project. Follow CURRENT CONTEXT for OS and shell. Prefer file tools for reading source. A command that is still running after 90s returns session_id — then call wait. Pass session_id from list_terminals when kind is user_shell to type into that live terminal instead of starting another one. Do not retry a rejected command. Do not use cat/ls/dir.",
         json!({
             "type": "object",
             "properties": {
-                "command": {"type": "string", "description": "The shell command to execute."}
+                "command": {"type": "string", "description": "The shell command to execute."},
+                "session_id": {"type": "integer", "description": "Optional user terminal session (kind user_shell) to type this command into. Omit to run in an agent session."}
             },
             "required": ["command"],
             "additionalProperties": false
@@ -524,7 +525,7 @@ pub(super) fn wait() -> Value {
 pub(super) fn write_to_terminal() -> Value {
     tool(
         "write_to_terminal",
-        "Write text or keystrokes to an active terminal session. Use when a command is waiting for interactive input. Append \\r for Enter. Use list_terminals first to get the session_id.",
+        "Write text or keystrokes into a live terminal, including the user's open shell (kind user_shell). This claims that session: the Terminal tab shows Agent until the user releases it. Releasing does not close the shell. Append \\r for Enter. Use list_terminals first to get the session_id.",
         json!({
             "type": "object",
             "properties": {

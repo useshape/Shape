@@ -26,6 +26,10 @@ pub(in crate::agent::tools::dispatch) async fn tool_run_terminal(args: &Value, c
         Ok(s) => s,
         Err(e) => return error_outcome("run_terminal", &e),
     };
+    let shared_session = args
+        .get("session_id")
+        .and_then(|v| v.as_u64())
+        .map(|v| v as u32);
 
     if let Some(project) = ctx.sealed_project {
         if crate::agent::tools::desktop::touches_sealed_project(&command, project, ctx.project_path) {
@@ -73,6 +77,9 @@ pub(in crate::agent::tools::dispatch) async fn tool_run_terminal(args: &Value, c
             }
         }
         CommandSafety::Safe => {
+            if let Some(id) = shared_session {
+                return super::sessions::share_shell_command(id, &command, ctx);
+            }
             let cmd_id = format!("cmd-{}", uuid::Uuid::new_v4());
             execute_terminal_session(&command, &cmd_id, ctx).await
         }
@@ -83,7 +90,7 @@ pub(in crate::agent::tools::dispatch) async fn tool_run_terminal(args: &Value, c
                 || security::commands::requires_explicit_user_approval(&command)
                 || security::commands::is_skill_install(&command)
             {
-                return run_with_approval(&command, &reason, ctx).await;
+                return run_with_approval_in(&command, &reason, ctx, shared_session).await;
             }
             let gate = crate::agent::tools::plugins::fetch_gate(
                 ctx.api_key,
@@ -97,10 +104,13 @@ pub(in crate::agent::tools::dispatch) async fn tool_run_terminal(args: &Value, c
             )
             .await;
             if crate::agent::tools::plugins::gate_action(&gate) == "run" {
+                if let Some(id) = shared_session {
+                    return super::sessions::share_shell_command(id, &command, ctx);
+                }
                 let cmd_id = format!("cmd-{}", uuid::Uuid::new_v4());
                 execute_terminal_session(&command, &cmd_id, ctx).await
             } else {
-                run_with_approval(&command, &reason, ctx).await
+                run_with_approval_in(&command, &reason, ctx, shared_session).await
             }
         }
     }
@@ -641,6 +651,15 @@ pub(in crate::agent::tools::dispatch) async fn run_git_commit_with_approval(
 }
 
 pub(in crate::agent::tools::dispatch) async fn run_with_approval(command: &str, reason: &str, ctx: &ToolCtx<'_>) -> ToolOutcome {
+    run_with_approval_in(command, reason, ctx, None).await
+}
+
+async fn run_with_approval_in(
+    command: &str,
+    reason: &str,
+    ctx: &ToolCtx<'_>,
+    shared_session: Option<u32>,
+) -> ToolOutcome {
     let cmd_id = format!("cmd-{}", uuid::Uuid::new_v4());
     let pending = PendingCommand {
         id: cmd_id.clone(),
@@ -672,9 +691,11 @@ pub(in crate::agent::tools::dispatch) async fn run_with_approval(command: &str, 
     match decision {
         ApprovalDecision::Approved => {
             emit_command_resolved(ctx, &cmd_id, true);
-            // Execute through the SAME path as auto-approved commands: same
-            // session engine, same streaming, same cancel token, same card id.
-            let mut outcome = execute_terminal_session(command, &cmd_id, ctx).await;
+            let mut outcome = if let Some(id) = shared_session {
+                super::sessions::share_shell_command(id, command, ctx)
+            } else {
+                execute_terminal_session(command, &cmd_id, ctx).await
+            };
             outcome.tool_result = format!("(approved by user)\n{}", outcome.tool_result);
             outcome
         }

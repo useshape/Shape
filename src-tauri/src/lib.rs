@@ -236,6 +236,7 @@ pub fn run() {
             commands::ipc::terminal::pty_spawn_run,
             commands::ipc::terminal::pty_read_output,
             commands::ipc::terminal::pty_write,
+            commands::ipc::terminal::pty_release_agent,
             commands::ipc::terminal::pty_resize,
             commands::ipc::terminal::pty_kill,
             commands::ipc::terminal::pty_kill_all,

@@ -1,5 +1,7 @@
 use crate::core::error::AppError;
 use crate::domain::terminal::service::{self, PtyState, ShellProfile, TerminalSessionSnapshot};
+use serde_json::json;
+use tauri::Emitter;
 
 #[tauri::command]
 pub async fn pty_available_shells() -> Result<Vec<ShellProfile>, AppError> {
@@ -55,6 +57,21 @@ pub async fn pty_resize(
     cols: u16,
 ) -> Result<(), AppError> {
     service::pty_resize(state, id, rows, cols).await
+}
+
+/// Stop the agent from typing. The shell process keeps running.
+#[tauri::command]
+pub async fn pty_release_agent(
+    app: tauri::AppHandle,
+    state: tauri::State<'_, PtyState>,
+    id: u32,
+) -> Result<(), AppError> {
+    state.release_agent_control(id)?;
+    let _ = app.emit(
+        "agent-terminal-control",
+        json!({ "sessionId": id, "active": false }),
+    );
+    Ok(())
 }
 
 #[tauri::command]
