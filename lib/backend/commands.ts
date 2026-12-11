@@ -625,6 +625,12 @@ export const commands = {
         }),
     rememberPreviewUrl: (url: string) =>
         invokeCommand<void>("remember_preview_url_cmd", { url }),
+    messageThread: (id: string, text: string, projectPath?: string | null) =>
+        invokeCommand<string>("message_thread", {
+            id,
+            text,
+            projectPath: projectPath ?? null,
+        }),
     resolveAccessRequest: (id: string, granted: boolean) =>
         invokeCommand<void>("resolve_access_request", { id, granted }),
     updateTurnPolicy: (policy: {

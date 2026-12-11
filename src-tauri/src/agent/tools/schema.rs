@@ -5,7 +5,7 @@ use serde_json::{json, Value};
 use crate::agent::model_router::ModelFamily;
 
 mod defs;
-use defs::{tool, read_file, list_dir, search_files, search_codebase, codebase_overview, map_module, grep, show_images, web_search, create_directory, create_file, edit_file, apply_patch, read_lints, delete_file, rename_file, run_terminal, git_status, git_fetch, git_log, git_stage, git_commit, git_diff, git_branches, git_create_branch, git_switch, git_sync, git_worktree, decide, check_done, list_terminals, read_terminal, schedule_followup, wait, write_to_terminal, save_plan, spawn_subagent, update_todos, finish, list_chats, read_chat, render_design_previews, plugin_list, plugin_search, plugin_tools, plugin_run, plugin_connect, generate_svg, generate_image, generate_audio, edit_image, send_file, show_files, request_access, show_map, save_media, browse, screenshot_page, inspect_runtime, mcp_search, mcp_call, adversarial_review, screenshot_desktop, system_diagnostics, profile_processes, inspect_ports, inspect_sqlite, http_request, analyze_trace, inspect_archive, inspect_font, inspect_computer, visit_url, plan_tests};
+use defs::{tool, read_file, list_dir, search_files, search_codebase, codebase_overview, map_module, grep, show_images, web_search, create_directory, create_file, edit_file, apply_patch, read_lints, delete_file, rename_file, run_terminal, git_status, git_fetch, git_log, git_stage, git_commit, git_diff, git_branches, git_create_branch, git_switch, git_sync, git_worktree, decide, check_done, list_terminals, read_terminal, schedule_followup, wait, write_to_terminal, save_plan, spawn_subagent, update_todos, finish, list_chats, read_chat, render_design_previews, plugin_list, plugin_search, plugin_tools, plugin_run, plugin_connect, generate_svg, generate_image, generate_audio, edit_image, send_file, show_files, request_access, show_map, save_media, browse, screenshot_page, inspect_runtime, mcp_search, mcp_call, adversarial_review, screenshot_desktop, system_diagnostics, profile_processes, inspect_ports, inspect_sqlite, http_request, analyze_trace, inspect_archive, inspect_font, inspect_computer, visit_url, plan_tests, message_subagent};
 
 /// Return the full tool set as a JSON array ready to drop into a chat completion request.
 #[allow(dead_code)]
@@ -73,6 +73,7 @@ pub fn all_tools_for_family(family: ModelFamily) -> Vec<Value> {
         read_lints(),
         plan_tests(),
         spawn_subagent(),
+        message_subagent(),
         update_todos(),
         browse(),
         screenshot_page(),

@@ -227,6 +227,16 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
                     "content": content,
                 }));
             }
+            let notes = crate::agent::subagents::take_mail(cid);
+            if !notes.is_empty() {
+                config.api_messages.push(json!({
+                    "role": "user",
+                    "content": format!(
+                        "<thread_message>\n{}\n</thread_message>\nThis arrived while you were working. Adjust to it. Do not start a second copy of work you already finished.",
+                        notes.join("\n\n")
+                    ),
+                }));
+            }
         }
 
         // Reset the UI activity label: we're back in the model, not a tool.

@@ -33,6 +33,18 @@ export function SubagentChatView() {
         };
     }, [card?.id, card?.status, card?.updatedAt]);
 
+    useEffect(() => {
+        const onRefresh = (event: Event) => {
+            const id = (event as CustomEvent<{ id?: string }>).detail?.id;
+            if (!id || id !== card?.id) return;
+            void commands.getConversation(id).then((conv) => {
+                setHistory(conv.history ?? []);
+            }).catch(() => undefined);
+        };
+        window.addEventListener("shape-thread-refresh", onRefresh);
+        return () => window.removeEventListener("shape-thread-refresh", onRefresh);
+    }, [card?.id]);
+
     const messages = useMemo(() => {
         const visible = (history ?? []).filter((message) => !message.hidden);
         const firstUser = visible.findIndex((message) => message.role === "user");

@@ -141,6 +141,30 @@ struct LiveThread {
 
 static LIVE: LazyLock<Mutex<HashMap<String, LiveThread>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
+static MAIL: LazyLock<Mutex<HashMap<String, Vec<String>>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+
+pub fn thread_is_live(id: &str) -> bool {
+    LIVE.lock().ok().map(|g| g.contains_key(id)).unwrap_or(false)
+}
+
+/// A note for one thread. Another thread's mailbox is left alone.
+pub fn push_mail(id: &str, text: String) {
+    let id = id.trim();
+    if id.is_empty() || text.trim().is_empty() {
+        return;
+    }
+    if let Ok(mut mail) = MAIL.lock() {
+        mail.entry(id.to_string()).or_default().push(text);
+    }
+}
+
+pub fn take_mail(id: &str) -> Vec<String> {
+    MAIL.lock()
+        .ok()
+        .and_then(|mut mail| mail.remove(id))
+        .unwrap_or_default()
+}
 
 /// 0 = parent chat, 1 = thread, 2 = nested thread (max).
 pub fn spawn_depth(conversation_id: Option<&str>) -> u8 {
@@ -746,17 +770,11 @@ async fn run_thread_inner(
     };
 
     if !parent_id.is_empty() {
-        let hist = vec![
-            user_message(&task),
-            assistant_message(&report, &model_norm),
-        ];
-        let _ = history::upsert_thread_conversation(
+        let _ = history::append_thread_messages(
             &agent_state,
             &history_store,
             &id,
-            &title,
-            &parent_id,
-            hist,
+            vec![assistant_message(&report, &model_norm)],
         );
         history::patch_subagent_ref_status(
             &agent_state,
@@ -773,6 +791,43 @@ async fn run_thread_inner(
     })
 }
 
+#[tauri::command]
+pub fn message_thread(
+    app: AppHandle,
+    state: tauri::State<'_, AgentState>,
+    id: String,
+    text: String,
+    project_path: Option<String>,
+) -> Result<String, String> {
+    let id = id.trim().to_string();
+    if !is_thread_id(&id) {
+        return Err("That is not a thread.".into());
+    }
+    let text = text.trim().to_string();
+    if text.is_empty() {
+        return Err("Message is empty.".into());
+    }
+    if let Some(path) = project_path.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        history::append_thread_messages(&state, path, &id, vec![user_message(&text)])
+            .map_err(|e| e.to_string())?;
+    }
+    push_mail(&id, text);
+    let live = thread_is_live(&id);
+    emit_card(
+        &app,
+        json!({
+            "id": id,
+            "activity": "New instruction",
+            "status": if live { "running" } else { "pending" },
+        }),
+    );
+    if live {
+        Ok("Delivered to the running thread.".into())
+    } else {
+        Ok("Saved on the thread. It is not running, so this waits until that thread starts again.".into())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -783,6 +838,17 @@ mod tests {
             pick_subagent_model(Some("anthropic/claude-opus-5.5"), &[], "auto"),
             crate::agent::model_router::MODEL_FAST
         );
+    }
+
+    #[test]
+    fn mail_for_one_thread_does_not_leak() {
+        let _ = take_mail("thread-mail-a");
+        let _ = take_mail("thread-mail-b");
+        push_mail("thread-mail-a", "one".into());
+        push_mail("thread-mail-b", "two".into());
+        assert_eq!(take_mail("thread-mail-a"), vec!["one".to_string()]);
+        assert_eq!(take_mail("thread-mail-b"), vec!["two".to_string()]);
+        assert!(take_mail("thread-mail-a").is_empty());
     }
 
     #[test]

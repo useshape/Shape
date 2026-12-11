@@ -6,7 +6,7 @@ use crate::agent::checkout::Isolation;
 use crate::agent::commands::history;
 use crate::agent::subagents;
 use crate::core::workspace_trust::WorkspaceTrustState;
-use tauri::Manager;
+use tauri::{Emitter, Manager};
 
 use super::common::{error_outcome, escape_xml_attr, get_str};
 use super::{ToolCtx, ToolOutcome};
@@ -125,6 +125,55 @@ pub(super) async fn tool_spawn_subagent(args: &Value, ctx: &ToolCtx<'_>) -> Tool
             note = spawned.note
         ),
         ui_chunk: running_ui,
+        side_effect: None,
+    }
+}
+
+pub(super) fn tool_message_subagent(args: &Value, ctx: &ToolCtx<'_>) -> ToolOutcome {
+    let id = match get_str(args, "id") {
+        Ok(s) => s,
+        Err(e) => return error_outcome("message_subagent", &e),
+    };
+    let text = match get_str(args, "text") {
+        Ok(s) => s,
+        Err(e) => return error_outcome("message_subagent", &e),
+    };
+    if !crate::agent::subagents::is_thread_id(&id) {
+        return error_outcome("message_subagent", "id must be a thread id from spawn_subagent.");
+    }
+    crate::agent::subagents::push_mail(&id, text.clone());
+    if let Some(path) = ctx.sealed_project.or(Some(ctx.project_path)).filter(|p| !p.is_empty()) {
+        let _ = crate::agent::commands::history::append_thread_messages(
+            ctx.agent_state,
+            path,
+            &id,
+            vec![crate::agent::models::ChatMessage {
+                role: "user".into(),
+                content: text.clone(),
+                timestamp: crate::agent::commands::history::now_f64(),
+                stats: None,
+                model: None,
+                feedback: None,
+                hidden: false,
+            }],
+        );
+    }
+    let live = crate::agent::subagents::thread_is_live(&id);
+    let _ = ctx.app_handle.emit(
+        "agent-subagent",
+        serde_json::json!({
+            "id": id,
+            "activity": "New instruction",
+            "status": if live { "running" } else { "pending" },
+        }),
+    );
+    ToolOutcome {
+        tool_result: if live {
+            format!("Sent to `{id}`. It will read this on its next step and keep its own history.")
+        } else {
+            format!("Saved on `{id}`. That thread is not running, so it will see this when it starts again.")
+        },
+        ui_chunk: String::new(),
         side_effect: None,
     }
 }

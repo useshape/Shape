@@ -457,6 +457,32 @@ pub fn upsert_thread_conversation(
     Ok(())
 }
 
+/// Add messages to a thread without replacing its history or the parent chat.
+pub fn append_thread_messages(
+    state: &AgentState,
+    proj_path: &str,
+    id: &str,
+    extra: Vec<ChatMessage>,
+) -> Result<(), AppError> {
+    if extra.is_empty() {
+        return Ok(());
+    }
+    hydrate_project_conversations(state, proj_path);
+    let snapshot = {
+        let mut convs = state.conversations.lock()?;
+        let list = project_conversation_list(&mut convs, proj_path);
+        let Some(existing) = list.iter_mut().find(|c| c.id == id) else {
+            return Err(AppError::Message(format!("Thread {id} was not found")));
+        };
+        existing.history.extend(extra);
+        existing.timestamp = now_f64();
+        collapse_duplicate_assistants(&mut existing.history);
+        list.clone()
+    };
+    save_conversations(proj_path, &snapshot);
+    Ok(())
+}
+
 /// Patch `<subagent_ref status="running">` in the parent transcript to a terminal status.
 pub fn patch_subagent_ref_status(
     state: &AgentState,

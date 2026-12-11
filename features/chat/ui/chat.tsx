@@ -38,7 +38,7 @@ function stickyPromptText(content: string): string {
     return `${cleaned.slice(0, 117)}…`;
 }
 
-import type { ChatMessage } from "@/lib/backend";
+import { commands, type ChatMessage } from "@/lib/backend";
 
 const KeptThread = React.memo(function KeptThread({
     messages,
@@ -363,18 +363,41 @@ export default function Chat({
     }
     const slotIds = slotOrder.current.filter((id) => (snaps.current.get(id)?.length ?? 0) > 0);
 
+    const [threadDraft, setThreadDraft] = React.useState("");
+    const threadBusy = viewingThread?.status === "running" || viewingThread?.status === "pending";
+    const sendToThread = () => {
+        const text = threadDraft.trim();
+        const thread = viewingThread;
+        if (!text || !thread) return;
+        setThreadDraft("");
+        void commands.messageThread(thread.id, text, session.project_path).then(() => {
+            window.dispatchEvent(new CustomEvent("shape-thread-refresh", { detail: { id: thread.id } }));
+        }).catch(() => {
+            setThreadDraft(text);
+        });
+    };
+    const composerInput = viewingThread ? threadDraft : session.inputValue;
+    const composerLoading = viewingThread ? !!threadBusy : session.isLoading;
+
     const composer = (
         <ChatInput
-            inputValue={session.inputValue}
-            isLoading={session.isLoading}
+            inputValue={composerInput}
+            isLoading={composerLoading}
             uploadedFiles={session.uploadedFiles}
-            onInputChange={session.handleInputChange}
-            onKeyDown={session.handleKeyDown}
+            onInputChange={viewingThread ? (event) => setThreadDraft(event.target.value) : session.handleInputChange}
+            onKeyDown={viewingThread ? (event) => {
+                if (event.key === "Enter" && !event.shiftKey) {
+                    event.preventDefault();
+                    sendToThread();
+                }
+            } : session.handleKeyDown}
             onSendMessage={() => {
-                void session.handleSendMessage();
+                if (viewingThread) sendToThread();
+                else void session.handleSendMessage();
             }}
             onStopMessage={() => {
-                void session.handleStopMessage();
+                if (viewingThread) void commands.stopChatMessage(viewingThread.id);
+                else void session.handleStopMessage();
             }}
             setUploadedFiles={session.setUploadedFiles}
             addUploadedFiles={session.addUploadedFiles}
@@ -507,7 +530,7 @@ export default function Chat({
                         </div>
                     </div>
                 </div>
-            ) : viewingThread ? null : (
+            ) : (
                 <div className={cn("relative z-20 w-full shrink-0 overflow-visible", insetX)}>
                     <div className={cn("relative mx-auto w-full overflow-visible", columnWidth)}>
                         <div

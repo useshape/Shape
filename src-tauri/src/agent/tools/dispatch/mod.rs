@@ -257,6 +257,7 @@ pub async fn execute_tool(name: &str, args_json: &str, ctx: &ToolCtx<'_>) -> Too
         "wait" => terminal::tool_wait(&args, ctx).await,
         "save_plan" => meta::tool_save_plan(&args, ctx),
         "spawn_subagent" => subagent::tool_spawn_subagent(&args, ctx).await,
+        "message_subagent" => subagent::tool_message_subagent(&args, ctx),
         "update_todos" => meta::tool_update_todos(&args, ctx),
         "screenshot_page" => meta::tool_screenshot_page(&args, ctx).await,
         "browse" => crate::agent::tools::browse::tool_browse(&args, ctx).await,

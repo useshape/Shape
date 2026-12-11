@@ -342,6 +342,7 @@ pub fn run() {
             // agent
             agent::commands::send_chat::send_chat_message,
             agent::commands::send_chat::update_turn_policy,
+            agent::subagents::message_thread,
             agent::commands::send_chat::resolve_access_request,
             agent::commands::conversation::get_chat_history,
             agent::commands::conversation::get_chat_generation_state,

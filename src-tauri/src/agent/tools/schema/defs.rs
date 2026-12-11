@@ -584,6 +584,22 @@ pub(super) fn spawn_subagent() -> Value {
     )
 }
 
+pub(super) fn message_subagent() -> Value {
+    tool(
+        "message_subagent",
+        "Send a follow-up to a thread you already started. It keeps its own history and sees the note on its next step. Do not spawn a second thread for the same work.",
+        json!({
+            "type": "object",
+            "properties": {
+                "id": {"type": "string", "description": "Thread id from spawn_subagent."},
+                "text": {"type": "string", "description": "Instruction or question for that thread."}
+            },
+            "required": ["id", "text"],
+            "additionalProperties": false
+        }),
+    )
+}
+
 pub(super) fn update_todos() -> Value {
     tool(
         "update_todos",
