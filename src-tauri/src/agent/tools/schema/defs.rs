@@ -926,7 +926,7 @@ pub(super) fn show_map() -> Value {
 pub(super) fn save_media() -> Value {
     tool(
         "save_media",
-        "Write generated or attached media into the project. Prefer `media_id` from generate_image, generate_svg, generate_audio, or edit_image (already on disk). Also accepts attachment name, data: URL, or https URL. ONLY when the user asked to save, move, or use the media as a file. Never ask them to download first. Does not delete the chat artifact.",
+        "Write a real file into the project. Prefer `media_id` from generate_image, generate_svg, generate_audio, or edit_image. Also accepts an attachment name, a data: URL, or the exact http(s) URL of an image, font, or file a page actually served (from browse or an img/src). Downloads are capped at 25 MB. Do not invent a URL. Never ask the user to download it first.",
         json!({
             "type": "object",
             "properties": {
@@ -949,6 +949,7 @@ Start with action open and a full url (http://localhost:PORT/path or https://…
 Then pass steps: up to 8 clicks, types, and scrolls in ONE call. You get a single element list back after the batch. \
 That is the fast path. A separate call per click waits on another full generation. Do not write prose between browse calls. \
 Do not call observe or shot unless the page failed to load. If an element has an href, open that URL instead of clicking it. \
+To keep a real image, font, or file the page loaded, call save_media with that exact http(s) URL. \
 action devtools reads console, network, css, js, or performance. Also: act, click, type, scroll, script, check, stop.",
         json!({
             "type": "object",

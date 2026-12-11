@@ -54,18 +54,9 @@ pub(in crate::agent::tools::dispatch) async fn tool_save_media(args: &Value, ctx
                 Err(e) => return error_outcome("save_media", &e),
             }
         } else if href.starts_with("https://") || href.starts_with("http://") {
-            match ctx.client.get(href).send().await {
-                Ok(resp) if resp.status().is_success() => match resp.bytes().await {
-                    Ok(b) => b.to_vec(),
-                    Err(e) => return error_outcome("save_media", &e.to_string()),
-                },
-                Ok(resp) => {
-                    return error_outcome(
-                        "save_media",
-                        &format!("Could not download media ({})", resp.status()),
-                    );
-                }
-                Err(e) => return error_outcome("save_media", &e.to_string()),
+            match download_capped(&ctx.client, href).await {
+                Ok(b) => b,
+                Err(e) => return error_outcome("save_media", &e),
             }
         } else {
             return error_outcome("save_media", "url must be http(s) or a data: URL.");
@@ -104,6 +95,48 @@ pub(in crate::agent::tools::dispatch) async fn tool_save_media(args: &Value, ctx
         }
         Err(e) => error_outcome("save_media", &e.to_string()),
     }
+}
+
+const MAX_DOWNLOAD_BYTES: usize = 25 * 1024 * 1024;
+
+fn reject_oversized(declared: Option<u64>, have: usize, incoming: usize) -> Result<(), String> {
+    let over = declared.is_some_and(|n| n > MAX_DOWNLOAD_BYTES as u64)
+        || have.saturating_add(incoming) > MAX_DOWNLOAD_BYTES;
+    if over {
+        Err(format!(
+            "That file is larger than {} MB, so it was not saved.",
+            MAX_DOWNLOAD_BYTES / (1024 * 1024)
+        ))
+    } else {
+        Ok(())
+    }
+}
+
+async fn download_capped(client: &reqwest::Client, href: &str) -> Result<Vec<u8>, String> {
+    let mut resp = client
+        .get(href)
+        .send()
+        .await
+        .map_err(|e| e.to_string())?;
+    if !resp.status().is_success() {
+        return Err(format!("Could not download media ({})", resp.status()));
+    }
+    reject_oversized(resp.content_length(), 0, 0)?;
+    let mut out = Vec::new();
+    loop {
+        match resp.chunk().await {
+            Ok(Some(chunk)) => {
+                reject_oversized(None, out.len(), chunk.len())?;
+                out.extend_from_slice(&chunk);
+            }
+            Ok(None) => break,
+            Err(e) => return Err(e.to_string()),
+        }
+    }
+    if out.is_empty() {
+        return Err("The URL returned an empty file.".into());
+    }
+    Ok(out)
 }
 
 pub(super) fn find_attached_bytes(ctx: &ToolCtx<'_>, name: &str) -> Result<Vec<u8>, String> {
@@ -190,4 +223,17 @@ pub(super) fn decode_attached_image(content: &str, name_lc: &str) -> Option<Vec<
         rest = &after[end + "</attached_image>".len()..];
     }
     None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::reject_oversized;
+
+    #[test]
+    fn download_cap_rejects_declared_and_accumulated_size() {
+        assert!(reject_oversized(Some(26 * 1024 * 1024), 0, 0).is_err());
+        assert!(reject_oversized(Some(100), 0, 0).is_ok());
+        assert!(reject_oversized(None, 25 * 1024 * 1024 - 1, 2).is_err());
+        assert!(reject_oversized(None, 10, 10).is_ok());
+    }
 }
