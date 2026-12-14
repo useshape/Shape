@@ -603,7 +603,7 @@ pub(super) fn message_subagent() -> Value {
 pub(super) fn update_todos() -> Value {
     tool(
         "update_todos",
-        "Checklist for a long multi-step job only. Skip it for an ordinary edit. Send 3–5 items, one in_progress, and the full list on every call.",
+        "Checklist for a long multi-step job only. Skip it for an ordinary edit. Send 3–5 items, one in_progress, and the full list on every call. Every item needs a short label, a one-sentence detail of what done looks like, and a rough estimate (for example 10m, 45m, 2h).",
         json!({
             "type": "object",
             "properties": {
@@ -616,14 +616,16 @@ pub(super) fn update_todos() -> Value {
                         "type": "object",
                         "properties": {
                             "id": {"type": "string", "description": "Stable id for the todo (e.g. 1, setup-auth)."},
-                            "content": {"type": "string", "description": "Short todo label."},
+                            "content": {"type": "string", "description": "Short label, a few words."},
+                            "detail": {"type": "string", "description": "One or two sentences: what this task does and what done looks like. No title restatement."},
+                            "estimate": {"type": "string", "description": "Rough time for this task only, like 10m, 45m, or 2h."},
                             "status": {
                                 "type": "string",
                                 "enum": ["pending", "in_progress", "completed", "cancelled"],
                                 "description": "pending | in_progress | completed | cancelled"
                             }
                         },
-                        "required": ["id", "content", "status"],
+                        "required": ["id", "content", "detail", "estimate", "status"],
                         "additionalProperties": false
                     }
                 }

@@ -70,7 +70,41 @@ const DEFAULT_STATE: ShapeAuthState = {
   accessToken: null,
 };
 
-let state: ShapeAuthState = { ...DEFAULT_STATE };
+function bootAuth(): ShapeAuthState {
+  if (typeof localStorage === "undefined") return { ...DEFAULT_STATE };
+  try {
+    const token = localStorage.getItem(STORAGE_KEY);
+    if (!token) return { ...DEFAULT_STATE, isLoading: false };
+    const raw = localStorage.getItem(PROFILE_KEY);
+    if (!raw) return { ...DEFAULT_STATE, isLoading: true, accessToken: token };
+    const profile = JSON.parse(raw) as CachedProfile;
+    if (!profile?.userId || !profile.email) {
+      return { ...DEFAULT_STATE, isLoading: true, accessToken: token };
+    }
+    return {
+      loggedIn: true,
+      isLoggingIn: false,
+      isLoading: false,
+      revalidating: true,
+      offline: false,
+      error: null,
+      userId: profile.userId,
+      email: profile.email,
+      name: profile.name,
+      tier: profile.tier,
+      creditsRemaining: profile.creditsRemaining,
+      creditsIncluded: profile.creditsIncluded ?? 0,
+      freeAutoPercent: profile.freeAutoPercent,
+      currentPeriodEnd: profile.currentPeriodEnd ?? null,
+      imageUrl: profile.imageUrl ?? null,
+      accessToken: token,
+    };
+  } catch {
+    return { ...DEFAULT_STATE };
+  }
+}
+
+let state: ShapeAuthState = bootAuth();
 const listeners = new Set<() => void>();
 let initialized = false;
 let pendingState: string | null = null;
@@ -760,8 +794,10 @@ export function openShapeBilling() {
   void commands.openUrlExternal(dashboardUrl());
 }
 
+const SERVER_AUTH: ShapeAuthState = { ...DEFAULT_STATE };
+
 export function useShapeAuth() {
-  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+  return useSyncExternalStore(subscribe, getSnapshot, () => SERVER_AUTH);
 }
 
 export function getShapeAccessToken(): string | null {

@@ -1,9 +1,8 @@
 
 use serde_json::{json, Value};
-use tauri::{Emitter, Manager};
+use tauri::Emitter;
 
-use crate::agent::commands::{checkpoints, logging, streaming};
-use crate::agent::models::PendingEdit;
+use crate::agent::commands::streaming;
 use crate::agent::security;
 use crate::agent::tools::files;
 

@@ -2,12 +2,13 @@
 
 import React from "react";
 import { listen } from "@tauri-apps/api/event";
-import { commands } from "@/lib/backend";
+import { commands, useProjectState } from "@/lib/backend";
 import type { ChatMessage } from "@/lib/backend/types";
 import { setChatGenerating } from "./generating-chats";
 import { NEW_CHAT_TAB_ID } from "../ui/shell/tabs";
 import { upsertTaggedBlockInContent } from "./upsert-stream-blocks";
-import { isPlaceholderView, isThreadConversationId, resolveLiveTurnKey, streamVisibleToView } from "./live-turn-key";
+import { isPlaceholderView, isThreadConversationId, resolveLiveTurnKey, shouldClaimPending, streamVisibleToView } from "./live-turn-key";
+import { replaceLiveSessionIds } from "./live-sessions";
 
 function stampLastAssistant(
     messages: ChatMessage[],
@@ -110,6 +111,8 @@ type LiveTurn = {
     messages: ChatMessage[];
     activityLabel: string | null;
     turnPhase: TurnPhase;
+    /** View that started this turn. A later tab must not claim it. */
+    originView: string | null;
 };
 
 type ChatStreamContextValue = ChatStreamState & {
@@ -227,6 +230,27 @@ export function ChatStreamProvider({ children }: { children: React.ReactNode }) 
     const turnIdRef = React.useRef<string | null>(null);
     const ignoredIdsRef = React.useRef<Set<string>>(new Set());
     const PENDING_KEY = "__pending__";
+    const projectPath = useProjectState().project_path ?? "";
+    const projectEpoch = React.useRef(projectPath);
+    if (projectEpoch.current !== projectPath) {
+        projectEpoch.current = projectPath;
+        for (const id of liveTurnsRef.current.keys()) ignoredIdsRef.current.add(id);
+        liveTurnsRef.current.clear();
+        snapshotsRef.current.clear();
+        replaceLiveSessionIds([]);
+        viewingIdRef.current = "__draft__";
+        displayedForRef.current = null;
+        turnIdRef.current = null;
+        setMessages([]);
+        setIsLoading(false);
+        setTurnId(null);
+        setActivityLabel(null);
+        setTurnPhase("idle");
+    }
+
+    const publishLive = React.useCallback(() => {
+        replaceLiveSessionIds(liveTurnsRef.current.keys());
+    }, []);
 
     React.useEffect(() => {
         messagesRef.current = messages;
@@ -271,6 +295,8 @@ export function ChatStreamProvider({ children }: { children: React.ReactNode }) 
             applyLive(live);
             return;
         }
+        displayedForRef.current = null;
+        setMessages([]);
         turnIdRef.current = null;
         setIsLoading(false);
         setTurnId(null);
@@ -282,8 +308,9 @@ export function ChatStreamProvider({ children }: { children: React.ReactNode }) 
         messagesRef.current = messages;
         const viewing = viewingIdRef.current;
         if (!viewing || viewing.startsWith("__") || messages.length === 0) return;
-        // Messages that arrive after a switch belong to the chat now on screen.
-        // The previous chat was snapshotted in setViewingConversation before the id moved.
+        // A switch moves the view id before the new transcript arrives. Do not
+        // write the previous chat's messages into the chat now on screen.
+        if (displayedForRef.current && displayedForRef.current !== viewing) return;
         displayedForRef.current = viewing;
         snapshotsRef.current.set(viewing, messages);
     }, [messages]);
@@ -329,6 +356,7 @@ export function ChatStreamProvider({ children }: { children: React.ReactNode }) 
                     messages: viewingIdRef.current === liveId ? history : (existing?.messages ?? []),
                     activityLabel: gen.activityLabel ?? existing?.activityLabel ?? "Thinking",
                     turnPhase: existing?.turnPhase ?? "thinking",
+                    originView: existing?.originView ?? liveId,
                 });
                 setChatGenerating(liveId, true);
             }
@@ -384,12 +412,13 @@ export function ChatStreamProvider({ children }: { children: React.ReactNode }) 
         } else {
             liveTurnsRef.current.delete(PENDING_KEY);
         }
+        publishLive();
         turnIdRef.current = null;
         setIsLoading(false);
         setActivityLabel(null);
         setTurnPhase("cancelled");
         setTurnId(null);
-    }, []);
+    }, [publishLive]);
 
     const appendUserOptimistic = React.useCallback((userMsg: string) => {
         const optimisticTs = Date.now() / 1000;
@@ -414,7 +443,9 @@ export function ChatStreamProvider({ children }: { children: React.ReactNode }) 
             messages: next,
             activityLabel: "Thinking",
             turnPhase: "thinking",
+            originView: id,
         });
+        publishLive();
         setMessages(next);
         setIsLoading(true);
         setTurnPhase("thinking");
@@ -492,17 +523,17 @@ export function ChatStreamProvider({ children }: { children: React.ReactNode }) 
                 const pending = liveTurnsRef.current.get(PENDING_KEY);
                 const named = convId ? liveTurnsRef.current.get(convId) : undefined;
                 const viewing = viewingIdRef.current;
-                const unbound = isPlaceholderView(viewing);
                 const viewLive = viewing && viewing !== convId
                     ? liveTurnsRef.current.get(viewing)
                     : undefined;
                 const threadStart = isThreadConversationId(convId);
-                const claimPending =
-                    !named
-                    && unbound
-                    && (!!pending || !!viewLive)
-                    && !threadStart;
-                const existing = threadStart ? named : named ?? pending ?? viewLive;
+                const claimPending = shouldClaimPending({
+                    namedExists: !!named,
+                    threadStart,
+                    pendingOrigin: pending?.originView,
+                    viewingId: viewing,
+                });
+                const existing = threadStart ? named : named ?? (claimPending ? pending : undefined) ?? (viewing === convId ? viewLive : undefined);
                 const viewingThis = viewing === convId || claimPending;
                 const screenIsThisChat = claimPending || displayedForRef.current === convId;
                 let snapshot = existing?.messages
@@ -536,7 +567,9 @@ export function ChatStreamProvider({ children }: { children: React.ReactNode }) 
                     messages: snapshot,
                     activityLabel: "Thinking",
                     turnPhase: "thinking",
+                    originView: existing?.originView ?? (claimPending ? viewing : convId),
                 });
+                replaceLiveSessionIds(liveTurnsRef.current.keys());
                 const stayOnThisTurn = viewingIdRef.current === convId || claimPending;
                 if (stayOnThisTurn) {
                     if (convId) viewingIdRef.current = convId;
@@ -574,12 +607,13 @@ export function ChatStreamProvider({ children }: { children: React.ReactNode }) 
                     const key = convId;
                     if (!liveTurnsRef.current.has(key)) {
                         const pending = liveTurnsRef.current.get(PENDING_KEY);
-                        if (
-                            pending
-                            && key !== PENDING_KEY
-                            && isPlaceholderView(viewingIdRef.current)
-                            && !isThreadConversationId(key)
-                        ) {
+                        const claim = shouldClaimPending({
+                            namedExists: false,
+                            threadStart: isThreadConversationId(key),
+                            pendingOrigin: pending?.originView,
+                            viewingId: viewingIdRef.current,
+                        });
+                        if (pending && claim) {
                             liveTurnsRef.current.delete(PENDING_KEY);
                             pending.conversationId = convId;
                             pending.turnId = meta?.turnId ?? pending.turnId;
@@ -594,8 +628,10 @@ export function ChatStreamProvider({ children }: { children: React.ReactNode }) 
                                     : (snapshotsRef.current.get(convId) ?? []),
                                 activityLabel: "Thinking",
                                 turnPhase: "thinking",
+                                originView: convId,
                             });
                         }
+                        replaceLiveSessionIds(liveTurnsRef.current.keys());
                     }
                     patchLive(convId, (live) => {
                         if (meta?.turnId) live.turnId = meta.turnId;
@@ -663,6 +699,7 @@ export function ChatStreamProvider({ children }: { children: React.ReactNode }) 
                 } else {
                     liveTurnsRef.current.delete(PENDING_KEY);
                 }
+                replaceLiveSessionIds(liveTurnsRef.current.keys());
                 setChatGenerating(NEW_CHAT_TAB_ID, false);
                 const shown = !!conversationId && viewingIdRef.current === conversationId;
                 if (!shown) {

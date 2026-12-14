@@ -1,21 +1,12 @@
 use crate::app_state::{AppState, FileInfo, ProjectState};
 use crate::core::error::AppError;
-use fsindex::{Config, FileIndexer};
-use fst::{automaton::Automaton, automaton::Str, IntoStreamer, Set, Streamer};
-use nucleo_matcher::pattern::{CaseMatching, Normalization, Pattern};
-use nucleo_matcher::{Config as MatcherConfig, Matcher};
-use serde::Serialize;
-use std::collections::{HashMap, HashSet};
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::Command;
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Mutex, OnceLock};
+use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, Manager, State};
-#[cfg(any(target_os = "windows", target_os = "macos"))]
-use notify::{Event, RecursiveMode as NotifyRecursiveMode, Watcher};
 
 use super::*;
 

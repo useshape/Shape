@@ -19,7 +19,7 @@ import { useOverlayRoot } from "@/lib/ui/overlay-root";
  */
 
 const itemClasses =
-    "group relative flex cursor-default select-none items-center gap-2 squircle-2xl px-4! py-1.5 text-sm outline-none transition-[background-color,color,transform] duration-[var(--transition-fast)] ease-[var(--ease-out)] focus:bg-panel-hover focus:text-text-primary data-disabled:pointer-events-none data-disabled:opacity-50";
+    "group relative flex cursor-default select-none items-center gap-2 rounded-md px-2 py-1 text-sm outline-none transition-[background-color,color] duration-[var(--transition-fast)] ease-[var(--ease-out)] focus:bg-panel-hover focus:text-text-primary data-disabled:pointer-events-none data-disabled:opacity-50";
 const containerClasses =
     "shape-popover-content pointer-events-auto z-dropdown overflow-hidden squircle-2xl border border-border-secondary bg-sidebar text-text-primary shadow-md";
 const shortcutClasses =
@@ -316,12 +316,21 @@ const DropdownMenuCheckboxItem = React.forwardRef<
         }}
         {...props}
     >
-        <span className="flex w-4 shrink-0 items-center justify-center">
-            <DropdownMenuPrimitive.ItemIndicator>
-                <Icon icon={Checkmark20Regular}   />
-            </DropdownMenuPrimitive.ItemIndicator>
+        <span className="min-w-0 flex-1 truncate">{children}</span>
+        <span
+            aria-hidden
+            className={cn(
+                "ml-3 flex h-[18px] w-8 shrink-0 items-center rounded-full p-0.5",
+                checked ? "bg-accent" : "bg-white/16",
+            )}
+        >
+            <span
+                className={cn(
+                    "size-3.5 rounded-full bg-white shadow-sm transition-transform duration-150",
+                    checked ? "translate-x-3.5" : "translate-x-0",
+                )}
+            />
         </span>
-        {children}
     </DropdownMenuPrimitive.CheckboxItem>
 ));
 DropdownMenuCheckboxItem.displayName = DropdownMenuPrimitive.CheckboxItem.displayName;

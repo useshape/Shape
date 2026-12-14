@@ -6,7 +6,6 @@ use crate::agent::commands::{logging, streaming, terminal};
 use crate::agent::models::PendingCommand;
 use crate::agent::security::{self, commands::CommandSafety};
 use crate::agent::tools::files;
-use crate::commands::pty::SessionKind;
 
 use super::super::common::{
     blocked_outcome, cleanup_pending_command, clip, emit_command_resolved, error_outcome,
@@ -16,7 +15,6 @@ use super::super::discover::tool_grep;
 use super::super::files::{cat_ui_chunk, tool_list_dir, tool_read_file};
 use super::super::{SideEffect, ToolCtx, ToolOutcome};
 
-use super::*;
 
 pub(in crate::agent::tools::dispatch) async fn tool_run_terminal(args: &Value, ctx: &ToolCtx<'_>) -> ToolOutcome {
     if is_read_only_mode(ctx.mode) {

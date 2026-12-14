@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import Image from "next/image";
 import Chat from "@/features/chat/ui/chat";
 import { useProjectState } from "@/lib/backend";
@@ -11,6 +11,7 @@ import { ChatList } from "./sidebar/chats";
 import { AgentChrome } from "./chrome";
 import { AgentWorkspace } from "./workspace";
 import { AgentOverlayView, type AgentOverlay } from "./overlay";
+import { SettingsView } from "@/features/settings/ui/settings";
 import { DevRunHost } from "@/features/terminal/dev-run-host";
 import { TerminalDock } from "./terminal-dock";
 import { ProjectQuickPickHost } from "@/features/chat/ui/shell/project-pick";
@@ -519,7 +520,16 @@ export function AgentLayout({ children }: { children: React.ReactNode }) {
         };
     }, [openWorkspaceTerminal]);
 
-    const overlayOpen = overlay != null;
+    useEffect(() => {
+        if (overlay?.type !== "settings") return;
+        if (!overlay.category && !overlay.section) return;
+        window.dispatchEvent(new CustomEvent("shape-settings-navigate", {
+            detail: { category: overlay.category ?? "", section: overlay.section ?? "" },
+        }));
+    }, [overlay]);
+
+    const blockingOverlay = overlay && overlay.type !== "settings" ? overlay : null;
+    const overlayOpen = blockingOverlay != null;
     const showWorkspace = Boolean(project_path) && !overlayOpen;
     const rightExpanded = workspaceOpen && showWorkspace && workspaceFits;
     const workspaceReveal = useEdgeReveal<HTMLDivElement>(rightExpanded, "workspace-edge", {
@@ -530,6 +540,14 @@ export function AgentLayout({ children }: { children: React.ReactNode }) {
 
     return (
         <div className="relative flex h-full min-h-0 w-full overflow-hidden bg-sidebar">
+            {overlay?.type === "settings" ? (
+                <Suspense fallback={null}>
+                    <SettingsView
+                        dialog
+                        onBack={() => setOverlay(null)}
+                    />
+                </Suspense>
+            ) : null}
             <DevRunHost />
             <ProjectQuickPickHost />
             {splash ? (
@@ -592,10 +610,10 @@ export function AgentLayout({ children }: { children: React.ReactNode }) {
                 <div className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden">
                 <div className="relative flex min-w-0 flex-1 flex-col overflow-hidden" data-orbit-stage="">
                     <div className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-                            {overlay ? (
+                            {blockingOverlay ? (
                                 <div className="relative min-h-0 min-w-0 flex-1 overflow-hidden">
                                     <AgentOverlayView
-                                        overlay={overlay}
+                                        overlay={blockingOverlay}
                                         onClose={() => setOverlay(null)}
                                         navPortalTarget={navSlot}
                                         sidebarExpanded={sidebarOpen}

@@ -43,6 +43,7 @@ import { messageLengthBucket } from "@/lib/telemetry/sanitize";
 import { shouldOptimizePrompt } from "@/lib/chat/estimate-tokens";
 import { chatMark, clearNextChat, ensureDraftForCurrentMode, laneFor, lastLaneChat, sealNextChat } from "@/lib/sidebar/chat-lanes";
 import { isPlaceholderView } from "./live-turn-key";
+import { restoredChatId } from "./restore-chat";
 import { applySubagentEvent } from "@/features/agent/subagents/store";
 import { hasGeneratingChats } from "./generating-chats";
 import { getWorkspaceMode, isTalkWorkspace, useWorkspaceMode } from "@/lib/ui/workspace-mode";
@@ -268,10 +269,11 @@ export function useChatSession() {
             } catch {
                 ownedIds = null;
             }
+            // A failed list must not treat every remembered chat as belonging here.
             const belongsHere = (id: string) =>
-                isEphemeralChatTabId(id) || ownedIds === null || ownedIds.has(id);
+                isEphemeralChatTabId(id) || (ownedIds !== null && ownedIds.has(id));
             const remembered = lastLaneChat(mode);
-            let loadedId: string | null = null;
+            let persistedActive: string | null = null;
             if (persisted) {
                 const tabs = dropRetiredTabs(
                     persisted.tabs.filter((t) => !isThreadTabId(t.id) && belongsHere(t.id)),
@@ -284,25 +286,18 @@ export function useChatSession() {
                     : persisted.activeId;
                 setOpenChatTabs(tabs);
                 setActiveChatTabId(activeId);
-                if (
-                    activeId !== NEW_CHAT_TAB_ID
-                    && !isEphemeralChatTabId(activeId)
-                    && laneFor(activeId, laneFallback) === mode
-                ) {
-                    loadedId = activeId;
-                }
+                persistedActive = activeId;
             } else {
                 setOpenChatTabs(dropRetiredTabs([{ id: NEW_CHAT_TAB_ID, title: "New Chat" }]));
                 setActiveChatTabId(NEW_CHAT_TAB_ID);
             }
-            if (
-                !loadedId
-                && remembered
-                && belongsHere(remembered)
-                && laneFor(remembered, laneFallback) === mode
-            ) {
-                loadedId = remembered;
-            }
+            const loadedId = restoredChatId({
+                persistedActiveId: persistedActive,
+                rememberedId: remembered,
+                ownedIds,
+                isEphemeral: (id) => isEphemeralChatTabId(id) || isThreadTabId(id) || id === NEW_CHAT_TAB_ID,
+                sameLane: (id) => laneFor(id, laneFallback) === mode,
+            });
             if (loadedId) {
                 try {
                     if (!resumeLiveConversation(loadedId)) {
@@ -1293,6 +1288,27 @@ export function useChatSession() {
         );
 
         register(
+            listen<{ conversationId?: string; error?: string; content?: string }>("chat_complete", (event) => {
+                const error = event.payload?.error;
+                if (error) return;
+                const cid = event.payload?.conversationId?.trim() || conversationIdRef.current;
+                if (!cid || stoppedChatsRef.current.has(cid)) return;
+                void import("@/lib/chat/builtin-commands").then(({ nextDirectivePrompt }) => {
+                    const prompt = nextDirectivePrompt(cid, event.payload?.content);
+                    if (!prompt) return;
+                    window.setTimeout(() => {
+                        if (stoppedChatsRef.current.has(cid)) return;
+                        if (conversationIdRef.current !== cid) {
+                            pendingResumeRef.current.set(cid, prompt);
+                            return;
+                        }
+                        void handleSendMessageRef.current(prompt);
+                    }, 120);
+                });
+            }),
+        );
+
+        register(
             listen<{ conversationId?: string | null; seconds?: number; reason?: string }>("chat_followup", (event) => {
                 const cid = event.payload?.conversationId?.trim();
                 const seconds = Math.max(20, Math.min(900, Number(event.payload?.seconds) || 60));
@@ -1695,6 +1711,7 @@ export function useChatSession() {
             const convId = conversationIdRef.current;
             if (convId) {
                 stoppedChatsRef.current.add(convId);
+                void import("@/lib/chat/builtin-commands").then(({ clearDirective }) => clearDirective(convId));
                 const timer = followupTimersRef.current.get(convId);
                 if (timer) {
                     window.clearTimeout(timer);

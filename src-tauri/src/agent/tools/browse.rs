@@ -230,6 +230,11 @@ async fn browse_once(args: &Value, ctx: &ToolCtx<'_>, publish: bool) -> ToolOutc
         );
     }
 
+    if find_chromium().is_none() {
+        return fail(
+            "Failed: Chrome or Edge is not installed, so CDP cannot attach. Install one and call browse again. Do not open a browser panel for this.",
+        );
+    }
     if let Err(err) = ensure_session().await {
         return fail(&err);
     }

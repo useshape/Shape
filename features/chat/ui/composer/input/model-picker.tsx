@@ -79,9 +79,7 @@ import {
     useShapeCatalog,
 } from "@/lib/catalog/store";
 import { commands, useProjectState } from "@/lib/backend";
-import { CommitMenu } from "@/features/agent/workspace/commit-menu";
 import { updateSettingSection, useSettings, type AutoRunModeSetting } from "@/lib/settings";
-import { ChatUsageButton } from "../usage";
 import { useShapeAuth } from "@/lib/cloud/store";
 import { SearchInput } from "@/components/ui/search";
 import { SplitSpinner } from "@/components/ui/split-spinner";

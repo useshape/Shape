@@ -1,15 +1,12 @@
 
-use serde_json::{json, Value};
-use tauri::{Emitter, Manager};
+use serde_json::Value;
+use tauri::Emitter;
 
-use crate::agent::commands::{checkpoints, logging, streaming};
-use crate::agent::models::PendingEdit;
-use crate::agent::security;
 use crate::agent::tools::files;
 
 use super::super::common::{
-    blocked_outcome, error_outcome, escape_xml_attr, escape_xml_text, get_str,
-    is_read_only_mode, ApprovalDecision, APPROVAL_MOVED_ON, APPROVAL_WAIT,
+    blocked_outcome, error_outcome, get_str,
+    is_read_only_mode,
 };
 use super::super::{SideEffect, ToolCtx, ToolOutcome};
 

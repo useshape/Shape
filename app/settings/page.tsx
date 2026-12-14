@@ -9,7 +9,7 @@ export const metadata = {
 export default function SettingsPage() {
     return (
         <Suspense fallback={<div className="h-full w-full bg-panel" />}>
-            <SettingsView />
+            <SettingsView dialog />
         </Suspense>
     );
 }

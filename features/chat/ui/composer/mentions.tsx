@@ -30,6 +30,7 @@ import { commands, useProjectState } from "@/lib/backend";
 import { formatMentionToken, type ChatMention } from "@/lib/chat/mentions";
 import { DESIGN_TOKEN_MENTIONS, designTokenById } from "@/lib/chat/design-mentions";
 import { workflowSlashToken, type AgentWorkflow } from "@/lib/chat/workflows";
+import { BUILTIN_COMMANDS } from "@/lib/chat/builtin-commands";
 import { listDesignPreviewSessions, trySelectPendingDesignConcept } from "@/lib/agent-preview/store";
 import { hostnameOf } from "@/lib/ui/favicon";
 import { getPreviewCurrentUrl } from "@/features/preview/store";
@@ -386,7 +387,19 @@ export function MentionPicker({
 
     const slashItems = useMemo(() => {
         const needle = q.replace(/^\//, "").toLowerCase();
-        return workflows
+        const builtins = BUILTIN_COMMANDS
+            .filter((command) => {
+                if (!needle) return true;
+                return command.id.startsWith(needle) || command.name.toLowerCase().startsWith(needle);
+            })
+            .map((command): AgentWorkflow => ({
+                id: `builtin-${command.id}`,
+                name: command.hint,
+                trigger: command.id,
+                prompt: "",
+                when: "slash",
+            }));
+        return [...builtins, ...workflows]
             .map((w) => {
                 const trigger = w.trigger.trim();
                 const triggerKey = trigger.replace(/^\/+/, "").toLowerCase();

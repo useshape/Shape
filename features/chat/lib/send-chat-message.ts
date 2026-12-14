@@ -138,8 +138,9 @@ export async function sendChatMessage(
         if (isMockChatId(conversationIdRef.current)) return false;
         sendingInFlightRef.current = true;
         const systemResume =
-            fromQueue
-            && (messageContent.includes("<subagent_update>") || messageContent.includes("<scheduled_followup>"));
+            messageContent.includes("<agent_continue>")
+            || (fromQueue
+            && (messageContent.includes("<subagent_update>") || messageContent.includes("<scheduled_followup>")));
         const liveChatId = conversationIdRef.current;
         if (systemResume && liveChatId && stoppedChatsRef.current.has(liveChatId)) {
             sendingInFlightRef.current = false;
@@ -305,7 +306,10 @@ export async function sendChatMessage(
                 : "";
             const mergedRules = [settings.ai.customRules, projectRules].filter(Boolean).join("\n\n") || undefined;
             const { applyWorkflows, matchWorkflows, workflowAllowKeys } = await import("@/lib/chat/workflows");
-            const messageWithWorkflows = applyWorkflows(expandedMessage, settings.ai.workflows);
+            const { armDirective, takeBuiltinDirective } = await import("@/lib/chat/builtin-commands");
+            const directed = takeBuiltinDirective(expandedMessage);
+            if (directed.directive) armDirective(conversationIdRef.current, directed.directive);
+            const messageWithWorkflows = applyWorkflows(directed.text, settings.ai.workflows);
             const pluginAutoAllow = matchWorkflows(userMsg, settings.ai.workflows).flatMap(workflowAllowKeys);
 
             const catalogModels = getCatalogModels();

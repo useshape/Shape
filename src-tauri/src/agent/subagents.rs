@@ -132,6 +132,36 @@ pub fn is_thread_id(id: &str) -> bool {
     id.starts_with("thread-") || id.starts_with("sub-run-")
 }
 
+/// A brand new thread. Follow-ups must not call this.
+pub fn new_thread_id() -> String {
+    format!("thread-{}", uuid::Uuid::new_v4())
+}
+
+/// A message to a thread that already exists keeps that id, running or finished.
+pub fn followup_thread_id(existing_id: &str) -> String {
+    existing_id.trim().to_string()
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ThreadFollowup {
+    /// The thread is still running. Hand it the message. Do not start another.
+    Deliver,
+    /// The thread finished. Start another turn on the same id.
+    Resume,
+    /// Nothing can run yet. Keep the message on the thread.
+    SaveOnly,
+}
+
+pub fn thread_followup(live: bool, has_account: bool, has_folder: bool) -> ThreadFollowup {
+    if live {
+        ThreadFollowup::Deliver
+    } else if has_account && has_folder {
+        ThreadFollowup::Resume
+    } else {
+        ThreadFollowup::SaveOnly
+    }
+}
+
 static RUNNING: AtomicUsize = AtomicUsize::new(0);
 
 struct LiveThread {
@@ -360,6 +390,25 @@ fn emit_card(app: &AppHandle, payload: Value) {
     let _ = app.emit("agent-subagent", payload);
 }
 
+/// The next turn of a subagent chat is its own history plus the system prompt.
+/// The new instruction is already the last user message, so it is not added twice.
+pub fn thread_api_messages(system: &str, history: &[ChatMessage]) -> Vec<Value> {
+    let mut out = vec![json!({"role": "system", "content": system})];
+    for msg in history {
+        if msg.hidden {
+            continue;
+        }
+        if msg.role != "user" && msg.role != "assistant" {
+            continue;
+        }
+        if msg.content.trim().is_empty() {
+            continue;
+        }
+        out.push(json!({"role": msg.role, "content": msg.content}));
+    }
+    out
+}
+
 fn user_message(content: &str) -> ChatMessage {
     ChatMessage {
         role: "user".to_string(),
@@ -433,7 +482,7 @@ pub fn spawn(
             .set_trusted(&checkout.project_path, true);
     }
     let _slot = try_reserve_slot()?;
-    let id = format!("thread-{}", uuid::Uuid::new_v4());
+    let id = new_thread_id();
     let cancel = CancellationToken::new();
     let parent = parent_conversation_id.clone().unwrap_or_default();
     {
@@ -491,6 +540,7 @@ pub fn spawn(
             parent_turn_for_task.clone(),
             store_for_task.clone(),
             cancel_for_task.clone(),
+            None,
         ))
         .catch_unwind()
         .await;
@@ -617,6 +667,7 @@ async fn run_thread_inner(
     parent_turn_id: Option<String>,
     history_store: String,
     cancel: CancellationToken,
+    prior_history: Option<Vec<ChatMessage>>,
 ) -> Result<ThreadDone, String> {
     let ask_like = parent_mode.eq_ignore_ascii_case("ask")
         || parent_mode.eq_ignore_ascii_case("plan");
@@ -692,10 +743,17 @@ async fn run_thread_inner(
     );
     let user = format!("{task}\n\n<isolation>\n{}\n</isolation>", checkout.note);
 
-    let mut api_messages = vec![
-        json!({"role": "system", "content": system}),
-        json!({"role": "user", "content": user}),
-    ];
+    let mut api_messages = if let Some(prior) = prior_history.as_ref() {
+        thread_api_messages(&system, prior)
+    } else {
+        vec![
+            json!({"role": "system", "content": system}),
+            json!({"role": "user", "content": user}),
+        ]
+    };
+    if api_messages.len() < 2 {
+        return Err("That thread has no messages to continue.".into());
+    }
 
     let turn_id = uuid::Uuid::new_v4().to_string();
     let worker_conv = id.clone();
@@ -705,7 +763,7 @@ async fn run_thread_inner(
 
     let _ = agent_state.try_begin_in_flight(turn_id.clone(), Some(worker_conv.clone()));
     let seed_history = vec![user_message(&task)];
-    if !parent_id.is_empty() {
+    if prior_history.is_none() && !parent_id.is_empty() {
         let _ = history::upsert_thread_conversation(
             &agent_state,
             &history_store,
@@ -791,6 +849,136 @@ async fn run_thread_inner(
     })
 }
 
+/// A finished subagent is still the same chat. A new message starts another turn on that id.
+pub fn resume_finished_thread(
+    app: AppHandle,
+    id: &str,
+    project_path: &str,
+    api_key: &str,
+) -> Result<(), String> {
+    let resumed_id = followup_thread_id(id);
+    let id = resumed_id.as_str();
+    if thread_is_live(id) {
+        return Ok(());
+    }
+    let (_, conv) = history::find_conversation_by_id(id, Some(project_path))
+        .ok_or_else(|| format!("Thread {id} was not found"))?;
+    let parent = conv.parent_id.clone().unwrap_or_default();
+    let title = {
+        let trimmed = conv.title.trim();
+        if trimmed.is_empty() {
+            "Thread".to_string()
+        } else {
+            trimmed.to_string()
+        }
+    };
+    let model = conv
+        .history
+        .iter()
+        .rev()
+        .find_map(|msg| msg.model.clone())
+        .filter(|m| !m.trim().is_empty())
+        .unwrap_or_else(|| DEFAULT_SUBAGENT_MODEL.to_string());
+    let history = conv.history.clone();
+    let task = history
+        .iter()
+        .rev()
+        .find(|msg| msg.role == "user")
+        .map(|msg| msg.content.clone())
+        .unwrap_or_default();
+    let slot = try_reserve_slot()?;
+    let cancel = CancellationToken::new();
+    {
+        let agent_state = app.state::<AgentState>();
+        agent_state.register_cancel_token(id, cancel.clone());
+    }
+    register_live(id, &parent, cancel.clone());
+    let checkout = checkout::prepare(project_path, &title, Isolation::Shared);
+    emit_card(
+        &app,
+        json!({
+            "id": id,
+            "title": title,
+            "task": task,
+            "model": model,
+            "activity": "Starting again…",
+            "status": "running",
+            "conversationId": parent,
+            "threadId": id,
+        }),
+    );
+    let id_owned = id.to_string();
+    let project_owned = project_path.to_string();
+    let api_owned = api_key.to_string();
+    let parent_owned = parent.clone();
+    let title_owned = title.clone();
+    let task_owned = task.clone();
+    let model_owned = model.clone();
+    let store_owned = project_path.to_string();
+    tauri::async_runtime::spawn(async move {
+        let _slot = slot;
+        let outcome = AssertUnwindSafe(run_thread_inner(
+            app.clone(),
+            project_owned,
+            None,
+            api_owned,
+            model_owned.clone(),
+            "Code".to_string(),
+            task_owned.clone(),
+            title_owned.clone(),
+            id_owned.clone(),
+            checkout,
+            Some(parent_owned.clone()),
+            None,
+            store_owned.clone(),
+            cancel.clone(),
+            Some(history),
+        ))
+        .catch_unwind()
+        .await;
+        unregister_live(&id_owned);
+        let agent_state = app.state::<AgentState>();
+        agent_state.clear_in_flight_conversation(&id_owned);
+        let (status, activity, transcript) = match outcome {
+            Ok(Ok(done)) => ("done", "Done".to_string(), done.report),
+            Ok(Err(err)) => {
+                let status = if cancel.is_cancelled() { "cancelled" } else { "error" };
+                (status, err.clone(), err)
+            }
+            Err(_) => ("error", "Thread panicked".to_string(), "Thread panicked".to_string()),
+        };
+        let status = if cancel.is_cancelled() { "cancelled" } else { status };
+        emit_card(
+            &app,
+            json!({
+                "id": id_owned,
+                "title": title_owned,
+                "activity": activity,
+                "status": status,
+                "transcript": transcript,
+                "conversationId": parent_owned,
+                "threadId": id_owned,
+            }),
+        );
+        let _ = app.emit(
+            "chat_complete",
+            json!({
+                "conversationId": id_owned,
+                "error": if status == "error" { Some(activity.clone()) } else { None },
+                "content": transcript,
+            }),
+        );
+        if !parent_owned.is_empty() && status != "cancelled" {
+            crate::agent::parent_resume::notify_parent_finished(
+                &app,
+                Some(parent_owned.as_str()),
+                format!("Thread \"{title_owned}\" ({id_owned}) {status}.\n\n{transcript}"),
+            );
+        }
+    });
+    Ok(())
+}
+
 #[tauri::command]
 pub fn message_thread(
     app: AppHandle,
@@ -798,8 +986,9 @@ pub fn message_thread(
     id: String,
     text: String,
     project_path: Option<String>,
+    access_token: Option<String>,
 ) -> Result<String, String> {
-    let id = id.trim().to_string();
+    let id = followup_thread_id(&id);
     if !is_thread_id(&id) {
         return Err("That is not a thread.".into());
     }
@@ -821,10 +1010,24 @@ pub fn message_thread(
             "status": if live { "running" } else { "pending" },
         }),
     );
-    if live {
-        Ok("Delivered to the running thread.".into())
-    } else {
-        Ok("Saved on the thread. It is not running, so this waits until that thread starts again.".into())
+    let plan = thread_followup(
+        live,
+        access_token.as_deref().is_some_and(|token| !token.trim().is_empty()),
+        project_path.as_deref().is_some_and(|path| !path.trim().is_empty()),
+    );
+    match plan {
+        ThreadFollowup::Deliver => Ok("Delivered to the running thread.".into()),
+        ThreadFollowup::SaveOnly => {
+            let _ = take_mail(&id);
+            Ok("Saved on the thread. It needs a signed-in account and a folder before it can start again.".into())
+        }
+        ThreadFollowup::Resume => {
+            let _ = take_mail(&id);
+            let token = access_token.unwrap_or_default();
+            let path = project_path.unwrap_or_default();
+            resume_finished_thread(app, &id, path.trim(), token.trim())?;
+            Ok("Started that thread again with this message.".into())
+        }
     }
 }
 
@@ -895,6 +1098,40 @@ mod tests {
         assert!(claim_turn_spawn("turn-budget", 1).is_err());
         release_turn_spawn("turn-budget");
         assert!(claim_turn_spawn("turn-budget", 1).is_ok());
+    }
+
+    #[test]
+    fn a_followup_restarts_that_thread_instead_of_minting_another() {
+        let existing = "thread-9f3c";
+        assert_eq!(followup_thread_id(existing), existing);
+        assert_eq!(followup_thread_id("  thread-9f3c  "), existing);
+        let minted = new_thread_id();
+        assert!(minted.starts_with("thread-"));
+        assert_ne!(minted, existing);
+        assert_ne!(new_thread_id(), minted);
+        assert_eq!(thread_followup(true, true, true), ThreadFollowup::Deliver);
+        assert_eq!(thread_followup(false, true, true), ThreadFollowup::Resume);
+        assert_eq!(thread_followup(false, false, true), ThreadFollowup::SaveOnly);
+        assert_eq!(thread_followup(false, true, false), ThreadFollowup::SaveOnly);
+        assert_eq!(followup_thread_id(existing), existing);
+    }
+
+    #[test]
+    fn continuing_a_thread_sends_its_history_once() {
+        let history = vec![
+            user_message("look at the parser"),
+            assistant_message("parser is fine", "model"),
+            user_message("now check the tests"),
+        ];
+        let api = thread_api_messages("system", &history);
+        assert_eq!(api.len(), 4);
+        assert_eq!(api[0]["role"], "system");
+        assert_eq!(api[1]["content"], "look at the parser");
+        assert_eq!(api[3]["content"], "now check the tests");
+        assert_eq!(
+            api.iter().filter(|msg| msg["content"] == "now check the tests").count(),
+            1
+        );
     }
 
     #[test]

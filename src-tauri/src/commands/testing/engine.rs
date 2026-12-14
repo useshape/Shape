@@ -262,11 +262,13 @@ pub fn affected_tests(files: &[String], sources: &HashMap<String, String>, chang
     }
 }
 
+#[cfg(test)]
 #[derive(Debug, Default, Clone)]
 pub struct ResultCache {
     passed: HashMap<String, String>,
 }
 
+#[cfg(test)]
 impl ResultCache {
     pub fn new() -> Self {
         Self { passed: HashMap::new() }

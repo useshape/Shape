@@ -1,19 +1,12 @@
-use crate::app_state::{AppState, FileInfo, ProjectState};
 use crate::core::error::AppError;
 use fsindex::{Config, FileIndexer};
-use fst::{automaton::Automaton, automaton::Str, IntoStreamer, Set, Streamer};
-use nucleo_matcher::pattern::{CaseMatching, Normalization, Pattern};
-use nucleo_matcher::{Config as MatcherConfig, Matcher};
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
-#[cfg(windows)]
-use std::os::windows::process::CommandExt;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::{AppHandle, Emitter};
 #[cfg(any(target_os = "windows", target_os = "macos"))]
 use notify::{Event, RecursiveMode as NotifyRecursiveMode, Watcher};
 
@@ -23,9 +16,7 @@ mod project;
 mod search;
 
 pub use paths::{ls_dir, home_dir, read_file, read_file_within, ensure_path_within, read_file_bytes, create_file, create_dir, delete_path, trash_path, rename_path, pin_file, close_to_right, close_saved, copy_path, reveal_path};
-use paths::{resolve_allowed_target};
 
-use project::{windows_gui_exe, emit_state};
 pub use project::{open_in_app, save_file, save_file_bytes, mark_file_dirty, set_project_path, open_file, close_file, close_all_files, set_active_file, reorder_files, get_rust_deps, get_project_state, set_diagnostics};
 
 pub use search::{search_project_files, search_content, replace_content, close_active_file_helper, close_all_files_helper};
@@ -445,8 +436,8 @@ fn start_watcher(app: AppHandle, path: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use super::paths::{resolve_allowed_target};
-    use super::project::{windows_gui_exe, emit_state};
+    
+    
 
     #[test]
     fn watch_roots_skip_dependency_trees() {

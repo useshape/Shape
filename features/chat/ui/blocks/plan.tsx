@@ -1,10 +1,5 @@
 "use client";
 
-import { ChevronDown20Regular } from "@fluentui/react-icons/headless/svg/chevron-down";
-import { TaskListSquareLtr20Regular } from "@fluentui/react-icons/headless/svg/task-list-square-ltr";
-
-
-
 import React from "react";
 import { Icon } from "@/components/ui/icon";
 
@@ -12,11 +7,9 @@ import { Icon } from "@/components/ui/icon";
 import { cn } from "@/lib/utils";
 import { commands, useProjectState } from "@/lib/backend";
 import { useChatStream } from "@/features/chat/lib/chat-stream-store";
-import { displayPlanName, parsePlanMarkdown, splitPlanDocument, type PlanPreview } from "@/lib/plan/preview";
-import { ChatMarkdown } from "@/features/chat/ui/md/view";
+import { displayPlanName, parsePlanMarkdown, type PlanPreview } from "@/lib/plan/preview";
 import { freezeActiveSteps } from "@/lib/chat/planning-block";
 import { Button } from "@/components/ui/button";
-import { Collapse } from "./collapse";
 import { ProgressTracker } from "./progress-tracker";
 import { CalendarCheckmark24Filled } from "@fluentui/react-icons";
 
@@ -30,46 +23,23 @@ export function PlanningBlock({ steps, isGenerating }: {
     /** When false, freeze "active" steps so they don't spin after the turn ends. */
     isGenerating?: boolean;
 }) {
-    const [open, setOpen] = React.useState(true);
     const displaySteps = React.useMemo(
         () => freezeActiveSteps(steps, isGenerating),
         [steps, isGenerating],
     );
 
-    return (
-        <div className="w-full overflow-hidden squircle-2xl border border-border p-2">
-            <button
-                type="button"
-                onClick={() => setOpen((value) => !value)}
-                className="flex w-full items-center gap-2 text-left transition-colors duration-[var(--transition-fast)] ease-[var(--ease-out)]"
-            >
-                <span className="flex size-4 shrink-0 items-center justify-center text-text-muted">
-                    <Icon icon={TaskListSquareLtr20Regular} className="icon-sm" />
-                </span>
-                <span className="min-w-0 flex-1 truncate text-md tracking-relaxed font-regular text-text-secondary">
-                    To-dos
-                </span>
-                <Icon
-                    icon={ChevronDown20Regular}
-                    className={cn(
-                        "icon-sm shrink-0 text-text-muted transition-transform duration-[var(--transition-fast)] ease-[var(--ease-out)]",
-                        open && "rotate-180",
-                    )}
-                />
-            </button>
+    if (displaySteps.length === 0) return null;
 
-            <Collapse open={open && displaySteps.length > 0}>
-                <div className="flex flex-col pt-2">
-                    <ProgressTracker
-                        steps={displaySteps.map((step, i) => ({
-                            id: `${step.label}-${i}`,
-                            label: step.label,
-                            done: step.status === "done",
-                            active: step.status === "active",
-                        }))}
-                    />
-                </div>
-            </Collapse>
+    return (
+        <div className="w-full">
+            <ProgressTracker
+                steps={displaySteps.map((step, i) => ({
+                    id: `${step.label}-${i}`,
+                    label: step.label,
+                    done: step.status === "done",
+                    active: step.status === "active",
+                }))}
+            />
         </div>
     );
 }
@@ -95,14 +65,9 @@ export function PlanSavedBlock({
     const [preview, setPreview] = React.useState<PlanPreview | null>(() =>
         markdown ? parsePlanMarkdown(markdown) : null,
     );
-    const [body, setBody] = React.useState(() =>
-        markdown ? splitPlanDocument(markdown).body : "",
-    );
-    const [open, setOpen] = React.useState(true);
 
     const applyPlan = (content: string) => {
         setPreview(parsePlanMarkdown(content));
-        setBody(splitPlanDocument(content).body);
     };
 
     const resolvePath = (filePath: string) => {
@@ -113,6 +78,12 @@ export function PlanSavedBlock({
 
     const displayTitle = displayPlanName(title, preview?.title);
     const absPath = resolvePath(path);
+
+    React.useEffect(() => {
+        window.dispatchEvent(new CustomEvent("shape-open-workspace-plan", {
+            detail: { path: absPath, title: displayTitle, markdown },
+        }));
+    }, [absPath, displayTitle, markdown]);
 
     React.useEffect(() => {
         let cancelled = false;
@@ -173,63 +144,39 @@ export function PlanSavedBlock({
     const todoCount = todos.length;
 
     return (
-        <div className="w-full overflow-hidden squircle-2xl border border-border p-2">
+        <div className="flex w-full items-center gap-2">
             <button
                 type="button"
-                onClick={() => setOpen((v) => !v)}
-                className="flex w-full items-center gap-2 text-left transition-colors duration-[var(--transition-fast)] ease-[var(--ease-out)]"
+                onClick={() => {
+                    window.dispatchEvent(new CustomEvent("shape-open-workspace-plan", {
+                        detail: { path: absPath, title: displayTitle, markdown },
+                    }));
+                }}
+                className="flex min-w-0 flex-1 items-center gap-2 text-left"
             >
                 <span className="flex size-4 shrink-0 items-center justify-center text-text-muted">
                     <Icon icon={CalendarCheckmark24Filled} className="icon-sm" />
                 </span>
-                <span className="min-w-0 flex-1 truncate text-md tracking-relaxed font-regular text-text-secondary">
+                <span className="min-w-0 flex-1 truncate text-sm text-text-secondary">
                     {displayTitle}
+                    {todoCount > 0 ? <span className="text-text-muted"> · {todoCount}</span> : null}
                 </span>
-                <Icon
-                    icon={ChevronDown20Regular}
-                    className={cn(
-                        "icon-sm shrink-0 text-text-muted transition-transform duration-[var(--transition-fast)] ease-[var(--ease-out)]",
-                        open && "rotate-180",
-                    )}
-                />
             </button>
-
-            <Collapse open={open}>
-                <div className="flex flex-col gap-2 pt-2">
-                    {body.trim() ? (
-                        <div className="chat-markdown px-1 text-sm text-text-primary">
-                            <ChatMarkdown content={body} />
-                        </div>
-                    ) : null}
-
-                    {todoCount > 0 ? (
-                        <ProgressTracker
-                            steps={todos.map((todo, i) => ({
-                                id: `${todo}-${i}`,
-                                label: todo,
-                            }))}
-                        />
-                    ) : null}
-
-                    <div className="flex justify-end">
-                        <Button
-                            disabled={isLoading || checking || missing}
-                            onClick={() => { void handleBuild(); }}
-                            variant={missing ? "outline" : "default"}
-                            size="md"
-                            className={cn("gap-1", missing && "text-error border-error/40")}
-                        >
-                            {buildLabel}
-                            {!missing ? (
-                                <span className="ml-1 inline-flex items-center gap-0.5 font-regular opacity-80">
-                                    <kbd className="text-xs font-sans">{mod}</kbd>
-                                    <kbd className="text-xl">↵</kbd>
-                                </span>
-                            ) : null}
-                        </Button>
-                    </div>
-                </div>
-            </Collapse>
+            <Button
+                disabled={isLoading || checking || missing}
+                onClick={() => { void handleBuild(); }}
+                variant={missing ? "outline" : "default"}
+                size="sm"
+                className={cn("gap-1", missing && "text-error border-error/40")}
+            >
+                {buildLabel}
+                {!missing ? (
+                    <span className="ml-1 inline-flex items-center gap-0.5 font-regular opacity-80">
+                        <kbd className="text-xs font-sans">{mod}</kbd>
+                        <kbd className="text-sm">↵</kbd>
+                    </span>
+                ) : null}
+            </Button>
         </div>
     );
 }

@@ -39,6 +39,7 @@ function stickyPromptText(content: string): string {
 }
 
 import { commands, type ChatMessage } from "@/lib/backend";
+import { publishReview } from "@/features/agent/workspace/review-store";
 
 const KeptThread = React.memo(function KeptThread({
     messages,
@@ -200,6 +201,56 @@ export default function Chat({
                         : "pending" as const,
             }));
     }, [session.messages, session.isLoading]);
+
+    const panelTodos = useMemo(() => {
+        let block: ReturnType<typeof parseMessageContent>[number] | undefined;
+        for (let i = session.messages.length - 1; i >= 0; i--) {
+            const message = session.messages[i];
+            if (message?.role !== "assistant") continue;
+            const found = parseMessageContent(message.content).find((chunk) => chunk.type === "todos" && chunk.todos?.length);
+            if (found) {
+                block = found;
+                break;
+            }
+        }
+        return (block?.todos ?? [])
+            .filter((item) => item.status !== "cancelled")
+            .map((item) => ({
+                id: item.id || item.label,
+                label: item.label,
+                status: item.status === "active" && !session.isLoading ? "pending" as const : item.status,
+                detail: item.detail,
+                estimate: item.estimate,
+            }));
+    }, [session.messages, session.isLoading]);
+
+    React.useEffect(() => {
+        publishReview({
+            todos: panelTodos,
+            edits: session.pendingEdits,
+            onAcceptAll: session.handleAcceptAll,
+            onRejectAll: session.handleRejectAll,
+            onAccept: session.handleAcceptEdit,
+            onReject: session.handleRejectEdit,
+        });
+        return () => {
+            publishReview({
+                todos: [],
+                edits: [],
+                onAcceptAll: null,
+                onRejectAll: null,
+                onAccept: null,
+                onReject: null,
+            });
+        };
+    }, [
+        panelTodos,
+        session.pendingEdits,
+        session.handleAcceptAll,
+        session.handleRejectAll,
+        session.handleAcceptEdit,
+        session.handleRejectEdit,
+    ]);
 
     const newChatRef = React.useRef(session.handleNewChat);
     newChatRef.current = session.handleNewChat;

@@ -79,9 +79,8 @@ import {
     useShapeCatalog,
 } from "@/lib/catalog/store";
 import { commands, useProjectState } from "@/lib/backend";
-import { CommitMenu } from "@/features/agent/workspace/commit-menu";
 import { updateSettingSection, useSettings, type AutoRunModeSetting } from "@/lib/settings";
-import { ChatUsageButton } from "../usage";
+import { ContextUsageButton } from "../usage";
 import { useShapeAuth } from "@/lib/cloud/store";
 import { SearchInput } from "@/components/ui/search";
 import { SplitSpinner } from "@/components/ui/split-spinner";
@@ -521,7 +520,7 @@ export function ComposerSurface(props: SurfaceProps) {
                             );
                             return (
                                 <div className="flex shrink-0 items-center gap-1">
-                                    <ChatUsageButton compact modelId={selectedModel} />
+                                    <ContextUsageButton />
                                     {estimated}
                                 </div>
                             );
@@ -532,16 +531,6 @@ export function ComposerSurface(props: SurfaceProps) {
                 {talkSurface ? null : (
                         <EdgeFadeRow className="order-first justify-between">
                         <div className="flex min-w-0 items-center gap-1.5">
-                            {project_path && variant !== "empty" ? (
-                                <CommitMenu
-                                    projectPath={project_path}
-                                    edits={pendingEdits}
-                                    onAcceptAll={onAcceptAllEdits}
-                                    onRejectAll={onRejectAllEdits}
-                                    onAccept={onAcceptEdit}
-                                    onReject={onRejectEdit}
-                                />
-                            ) : null}
                             {pendingEdits.length > 0 && !project_path ? (
                                 <PendingEditsPanel
                                     edits={pendingEdits}

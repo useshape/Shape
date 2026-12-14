@@ -105,33 +105,62 @@ export function openSpawnedAgent(block: Chunk) {
     window.dispatchEvent(new CustomEvent("shape-open-subagent", { detail: { id } }));
 }
 
-export function SubagentMenu({ blocks }: { blocks: Chunk[] }) {
-    const count = blocks.length;
-    const detail = count === 1 ? (blocks[0]?.query || "1 agent") : `${count} agents`;
+function SubagentGrip() {
     return (
-        <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-                <button
-                    type="button"
-                    className="flex w-fit max-w-full items-center gap-1.5 py-0.5 text-left chat-text font-normal text-text-secondary hover:text-text-primary"
-                >
-                    <span>Spawning</span>
-                    <span className="min-w-0 truncate text-text-muted">{detail}</span>
-                    <Icon icon={ChevronRight20Regular} className="icon-sm shrink-0 text-text-muted" />
-                </button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="start" className="min-w-56">
-                {blocks.map((block, index) => (
-                    <DropdownMenuItem
-                        key={`${block.type}-${block.file || block.query}-${index}`}
-                        onSelect={() => openSpawnedAgent(block)}
-                    >
-                        <span className="min-w-0 flex-1 truncate">{block.query || "Agent"}</span>
-                        <span className="shrink-0 text-text-muted">{block.commandStatus || "running"}</span>
-                    </DropdownMenuItem>
-                ))}
-            </DropdownMenuContent>
-        </DropdownMenu>
+        <span aria-hidden className="grid w-3 shrink-0 grid-cols-2 gap-0.5 text-text-muted/70">
+            {Array.from({ length: 6 }, (_, i) => (
+                <span key={i} className="size-[3px] rounded-full bg-current" />
+            ))}
+        </span>
+    );
+}
+
+export function SubagentMenu({ blocks }: { blocks: Chunk[] }) {
+    return (
+        <ul className="flex flex-col py-0.5">
+            {blocks.map((block, index) => {
+                const status = block.commandStatus || "running";
+                const done = status === "done" || status === "completed";
+                const failed = status === "error" || status === "failed" || status === "cancelled";
+                const active = !done && !failed;
+                const label = (block.query || "Subagent").trim();
+                return (
+                    <li key={`${block.type}-${block.file || label}-${index}`}>
+                        <button
+                            type="button"
+                            onClick={() => openSpawnedAgent(block)}
+                            className="flex w-full items-center gap-2.5 rounded-md py-1 text-left hover:bg-surface-2"
+                        >
+                            <SubagentGrip />
+                            <span
+                                aria-hidden
+                                className={cn(
+                                    "grid size-4 shrink-0 place-items-center rounded-full border",
+                                    done
+                                        ? "border-accent bg-accent text-white"
+                                        : failed
+                                          ? "border-error"
+                                          : active
+                                            ? "border-accent"
+                                            : "border-white/30",
+                                )}
+                            >
+                                {done ? (
+                                    <svg viewBox="0 0 24 24" className="size-2.5" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
+                                        <path d="M6.5 12.5l3.5 3.5 7.5-8" />
+                                    </svg>
+                                ) : active ? (
+                                    <span className="size-1.5 rounded-full bg-accent" />
+                                ) : null}
+                            </span>
+                            <span className={cn("min-w-0 flex-1 truncate text-sm", done ? "text-text-muted" : "text-text-primary")}>
+                                {label}
+                            </span>
+                        </button>
+                    </li>
+                );
+            })}
+        </ul>
     );
 }
 

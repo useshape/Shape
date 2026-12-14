@@ -13,6 +13,7 @@
     "tauri:build": "npm run build:runtime && tauri build",
     "lint": "eslint",
     "test": "npm run build:runtime && vitest run",
+    "test:isolation": "vitest run tests/chat-isolation.test.ts tests/chat-stream-isolation.test.tsx",
     "test:watch": "vitest",
     "test:rust": "cargo test --manifest-path src-tauri/Cargo.toml",
     "test:idle": "node scripts/idle-resources.mjs",

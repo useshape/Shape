@@ -72,9 +72,24 @@ export const commands = {
     copyPath: (oldPath: string, newPath: string) => invokeCommand("copy_path", { oldPath, newPath }),
     revealPath: (path: string) => invokeCommand("reveal_path", { path }),
     openInApp: (app: string, path: string) => invokeCommand("open_in_app", { app, path }),
-    setProjectPath: (path: string | null) => {
+    setProjectPath: async (path: string | null) => {
         if (typeof window === "undefined" || !("__TAURI_INTERNALS__" in window)) {
-            return Promise.resolve();
+            return;
+        }
+        const { liveSessionIds, replaceLiveSessionIds, repoSwitchDecision } = await import(
+            "@/features/chat/lib/live-sessions"
+        );
+        const live = liveSessionIds();
+        if (repoSwitchDecision(live.length, (message) => window.confirm(message)) === "stay") {
+            return;
+        }
+        if (live.length > 0) {
+            await Promise.all(
+                live.map((id) =>
+                    invokeCommand("stop_chat_message", { conversationId: id }).catch(() => undefined),
+                ),
+            );
+            replaceLiveSessionIds([]);
         }
         return invokeCommand("set_project_path", { path });
     },
@@ -630,6 +645,8 @@ export const commands = {
             id,
             text,
             projectPath: projectPath ?? null,
+            accessToken:
+                typeof window === "undefined" ? null : window.localStorage.getItem("shape-auth-token"),
         }),
     resolveAccessRequest: (id: string, granted: boolean) =>
         invokeCommand<void>("resolve_access_request", { id, granted }),

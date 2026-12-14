@@ -282,13 +282,33 @@ pub(super) fn tool_update_todos(args: &Value, ctx: &ToolCtx<'_>) -> ToolOutcome 
                 "pending"
             }
         };
+        let detail = item
+            .get("detail")
+            .and_then(|v| v.as_str())
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty())
+            .unwrap_or("");
+        let estimate = item
+            .get("estimate")
+            .and_then(|v| v.as_str())
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty())
+            .unwrap_or("");
         ui.push_str(&format!(
-            "<todo id=\"{}\" status=\"{}\">{}</todo>\n",
+            "<todo id=\"{}\" status=\"{}\" estimate=\"{}\" detail=\"{}\">{}</todo>\n",
             escape_xml_attr(&id),
             status,
+            escape_xml_attr(estimate),
+            escape_xml_attr(detail),
             escape_todo_content(content),
         ));
-        summary_parts.push(format!("[{status}] {content}"));
+        let extra = match (detail.is_empty(), estimate.is_empty()) {
+            (false, false) => format!(" — {detail} ({estimate})"),
+            (false, true) => format!(" — {detail}"),
+            (true, false) => format!(" ({estimate})"),
+            (true, true) => String::new(),
+        };
+        summary_parts.push(format!("[{status}] {content}{extra}"));
     }
     ui.push_str("</todos>\n");
 

@@ -105,6 +105,8 @@ export function parseMessageContent(text: string): Chunk[] {
         const todos = todoMatches.map((m) => {
             const attrs = m[1] ?? '';
             const id = attrs.match(/id="([^"]*)"/)?.[1] ?? '';
+            const detail = decodeXml(attrs.match(/detail="([^"]*)"/)?.[1] ?? '');
+            const estimate = decodeXml(attrs.match(/estimate="([^"]*)"/)?.[1] ?? '');
             const statusRaw = (attrs.match(/status="([^"]*)"/)?.[1] ?? 'pending').toLowerCase();
             const status: "done" | "active" | "pending" | "cancelled" =
                 statusRaw === 'completed' || statusRaw === 'done' || statusRaw === 'complete'
@@ -114,7 +116,13 @@ export function parseMessageContent(text: string): Chunk[] {
                         : statusRaw === 'cancelled' || statusRaw === 'canceled'
                             ? 'cancelled'
                             : 'pending';
-            return { id, label: (m[2] ?? '').trim(), status };
+            return {
+                id,
+                label: (m[2] ?? '').trim(),
+                status,
+                ...(detail ? { detail } : {}),
+                ...(estimate ? { estimate } : {}),
+            };
         });
         return {
             type: 'todos',

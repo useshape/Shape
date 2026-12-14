@@ -2,21 +2,16 @@
 use serde_json::{json, Value};
 use tauri::Emitter;
 
-use crate::agent::commands::{logging, streaming, terminal};
-use crate::agent::models::PendingCommand;
-use crate::agent::security::{self, commands::CommandSafety};
-use crate::agent::tools::files;
+use crate::agent::commands::terminal;
+use crate::agent::security::{self};
 use crate::commands::pty::SessionKind;
 
 use super::super::common::{
-    blocked_outcome, cleanup_pending_command, clip, emit_command_resolved, error_outcome,
-    escape_xml_text, get_str, is_read_only_mode, wait_for_command_decision, ApprovalDecision,
+    blocked_outcome, clip, error_outcome,
+    escape_xml_text, get_str, is_read_only_mode,
 };
-use super::super::discover::tool_grep;
-use super::super::files::{cat_ui_chunk, tool_list_dir, tool_read_file};
-use super::super::{SideEffect, ToolCtx, ToolOutcome};
+use super::super::{ToolCtx, ToolOutcome};
 
-use super::*;
 
 pub(in crate::agent::tools::dispatch) fn tool_list_terminals(ctx: &ToolCtx<'_>) -> ToolOutcome {
     let Some(pty_state) = ctx.pty_state else {

@@ -9,6 +9,8 @@ import { useChromeKind } from "@/lib/ui/chrome-platform";
 import { useProjectState } from "@/lib/backend";
 import { EditorViewProvider, EditorSplitProvider } from "@/core/providers/editor";
 import { PlanTabView } from "./plan-tab";
+import { TaskPanel } from "./task-panel";
+import { ChangesRail } from "./changes-rail";
 import { FileEditor } from "./editor";
 import { FileTree } from "./tree";
 import { SingleFileDiffEditor, type FileDiffTabInfo } from "./file-diff";
@@ -297,6 +299,8 @@ export function AgentWorkspace({
                 {macos ? null : <WindowControlsSpacer />}
             </div>
             <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+                <TaskPanel />
+                <ChangesRail projectPath={projectPath} />
                 <div className="relative min-h-0 flex-1 overflow-hidden">
                     {tabs.length === 0 ? (
                         <FileTree

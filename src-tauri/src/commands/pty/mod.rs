@@ -1,14 +1,10 @@
 use crate::core::error::AppError;
-use portable_pty::{native_pty_system, CommandBuilder, MasterPty, PtySize};
+use portable_pty::MasterPty;
 use serde::Serialize;
 use std::collections::HashMap;
-use std::ffi::{OsStr, OsString};
-use std::io::{Read, Write};
-use std::path::PathBuf;
+use std::io::Write;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::thread;
-use tauri::{AppHandle, Emitter};
 use tokio_util::sync::CancellationToken;
 
 
@@ -16,14 +12,14 @@ mod preview;
 mod shells;
 mod run;
 
-use preview::{PtyOutput, PtyExit, scrape_preview_url, preview_probe_candidates, http_preview_serves, tcp_preview_reachable, probe_preview_until_ready};
+use preview::{PtyOutput, PtyExit, scrape_preview_url, probe_preview_until_ready};
 pub use preview::{PreviewReadyEvent};
 
-pub use shells::{ShellProfile, pty_available_shells, pty_spawn, spawn_session};
-use shells::{command_exists, find_git_bash, unix_shell_path, default_pty_shell, unix_login_shell, node_module_bin_dirs, common_node_bin_dirs, join_path_dirs, apply_pty_path, with_ipv4_hostname, normalize_run_command, PREVIEW_RUN_LOCK, regex_is_package_dev};
+pub use shells::{ShellProfile, pty_available_shells, pty_spawn};
+use shells::{apply_pty_path, with_ipv4_hostname, normalize_run_command, PREVIEW_RUN_LOCK};
 
 pub use run::{spawn_agent_pty_command, pty_spawn_run, pty_read_output, agent_container, spawn_piped_session, pty_write, pty_resize, pty_kill, kill_session, pty_kill_all};
-use run::{spawn_pty_with_command, PipeSource};
+use run::spawn_pty_with_command;
 
 const SESSION_OUTPUT_CAP: usize = 512_000;
 /// Finished agent sessions kept around for `read_terminal` after completion.
@@ -602,10 +598,10 @@ mod control_tests {
 
 #[cfg(test)]
 mod scrape_tests {
-    use super::*;
-    use super::preview::{PtyOutput, PtyExit, scrape_preview_url, preview_probe_candidates, http_preview_serves, tcp_preview_reachable, probe_preview_until_ready};
-    use super::shells::{command_exists, find_git_bash, unix_shell_path, default_pty_shell, unix_login_shell, node_module_bin_dirs, common_node_bin_dirs, join_path_dirs, apply_pty_path, with_ipv4_hostname, normalize_run_command, PREVIEW_RUN_LOCK, regex_is_package_dev};
-    use super::run::{spawn_pty_with_command, PipeSource};
+    
+    use super::preview::scrape_preview_url;
+    use super::shells::{with_ipv4_hostname, normalize_run_command};
+    
 
     #[test]
     fn scrape_next_js_banner() {

@@ -58,7 +58,19 @@ function clearStoredCatalog() {
   }
 }
 
-let state: CatalogState = { catalog: null, loading: true, error: null };
+function bootCatalog(): CatalogState {
+  if (typeof localStorage === "undefined") return { catalog: null, loading: true, error: null };
+  try {
+    const token = localStorage.getItem("shape-auth-token");
+    const remembered = readStoredCatalog(catalogTokenKey(token));
+    if (remembered?.models?.length) return { catalog: remembered, loading: false, error: null };
+  } catch {
+    /* private mode */
+  }
+  return { catalog: null, loading: true, error: null };
+}
+
+let state: CatalogState = bootCatalog();
 let generation = 0;
 
 function retryableCatalogError(error: unknown): boolean {
@@ -109,8 +121,12 @@ export function isCatalogModelAllowed(modelId: string): boolean {
 export async function refreshShapeCatalog(token?: string | null): Promise<ShapeCatalog> {
   const gen = ++generation;
   const tokenKey = catalogTokenKey(token);
-  const remembered = readStoredCatalog(tokenKey);
-  setState({ catalog: remembered, loading: true, error: null });
+  const remembered = readStoredCatalog(tokenKey) ?? (state.catalog?.models?.length ? state.catalog : null);
+  setState({
+    catalog: remembered,
+    loading: !remembered?.models?.length,
+    error: null,
+  });
   let last: unknown;
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
@@ -156,8 +172,10 @@ export async function refreshShapeCatalog(token?: string | null): Promise<ShapeC
   throw last instanceof Error ? last : new Error("Failed to load catalog");
 }
 
+const SERVER_CATALOG: CatalogState = { catalog: null, loading: true, error: null };
+
 export function useShapeCatalog() {
-  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+  return useSyncExternalStore(subscribe, getSnapshot, () => SERVER_CATALOG);
 }
 
 export function clearShapeCatalog() {

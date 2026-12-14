@@ -13,7 +13,6 @@ use super::super::common::{
 };
 use super::super::{SideEffect, ToolCtx, ToolOutcome};
 
-use super::*;
 
 /// Wait until the user approves or rejects a staged edit, the turn is
 /// cancelled, or five minutes pass.

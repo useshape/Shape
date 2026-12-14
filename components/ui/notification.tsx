@@ -16,7 +16,7 @@ import { Button } from "./button";
 export const TOAST_AUTO_HIDE_MS = 5500;
 const TOAST_EXIT_MS = 220;
 export const TOAST_STACK_CLASS =
-    "pointer-events-none fixed top-3 left-1/2 z-notification w-[min(420px,calc(100vw-24px))] -translate-x-1/2 outline-none";
+    "pointer-events-none fixed bottom-4 right-4 z-notification w-[min(360px,calc(100vw-24px))] outline-none";
 
 function openNotificationTarget(notification: Notification) {
     if (notification.code != null) {

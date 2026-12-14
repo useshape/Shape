@@ -138,6 +138,7 @@ pub(super) fn tool_message_subagent(args: &Value, ctx: &ToolCtx<'_>) -> ToolOutc
         Ok(s) => s,
         Err(e) => return error_outcome("message_subagent", &e),
     };
+    let id = crate::agent::subagents::followup_thread_id(&id);
     if !crate::agent::subagents::is_thread_id(&id) {
         return error_outcome("message_subagent", "id must be a thread id from spawn_subagent.");
     }
@@ -158,7 +159,20 @@ pub(super) fn tool_message_subagent(args: &Value, ctx: &ToolCtx<'_>) -> ToolOutc
             }],
         );
     }
-    let live = crate::agent::subagents::thread_is_live(&id);
+    let was_live = crate::agent::subagents::thread_is_live(&id);
+    if !was_live {
+        let _ = crate::agent::subagents::take_mail(&id);
+        let path = ctx.sealed_project.or(Some(ctx.project_path)).unwrap_or("");
+        if let Err(err) = crate::agent::subagents::resume_finished_thread(
+            ctx.app_handle.clone(),
+            &id,
+            path,
+            ctx.api_key,
+        ) {
+            return error_outcome("message_subagent", &err);
+        }
+    }
+    let live = was_live || crate::agent::subagents::thread_is_live(&id);
     let _ = ctx.app_handle.emit(
         "agent-subagent",
         serde_json::json!({
@@ -168,10 +182,10 @@ pub(super) fn tool_message_subagent(args: &Value, ctx: &ToolCtx<'_>) -> ToolOutc
         }),
     );
     ToolOutcome {
-        tool_result: if live {
+        tool_result: if was_live {
             format!("Sent to `{id}`. It will read this on its next step and keep its own history.")
         } else {
-            format!("Saved on `{id}`. That thread is not running, so it will see this when it starts again.")
+            format!("Started `{id}` again with this message. It keeps that thread's history.")
         },
         ui_chunk: String::new(),
         side_effect: None,

@@ -186,6 +186,12 @@ function runCargo(env, { plain }) {
         note = line.trim().slice(0, 140);
         if (!visual && /error\[|could not compile/i.test(line)) process.stderr.write(`${line}\n`);
       }
+      if (
+        !visual &&
+        /^(Compiling|Finished|Running|Downloading|error:|\[tool\]|\[file\]|sandbox:|model:|shell:)/.test(line)
+      ) {
+        process.stderr.write(`${line}\n`);
+      }
       if (line.startsWith("validation ")) {
         phase = line.includes("ok") ? "done" : "failed";
         if (!visual) process.stderr.write(`${line}\n`);
@@ -274,7 +280,8 @@ console.error(`jobs: ${jobs.length} (sequential, one sandbox each)`);
 const code = await runCargo(
   {
     ...process.env,
-    CARGO_TARGET_DIR: path.join(TAURI_DIR, "target-validate"),
+    CARGO_TARGET_DIR:
+      process.env.CARGO_TARGET_DIR || path.join(TAURI_DIR, "target-validate"),
     NEXT_PUBLIC_SHAPE_WEBSITE_URL: API_BASE,
     SHAPE_ACCESS_TOKEN: session.accessToken,
     SHAPE_CLOUD_BUILD_SECRET: secret,

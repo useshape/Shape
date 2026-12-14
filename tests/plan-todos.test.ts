@@ -24,6 +24,18 @@ describe("parseMessageContent todos", () => {
         ]);
     });
 
+    it("keeps the detail and estimate for the right panel", () => {
+        const text = `<todos title="Auth"><todo id="1" status="in_progress" estimate="20m" detail="Keep the session after refresh.">Wire cookie</todo></todos>`;
+        const block = parseMessageContent(text).find((c) => c.type === "todos");
+        expect(block?.todos?.[0]).toEqual({
+            id: "1",
+            label: "Wire cookie",
+            status: "active",
+            detail: "Keep the session after refresh.",
+            estimate: "20m",
+        });
+    });
+
     it("keeps only the latest todos block when updates stream in", () => {
         const text = `
 <todos title="Plan">

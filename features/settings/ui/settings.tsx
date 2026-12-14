@@ -1,5 +1,6 @@
 "use client";
 
+import { Dismiss20Regular } from "@fluentui/react-icons/headless/svg/dismiss";
 import React, { useMemo, useState, useCallback, useEffect } from "react";
 import { createPortal } from "react-dom";
 import { useSearchParams } from "next/navigation";
@@ -46,7 +47,6 @@ import { clearRepoHistory } from "@/lib/workspace/repo-history";
 import { SHAPE_API_BASE } from "@/lib/cloud/api";
 import {
     checkForAppUpdates,
-    describeUpdateStatus,
     downloadAndInstallUpdate,
     getUpdateStatus,
     relaunchToApplyUpdate,
@@ -648,8 +648,6 @@ function UpdatesSettings({ settings }: { settings: ShapeSettings }) {
         })();
     }, [u.autoUpdate]);
 
-    const statusLine = describeUpdateStatus(status);
-
     const runAction = async (kind: "check" | "install" | "restart") => {
         setBusy(true);
         try {
@@ -674,10 +672,8 @@ function UpdatesSettings({ settings }: { settings: ShapeSettings }) {
             <SettingCard>
                 <div className="flex items-center gap-3 px-3.5 py-3">
                     <div className="min-w-0 flex-1">
-                        <div className="text-sm font-medium text-text-primary">App</div>
-                        <div className="text-xs text-text-muted">
-                            Current version is v{version}. {statusLine}
-                        </div>
+                        <div className="text-sm text-text-primary">Version</div>
+                        <div className="text-sm text-text-muted">v{version}</div>
                     </div>
                     <div className="flex shrink-0 items-center gap-2">
                         {status.kind === "available" ? (
@@ -710,7 +706,7 @@ function UpdatesSettings({ settings }: { settings: ShapeSettings }) {
                     </div>
                 </div>
             </SettingCard>
-            <SettingRow title="Automatic updates" description="Automatically download and install updates when they become available.">
+            <SettingRow title="Automatic updates">
                 <SettingSwitch
                     checked={u.autoUpdate}
                     onChange={(v) => {
@@ -1114,12 +1110,15 @@ export function SettingsView({
     navPortalTarget,
     sidebarExpanded = true,
     onBack,
+    dialog = false,
 }: {
     /** When set, the settings nav is rendered into this element (agent sidebar). */
     navPortalTarget?: HTMLElement | null;
     /** Agent sidebar expanded. When false, only Back stays in the rail. */
     sidebarExpanded?: boolean;
     onBack?: () => void;
+    /** Centered popup instead of a full page. */
+    dialog?: boolean;
 } = {}) {
     const settings = useSettings();
     const auth = useShapeAuth();
@@ -1236,11 +1235,11 @@ export function SettingsView({
         setActiveLeafId(leaf.id);
     };
 
-    return (
+    const frame = (
         <div
             className={cn(
                 "flex h-full min-h-0 w-full min-w-0 overflow-hidden",
-                navPortalTarget ? "bg-panel" : "bg-background",
+                dialog || navPortalTarget ? "bg-panel" : "bg-background",
             )}
         >
             {(() => {
@@ -1258,7 +1257,7 @@ export function SettingsView({
                             <>
                                 <div className="shrink-0 px-2 pb-2 mt-1">
                                     <SearchInput
-                                        placeholder="Search..."
+                                        placeholder="Search Settings"
                                         value={query}
                                         onChange={(e) => setQuery(e.target.value)}
                                         className="w-full bg-transparent!"
@@ -1310,7 +1309,7 @@ export function SettingsView({
                         )}
                     </div>
                 );
-                if (navPortalTarget) return createPortal(nav, navPortalTarget);
+                if (navPortalTarget && !dialog) return createPortal(nav, navPortalTarget);
                 return (
                     <aside className="flex w-64 shrink-0 flex-col overflow-hidden bg-background">
                         {nav}
@@ -1385,6 +1384,33 @@ export function SettingsView({
                     </AlertDialogFooter>
                 </AlertDialogContent>
             </AlertDialog>
+        </div>
+    );
+    if (!dialog) return frame;
+    return (
+        <div
+            className="fixed inset-0 z-overlay flex items-center justify-center bg-black/55 p-6"
+            onMouseDown={(event) => {
+                if (event.target === event.currentTarget) onBack?.();
+            }}
+        >
+            <div
+                role="dialog"
+                aria-label="Settings"
+                className="relative flex h-[min(740px,calc(100vh-48px))] w-[min(960px,calc(100vw-48px))] overflow-hidden rounded-xl border border-border-subtle bg-panel shadow-lg"
+            >
+                {onBack ? (
+                    <button
+                        type="button"
+                        aria-label="Close settings"
+                        className="absolute top-3 right-3 z-10 flex size-7 items-center justify-center rounded-md text-text-muted hover:bg-panel-hover hover:text-text-primary"
+                        onClick={onBack}
+                    >
+                        <Icon icon={Dismiss20Regular} />
+                    </button>
+                ) : null}
+                {frame}
+            </div>
         </div>
     );
 }

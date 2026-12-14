@@ -1,12 +1,10 @@
 "use client";
 
-import { useSyncExternalStore } from "react";
+import { useMemo } from "react";
 import { cn } from "@/lib/utils";
 import { Tooltip } from "@/components/ui/tooltip";
-import { useShapeAuth } from "@/lib/cloud/store";
-import { useSettings } from "@/lib/settings";
-import { resolveChatUsageDisplay, usageChipModel } from "@/lib/chat/usage-display";
-import { getLastTurnUsage, subscribeLastTurnUsage } from "@/lib/chat/last-turn-usage";
+import { useChatStreamOptional } from "@/features/chat/lib/chat-stream-store";
+import { ContextWindowMenu, hasContextWindowData } from "@/features/chat/ui/message/context-window";
 
 export function UsageRing({
     percent,
@@ -65,30 +63,44 @@ export function UsageRing({
     );
 }
 
-export function ChatUsageButton({ modelId }: { compact?: boolean; modelId?: string } = {}) {
-    const shapeAuth = useShapeAuth();
-    const settings = useSettings();
-    const lastTurnUsage = useSyncExternalStore(subscribeLastTurnUsage, getLastTurnUsage, getLastTurnUsage);
-    const usage = resolveChatUsageDisplay(
-        usageChipModel(modelId, settings.ai.defaultModel),
-        shapeAuth,
-        lastTurnUsage,
-    );
+export function ContextUsageButton() {
+    const { messages } = useChatStreamOptional();
+    const stats = useMemo(() => {
+        for (let i = messages.length - 1; i >= 0; i--) {
+            const message = messages[i];
+            if (message?.role !== "assistant" || !message.stats) continue;
+            return message.stats;
+        }
+        return null;
+    }, [messages]);
+    const breakdown = stats?.contextBreakdown;
+    const limit = breakdown?.contextLimit || 0;
+    const used = breakdown?.estimatedTotal
+        || (stats?.inputTokens ?? 0) + (stats?.outputTokens ?? 0);
+    const percent = limit > 0 ? Math.min(100, Math.round((used / limit) * 100)) : 0;
+    const label = limit > 0 ? `${percent}% of context used` : "Context";
 
     return (
-        <Tooltip content={usage.tooltip}>
-            <button
-                type="button"
-                className="flex h-7 shrink-0 items-center gap-1.5 rounded-md px-1.5 text-sm text-text-muted hover:bg-panel-hover hover:text-text-primary"
-                onClick={() =>
-                    void import("@/lib/window/open-settings").then(({ openSettingsWindow }) =>
-                        openSettingsWindow({ category: "account" }),
-                    )
-                }
-                aria-label={usage.tooltip || "Usage"}
+        <Tooltip
+            content={
+                hasContextWindowData(breakdown, stats?.inputTokens, stats?.outputTokens) ? (
+                    <ContextWindowMenu
+                        breakdown={breakdown}
+                        inputTokens={stats?.inputTokens}
+                        outputTokens={stats?.outputTokens}
+                    />
+                ) : (
+                    label
+                )
+            }
+            className="w-72 max-w-[min(320px,calc(100vw-24px))] p-3"
+        >
+            <span
+                className="flex h-7 shrink-0 items-center rounded-md px-1 text-text-muted"
+                aria-label={label}
             >
-                <UsageRing percent={usage.percent} size={16} warn={usage.warn} title={usage.tooltip} />
-            </button>
+                <UsageRing percent={percent} size={16} warn={percent >= 90} title={label} />
+            </span>
         </Tooltip>
     );
 }

@@ -26,6 +26,20 @@ export function streamVisibleToView(
     );
 }
 
+/**
+ * A pending send belongs to the view that started it.
+ * Switching to another draft or another chat must not let that send claim the screen.
+ */
+export function shouldClaimPending(opts: {
+    namedExists: boolean;
+    threadStart: boolean;
+    pendingOrigin: string | null | undefined;
+    viewingId: string | null;
+}): boolean {
+    if (opts.namedExists || opts.threadStart || !opts.pendingOrigin) return false;
+    return opts.viewingId === opts.pendingOrigin;
+}
+
 /** Which in-flight turn an event may update. Unscoped events never jump chats. */
 export function resolveLiveTurnKey(
     conversationId: string | null | undefined,
@@ -37,9 +51,8 @@ export function resolveLiveTurnKey(
     const named = conversationId?.trim() || "";
     if (named) {
         if (live.has(named)) return named;
+        // A named turn that is not in this map must not be written onto a pending send.
         if (isThreadConversationId(named)) return named;
-        // A pending send belongs to the draft on screen, not to some other chat's tokens.
-        if (live.has(pendingKey) && isPlaceholderView(viewingId)) return pendingKey;
         return null;
     }
     if (live.size !== 1) return null;

@@ -1,15 +1,9 @@
 use crate::core::error::AppError;
-use portable_pty::{native_pty_system, CommandBuilder, MasterPty, PtySize};
+use portable_pty::CommandBuilder;
 use serde::Serialize;
-use std::collections::HashMap;
 use std::ffi::{OsStr, OsString};
-use std::io::{Read, Write};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
-use std::thread;
-use tauri::{AppHandle, Emitter};
-use tokio_util::sync::CancellationToken;
+use tauri::AppHandle;
 
 use super::*;
 

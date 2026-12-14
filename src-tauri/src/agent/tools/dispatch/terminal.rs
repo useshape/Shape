@@ -1,36 +1,21 @@
 //! Terminal session tools and command approval.
 
-use serde_json::{json, Value};
-use tauri::Emitter;
 
-use crate::agent::commands::{logging, streaming, terminal};
-use crate::agent::models::PendingCommand;
-use crate::agent::security::{self, commands::CommandSafety};
-use crate::agent::tools::files;
-use crate::commands::pty::SessionKind;
 
-use super::common::{
-    blocked_outcome, cleanup_pending_command, clip, emit_command_resolved, error_outcome,
-    escape_xml_text, get_str, is_read_only_mode, wait_for_command_decision, ApprovalDecision,
-};
-use super::discover::tool_grep;
-use super::files::{cat_ui_chunk, tool_list_dir, tool_read_file};
-use super::{SideEffect, ToolCtx, ToolOutcome};
 
 
 mod run;
 mod sessions;
 
-pub(super) use run::{tool_run_terminal, execute_terminal_session, intercept_file_mutation_command, intercept_file_inspection_command, run_git_commit_with_approval, run_with_approval};
-use run::{strip_redundant_sudo, blocked_shell, split_command_segments, tokenize_segment, BENIGN_PIPELINE_STAGES, command_name, is_benign_stage, ShellReadArgs, parse_shell_read_args, redirected, read_tail, intercept_one_inspection_segment};
+pub(super) use run::{tool_run_terminal, run_git_commit_with_approval, run_with_approval};
 
-pub(super) use sessions::{tool_list_terminals, format_session_snapshot, tool_read_terminal, tool_wait, tool_write_to_terminal};
+pub(super) use sessions::{tool_list_terminals, tool_read_terminal, tool_wait, tool_write_to_terminal};
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-    use super::run::{strip_redundant_sudo, blocked_shell, split_command_segments, tokenize_segment, BENIGN_PIPELINE_STAGES, command_name, is_benign_stage, ShellReadArgs, parse_shell_read_args, redirected, read_tail, intercept_one_inspection_segment, tool_run_terminal, execute_terminal_session, intercept_file_mutation_command, intercept_file_inspection_command, run_git_commit_with_approval, run_with_approval};
-    use super::sessions::{tool_list_terminals, format_session_snapshot, tool_read_terminal, tool_wait, tool_write_to_terminal};
+    
+    use super::run::{split_command_segments, tokenize_segment, command_name, is_benign_stage, ShellReadArgs, parse_shell_read_args, intercept_file_mutation_command};
+    
 
     fn args(command: &str) -> (String, ShellReadArgs) {
         let tokens = tokenize_segment(command);
