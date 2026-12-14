@@ -145,6 +145,18 @@ pub(in crate::agent::tools::dispatch) fn tool_create_directory(args: &Value, ctx
     }
 }
 
+fn is_plan_markdown(path: &str) -> bool {
+    let name = path
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or(path)
+        .to_ascii_lowercase();
+    name == "plan.md"
+        || name == "test_plan.md"
+        || name == "test-plan.md"
+        || name.ends_with(".plan.md")
+}
+
 pub(in crate::agent::tools::dispatch) async fn tool_create_file(args: &Value, ctx: &ToolCtx<'_>) -> ToolOutcome {
     if is_read_only_mode(ctx.mode) {
         return blocked_outcome("create_file", "File creation is not on this turn.");
@@ -153,6 +165,12 @@ pub(in crate::agent::tools::dispatch) async fn tool_create_file(args: &Value, ct
         Ok(s) => s,
         Err(e) => return error_outcome("create_file", &e),
     };
+    if is_plan_markdown(&path) {
+        return error_outcome(
+            "create_file",
+            "A plan is not a project file. Call save_plan. It opens the Plan tab. Do not write TEST_PLAN.md or plan.md.",
+        );
+    }
     let content = args
         .get("content")
         .and_then(|v| v.as_str())

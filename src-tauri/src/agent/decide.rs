@@ -180,35 +180,56 @@ pub fn decide(
     }
 }
 
-/// True only when they asked for a plan instead of the implementation.
+/// True when they asked for a plan document instead of the implementation.
+/// Wording is the intent (a plan, and not "then build it"), not a fixed sentence.
 pub fn wants_plan_document(message: &str) -> bool {
     let t = message.trim().to_ascii_lowercase();
-    let no_code = t.contains("don't implement")
-        || t.contains("do not implement")
-        || t.contains("dont implement")
-        || t.contains("without implementing")
-        || t.contains("don't write code")
-        || t.contains("do not write code")
-        || t.contains("just a plan")
-        || t.contains("plan only")
-        || t.contains("only a plan");
-    if no_code {
-        return true;
+    if t.contains("plan the test") || t.contains("plan to ") || t.contains("plan on ") {
+        return false;
     }
-    let plan_ask = t.contains("write a plan")
-        || t.contains("make a plan")
-        || t.contains("save a plan")
-        || t.contains("draft a plan");
-    if !plan_ask {
+    if !t.contains("plan") {
         return false;
     }
     let also_build = t.contains("then implement")
         || t.contains("then build")
-        || t.contains("then write")
+        || t.contains("then write the code")
+        || t.contains("then code")
         || t.contains("and implement")
-        || t.contains("and build")
-        || t.contains("then code");
-    plan_ask && !also_build
+        || t.contains("and build");
+    if also_build {
+        return false;
+    }
+    let asks = t.contains(" a plan")
+        || t.contains("the plan")
+        || t.contains("short plan")
+        || t.contains("test plan")
+        || (t.contains("write") && t.contains("plan"))
+        || (t.contains("draft") && t.contains("plan"))
+        || (t.contains("outline") && t.contains("plan"))
+        || t.contains("plan tool")
+        || t.contains("save_plan");
+    let holding_back = t.contains("don't")
+        || t.contains("do not")
+        || t.contains("dont ")
+        || t.contains("without implementing")
+        || t.contains("just a plan")
+        || t.contains("plan only")
+        || t.contains("only a plan");
+    asks || holding_back
+}
+
+/// True when they asked for a defect pass, not an ordinary edit.
+pub fn wants_adversarial_review(message: &str) -> bool {
+    let t = message.to_ascii_lowercase();
+    t.contains("review")
+        || t.contains("what's wrong")
+        || t.contains("what is wrong")
+        || t.contains("what's broken")
+        || t.contains("what is broken")
+        || t.contains("look for bugs")
+        || t.contains("defect")
+        || t.contains("critique")
+        || t.contains("second pass")
 }
 
 #[cfg(test)]
@@ -300,5 +321,14 @@ mod tests {
         assert!(!wants_plan_document(
             "Write a plan then implement the marketplace"
         ));
+        assert!(wants_plan_document("Make a test plan for the checkout"));
+        assert!(wants_plan_document("Use the plan tool"));
+        assert!(!wants_plan_document("Plan the tests and run them"));
+        assert!(wants_plan_document(
+            "Give me a short plan for the rename and don't make the change"
+        ));
+        assert!(!wants_plan_document("I plan to ship this tomorrow"));
+        assert!(wants_adversarial_review("What's wrong with this file? Look for bugs."));
+        assert!(!wants_adversarial_review("Add a hello file"));
     }
 }

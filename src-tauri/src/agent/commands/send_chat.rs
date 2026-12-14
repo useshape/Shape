@@ -818,7 +818,7 @@ pub async fn send_chat_message(
     if !talk && decide::wants_plan_document(&message) {
         schema::include_save_plan(&mut tools);
     }
-    if review_adversarial_on {
+    if review_adversarial_on || decide::wants_adversarial_review(&message) {
         schema::include_adversarial_review(&mut tools);
     }
     let mcp_tokens: u64 = 0;
