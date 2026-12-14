@@ -113,6 +113,10 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
     let mut consecutive_readonly_rounds = 0usize;
     let mut explore_nudge_sent = false;
     let mut length_retried = false;
+    let mut any_tool = false;
+    let mut only_shallow = true;
+    let mut shallow_nudge_sent = false;
+    let mut finish_nudge_sent = false;
     let mut repeat_key = String::new();
     let mut repeat_n = 0usize;
     let mut error_key = String::new();
@@ -505,7 +509,36 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
         // reasoning from prior turns forces a full re-bill of ~20k input tokens.
         config.api_messages.push(assistant_msg);
 
+        if !outcome.tool_calls.is_empty() {
+            any_tool = true;
+            for call in &outcome.tool_calls {
+                if !matches!(call.name.as_str(), "read_file" | "list_dir" | "search_files") {
+                    only_shallow = false;
+                }
+            }
+        }
+
         if outcome.tool_calls.is_empty() {
+            if any_tool && only_shallow && !shallow_nudge_sent && !config.cancel.is_cancelled() {
+                shallow_nudge_sent = true;
+                config.api_messages.push(json!({
+                    "role": "user",
+                    "content": "You only looked at files. If this request is an overview, where something lives, the shape of a file, a checklist, a choice for the user, a check that the answer is backed by evidence, a crash, a plan, or which tests cover a file, call load_tools for that pack if needed and then that tool. Do not answer from the file read alone.",
+                }));
+                continue;
+            }
+            if !any_tool
+                && !finish_nudge_sent
+                && !outcome.content.trim().is_empty()
+                && !config.cancel.is_cancelled()
+            {
+                finish_nudge_sent = true;
+                config.api_messages.push(json!({
+                    "role": "user",
+                    "content": "Call finish with the reply the user should see.",
+                }));
+                continue;
+            }
             if outcome.finish_reason.as_deref() == Some("length")
                 && !length_retried
                 && !config.cancel.is_cancelled()
@@ -641,12 +674,6 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
                             return Some(ENOUGH_RESEARCH.to_string());
                         }
                         web_budget -= 1;
-                    }
-                    if call.name == "plugin_list" || call.name == "plugin_tools" {
-                        return Some(
-                            "Skip catalog dumps. plugin_search once, then plugin_run the recommended slug with the args it listed."
-                                .to_string(),
-                        );
                     }
                     if call.name == "plugin_search" {
                         if plugin_search_used || plugin_search_in_batch {
@@ -865,15 +892,6 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
                     continue;
                 }
                 plugin_search_used = true;
-            }
-            if call.name == "plugin_list" || call.name == "plugin_tools" {
-                push_tool_result(
-                    config.api_messages,
-                    &call.id,
-                    &call.name,
-                    "Skip catalog dumps. plugin_search once, then plugin_run the recommended slug with the args it listed.",
-                );
-                continue;
             }
             if call.name == "ask_user" && plugin_search_used {
                 push_tool_result(

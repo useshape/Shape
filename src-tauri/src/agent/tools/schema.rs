@@ -287,8 +287,7 @@ fn steer_pack_for(name: &str) -> Option<&'static str> {
         | "rename_file" | "read_lints" => Some("workspace"),
         "codebase_overview" | "map_module" | "search_codebase" | "schedule_followup"
         | "adversarial_review" | "send_file" | "spawn_subagent" | "update_todos" | "check_done"
-        | "decide" | "list_terminals" | "read_terminal" | "write_to_terminal" | "show_map"
-        | "http_request" | "analyze_trace" => Some("explore"),
+        | "decide" | "show_map" | "http_request" | "analyze_trace" => Some("explore"),
         "plugin_list" | "plugin_tools" | "plugin_search" | "plugin_run" | "plugin_connect"
         | "mcp_search" | "mcp_call" => Some("plugins"),
         "web_search" | "visit_url" => Some("web"),
@@ -296,7 +295,9 @@ fn steer_pack_for(name: &str) -> Option<&'static str> {
         "git_status" | "git_log" | "git_diff" | "git_branches" => Some("git"),
         "git_fetch" | "git_stage" | "git_commit" | "git_create_branch" | "git_switch" | "git_sync"
         | "git_worktree" => Some("git_write"),
-        "run_terminal" | "wait" => Some("terminal"),
+        "run_terminal" | "wait" | "list_terminals" | "read_terminal" | "write_to_terminal" => {
+            Some("terminal")
+        }
         "generate_svg" | "generate_image" | "generate_audio" | "edit_image" | "save_media"
         | "inspect_computer" | "screenshot_desktop" | "show_images" | "system_diagnostics"
         | "profile_processes" | "inspect_ports" | "inspect_sqlite" | "inspect_archive"
@@ -338,11 +339,6 @@ pub fn apply_steer_packs(tools: Vec<Value>, packs: &SteerPacks) -> Vec<Value> {
             Some("git_write") => packs.git_write,
             _ => true,
         })
-        .filter(|tool| {
-            // Search and run stay. The catalog schemas are loaded later.
-            let name = tool_fn_name(tool);
-            name != "plugin_list" && name != "plugin_tools"
-        })
         .collect()
 }
 
@@ -377,7 +373,7 @@ pub fn tool_pack_catalog() -> String {
         out.push_str(&format!("{pack}: {}\n", names.join(", ")));
     }
     out.push_str(
-        "plugin_list and plugin_tools stay out of short prompts. plugin_search lists plugin actions and says when some slugs were not shown.\n",
+        "plugin_search lists plugin actions and says when some slugs were not shown.\n",
     );
     out
 }
@@ -536,13 +532,14 @@ pub fn include_adversarial_review(tools: &mut Vec<Value>) {
 /// What each deferred pack is for. The model matches the request to this.
 /// The router does not.
 pub fn deferred_pack_guide() -> &'static str {
-    "Tools for the common case are already listed. If the request needs something that is not listed, call load_tools with that pack before you say you cannot do it.\n\
-explore: map or search this codebase, check that the work is finished, call an HTTP API, read a trace, or send a file.\n\
-browse: open a site, click through it, screenshot that page, or read its console and network. visit_url only fetches text and is not a browser.\n\
-media: draw or edit a picture, chart, icon, or sound, screenshot this desktop, or inspect this machine (processes, ports, a local database, an archive, a font). A capture or generated picture is a card in the chat.\n\
-plugins: do something in a connected app, such as chat, email, issues, or docs.\n\
-git: commit, branch, push, or recover commits lost after a checkout or merge. Status, diff, and log are already listed.\n\
-workspace, terminal, and web are already listed. catalog lists every tool name. all loads every pack this turn allows."
+    "Tools for the common case are already listed. If the request needs something that is not listed, call load_tools with that pack before you say you cannot do it. Do not substitute the shell, search_files, or read_file for a tool named here.\n\
+explore: a project overview is codebase_overview. The shape of one source file is map_module. Where something lives is search_codebase. A checklist is update_todos. A later reminder is schedule_followup. Asking the user to pick is decide. Checking a claim against tool output is check_done. A place on a map is show_map. Handing them a file is send_file. A local HTTP API is http_request. A crash or traceback is analyze_trace. A helper thread is spawn_subagent, and a follow-up to that same helper is message_subagent.\n\
+browse: open a site, click through it, screenshot that page, or read its console and network. visit_url only fetches text and is not a browser. A picture of the page is screenshot_page.\n\
+media: a picture or photo is generate_image. An icon or chart is generate_svg. Spoken audio is generate_audio. Changing a picture is edit_image. Saving that result into the project is save_media. A photo of a place or thing is show_images. A desktop screenshot is screenshot_desktop. Memory and disks are system_diagnostics. Busy programs are profile_processes. Listening ports are inspect_ports. This computer's OS is inspect_computer. A sqlite file is inspect_sqlite. A zip or tar is inspect_archive. A font file is inspect_font.\n\
+plugins: which apps are connected is plugin_list. What one app can do is plugin_tools. Finding an action is plugin_search. Running it is plugin_run. Connecting an app is plugin_connect. A tool server is mcp_search, then mcp_call.\n\
+git: commit, stage, fetch, push, a new branch, switching, and a second checkout. Status, diff, log, and branches are already listed. Do not run git in the shell.\n\
+terminal: a command is run_terminal. Wait for one that is still running with wait. Open sessions are list_terminals. Reading one is read_terminal. Typing into a live one is write_to_terminal.\n\
+workspace, terminal, and web are already listed. Words inside files are grep, not search_files. catalog lists every tool name. all loads every pack this turn allows."
 }
 
 fn load_tools() -> Value {
@@ -745,8 +742,8 @@ mod tests {
         let names = tool_names(&apply_steer_packs(tools, &packs));
         assert!(names.contains(&"plugin_run".to_string()));
         assert!(names.contains(&"plugin_search".to_string()));
-        assert!(!names.contains(&"plugin_list".to_string()));
-        assert!(!names.contains(&"plugin_tools".to_string()));
+        assert!(names.contains(&"plugin_list".to_string()));
+        assert!(names.contains(&"plugin_tools".to_string()));
         assert!(names.contains(&"finish".to_string()));
         assert!(!names.contains(&"ask_user".to_string()));
         assert!(!names.contains(&"decide".to_string()));
@@ -827,12 +824,12 @@ mod tests {
         let bytes = serde_json::to_string(&tools).unwrap().len();
         let full = serde_json::to_string(&stable_tools(ModelFamily::OpenAi)).unwrap().len();
         assert!(
-            names.len() <= 24,
+            names.len() <= 32,
             "fresh turn listed {} tools / {bytes} schema bytes (full catalog {full}): {names:?}",
             names.len()
         );
         assert!(
-            bytes <= 14_000,
+            bytes <= 19_000,
             "fresh schema is {bytes} bytes across {} tools (full catalog {full})",
             names.len()
         );
@@ -846,7 +843,6 @@ mod tests {
             "check_done",
             "spawn_subagent",
             "http_request",
-            "list_terminals",
             "update_todos",
             "show_map",
             "analyze_trace",

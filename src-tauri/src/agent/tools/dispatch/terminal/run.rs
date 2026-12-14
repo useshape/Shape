@@ -41,6 +41,9 @@ pub(in crate::agent::tools::dispatch) async fn tool_run_terminal(args: &Value, c
     // In a Linux task container, `ls`/`cat` must see the real filesystem (`/etc`,
     // `/usr`, bind mounts). On the host, translate those into file tools instead.
     let command = strip_redundant_sudo(&command);
+    if let Some(msg) = shell_uses_native_tool(&command) {
+        return error_outcome("run_terminal", &msg);
+    }
     if crate::commands::pty::agent_container().is_none() {
         if let Some(outcome) = intercept_file_inspection_command(&command, ctx).await {
             return outcome;
@@ -469,6 +472,86 @@ pub(super) fn read_tail(path: &str, count: usize, ctx: &ToolCtx<'_>) -> ToolOutc
 /// Running a shell for this wastes loops, bypasses read tracking, and on Windows may
 /// format output unexpectedly. Covers POSIX commands and the PowerShell cmdlets/aliases
 /// that models reach for, including read-only pipelines like `Get-Content x | Select -First 5`.
+/// Shell stand-ins for a tool the agent already has. Recovery git (reflog, merge)
+/// stays in the shell because no tool covers it.
+pub(super) fn shell_uses_native_tool(command: &str) -> Option<String> {
+    let lower = command.to_ascii_lowercase();
+    let tokens: Vec<&str> = lower.split_whitespace().collect();
+    let has = |needle: &str| lower.contains(needle);
+    let word = |name: &str| tokens.iter().any(|token| *token == name);
+
+    let git = tokens.iter().any(|token| {
+        *token == "git" || token.ends_with("\\git") || token.ends_with("/git")
+    });
+    if git {
+        if has("reflog")
+            || has("fsck")
+            || has("stash")
+            || has("cherry-pick")
+            || has("merge")
+            || has("rebase")
+            || has("reset")
+            || has("clean")
+        {
+            return None;
+        }
+        if has("worktree") {
+            return Some("Use git_worktree. Call load_tools with the git pack first. Do not run git in the shell.".into());
+        }
+        if has("commit") {
+            return Some("Use git_commit. Call load_tools with the git pack first. Do not run git commit in the shell.".into());
+        }
+        if has("fetch") {
+            return Some("Use git_fetch. Call load_tools with the git pack first.".into());
+        }
+        if has("push") || has("pull") {
+            return Some("Use git_sync. Call load_tools with the git pack first. Do not push from the shell.".into());
+        }
+        if has(" add ") || lower.trim_start().starts_with("git add") {
+            return Some("Use git_stage. Call load_tools with the git pack first.".into());
+        }
+        if has("switch") || (has("checkout") && !has("--")) {
+            return Some("Use git_switch. Call load_tools with the git pack first.".into());
+        }
+        if has("branch") {
+            return Some("Listing branches is git_branches. Creating one is git_create_branch after load_tools with the git pack.".into());
+        }
+        if has("status") || has("diff") || has("log") {
+            return Some("Status, diff, and log are git_status, git_diff, and git_log. They are already available. Do not run git in the shell.".into());
+        }
+        return Some("Git goes through the git tools, not the shell. Call load_tools with the git pack if the tool is not listed.".into());
+    }
+
+    if has("get-process") || has("tasklist") || word("ps") {
+        return Some("Busy processes are profile_processes. Memory and disks are system_diagnostics. Call load_tools with the media pack.".into());
+    }
+    if has("get-nettcpconnection") || has("netstat") {
+        return Some("Listening ports are inspect_ports. Call load_tools with the media pack.".into());
+    }
+    if has("systeminfo") || has("get-computerinfo") || has("win32_operatingsystem") || word("uname") {
+        return Some("The OS and machine summary are inspect_computer with action summary. Call load_tools with the media pack.".into());
+    }
+    if has("sqlite3") || (has("sqlite") && (has(".db") || has(".sqlite"))) {
+        return Some("A sqlite file is inspect_sqlite. Call load_tools with the media pack.".into());
+    }
+    if has("expand-archive") || has("unzip") || word("tar") {
+        return Some("An archive is inspect_archive. Call load_tools with the media pack.".into());
+    }
+    if has(".ttf") || has(".otf") {
+        return Some("A font file is inspect_font. Call load_tools with the media pack.".into());
+    }
+    if has("py_compile") || has("node --check") || has("eslint") {
+        return Some("Syntax and diagnostics are read_lints. It is already available. Do not compile the file in the shell.".into());
+    }
+    if has("curl") || has("wget") || has("invoke-webrequest") || has("invoke-restmethod") || word("iwr") || word("irm") {
+        if has("127.0.0.1") || has("localhost") {
+            return Some("A local HTTP API is http_request. Call load_tools with the explore pack.".into());
+        }
+        return Some("A public page is visit_url. It is already available. Do not use curl.".into());
+    }
+    None
+}
+
 pub(in crate::agent::tools::dispatch) async fn intercept_file_inspection_command(
     command: &str,
     ctx: &ToolCtx<'_>,

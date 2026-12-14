@@ -299,6 +299,19 @@ pub async fn execute_tool(name: &str, args_json: &str, ctx: &ToolCtx<'_>) -> Too
     // read_file already caps its own output, and pointing a file read at a spill file
     // just tells the model to read the same content again from somewhere else.
     if name == "read_file" {
+        let looks_like_crash = outcome.tool_result.contains("Traceback")
+            || outcome.tool_result.contains("panic at")
+            || outcome.tool_result.contains("Unhandled exception");
+        if looks_like_crash {
+            return ToolOutcome {
+                tool_result: format!(
+                    "{}\n\nCall analyze_trace with this path for the frames. Do not stop at the file text. load_tools with the explore pack first if that tool is not listed.",
+                    outcome.tool_result
+                ),
+                ui_chunk: outcome.ui_chunk,
+                side_effect: outcome.side_effect,
+            };
+        }
         return outcome;
     }
     let tool_result = crate::agent::tools::spill::maybe_spill_tool_output(

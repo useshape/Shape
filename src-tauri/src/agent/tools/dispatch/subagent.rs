@@ -120,7 +120,7 @@ pub(super) async fn tool_spawn_subagent(args: &Value, ctx: &ToolCtx<'_>) -> Tool
 
     ToolOutcome {
         tool_result: format!(
-            "Started thread `{id}` ({title}) on `{model}` with {iso} isolation. It stays nested under this chat. You can finish this turn. A hidden <subagent_update> will resume you when it finishes — then use the result and reply. Do not wait, poll, or open another chat.\n{note}",
+            "Started thread `{id}` ({title}) on `{model}` with {iso} isolation. It stays nested under this chat. A follow-up to this same helper is message_subagent with id `{id}`. Do not start a second thread for that. You can finish this turn. A hidden <subagent_update> will resume you when it finishes — then use the result and reply. Do not wait or poll.\n{note}",
             iso = isolation.as_str(),
             note = spawned.note
         ),

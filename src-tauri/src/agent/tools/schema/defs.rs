@@ -46,7 +46,7 @@ pub(super) fn list_dir() -> Value {
 pub(super) fn search_files() -> Value {
     tool(
         "search_files",
-        "Search the project for files matching a specific filename or partial path. Returns a list of matching file paths.",
+        "Find files by filename or path only. It does not search inside files. Words and phrases inside files are grep.",
         json!({
             "type": "object",
             "properties": {
@@ -107,7 +107,7 @@ pub(super) fn map_module() -> Value {
 pub(super) fn grep() -> Value {
     tool(
         "grep",
-        "Search file contents. query is a case-insensitive regex. Narrow it with path or glob. Use search_files to find files by name.",
+        "Search inside file contents. Use this when the user asks where a word or phrase appears. search_files only matches filenames. query is a case-insensitive regex. Narrow it with path or glob.",
         json!({
             "type": "object",
             "properties": {
@@ -127,7 +127,7 @@ pub(super) fn grep() -> Value {
 pub(super) fn show_images() -> Value {
     tool(
         "show_images",
-        "Show photos in the chat. Use when the user asks what something looks like, or for pictures of a place, dish, product, animal, or landmark. The chat renders the photos.",
+        "Show a photo of a place, dish, product, animal, or landmark. Use this when they ask to see a picture of something. The chat renders the photos. A file already in the project is not this tool.",
         json!({
             "type": "object",
             "properties": {
@@ -172,7 +172,7 @@ pub(super) fn create_directory() -> Value {
 pub(super) fn create_file() -> Value {
     tool(
         "create_file",
-        "Create a brand-new file with the given content. Fails if the file already exists — use edit_file to modify existing files. On success the result may include SYNTAX ERRORS from a parse of the content — fix those before finish.",
+        "Create a brand-new source file. Fails if the file already exists — use edit_file to modify existing files. Do not create a plan, TEST_PLAN.md, or any *.plan.md; a plan is save_plan and opens the Plan tab. If the user wants to see the file you created, call show_files with its path. On success the result may include SYNTAX ERRORS from a parse of the content — fix those before finish.",
         json!({
             "type": "object",
             "properties": {
@@ -220,7 +220,7 @@ pub(super) fn apply_patch() -> Value {
 pub(super) fn read_lints() -> Value {
     tool(
         "read_lints",
-        "Read current IDE/linter diagnostics for one or more files (or recently open files if paths omitted). Call after substantive edits to catch errors you introduced.",
+        "When the user asks what is wrong with a source file, or after you edit one, read the diagnostics. Do not stop after read_file. Pass the file paths.",
         json!({
             "type": "object",
             "properties": {
@@ -353,7 +353,7 @@ pub(super) fn git_commit() -> Value {
 pub(super) fn git_diff() -> Value {
     tool(
         "git_diff",
-        "Show a git diff. Read-only. Pass path for one file, or staged:true for the index.",
+        "Show what changed against the last commit. Use this when the user asks for the diff. Do not answer that by reading the file. Pass path for one file, or staged:true for the index.",
         json!({
             "type": "object",
             "properties": {
@@ -541,7 +541,7 @@ pub(super) fn write_to_terminal() -> Value {
 pub(super) fn save_plan() -> Value {
     tool(
         "save_plan",
-        "Only when the user asked for a plan and not the implementation. If they asked to build, create, or implement, do not call this — write the files. Research first, then call this with the full plan — do not outline in chat beforehand. Markdown body has Goal / Findings / Steps / Risks. Pass todos as a separate string array (not inside the markdown).",
+        "The plan document. Call this when the user asks for a plan, a test plan, or the plan tool. Do not create a markdown file in the project, and do not call plan_tests or run a test suite instead. Research first, then call this once with the full plan. Markdown body has Goal / Findings / Steps / Risks. Pass todos as a separate string array.",
         json!({
             "type": "object",
             "properties": {
@@ -562,7 +562,7 @@ pub(super) fn save_plan() -> Value {
 pub(super) fn spawn_subagent() -> Value {
     tool(
         "spawn_subagent",
-        "Start one background thread and return immediately. Call it once per request. shared uses this checkout. worktree uses a separate directory and branch; do not merge it. Do not hand the whole request to a thread.",
+        "Start one background thread and return immediately. If the user wants a second question for that same helper, the next call is message_subagent with the returned id. Do not finish first and do not start a second thread. shared uses this checkout. worktree uses a separate directory and branch.",
         json!({
             "type": "object",
             "properties": {
@@ -603,7 +603,7 @@ pub(super) fn message_subagent() -> Value {
 pub(super) fn update_todos() -> Value {
     tool(
         "update_todos",
-        "Checklist for a long multi-step job only. Skip it for an ordinary edit. Send 3–5 items, one in_progress, and the full list on every call. Every item needs a short label, a one-sentence detail of what done looks like, and a rough estimate (for example 10m, 45m, 2h).",
+        "When the user asks for a checklist or to track steps, call this, even for a short list. Skip it only when they did not ask and the job is a single edit. Send the full list on every call, one in_progress. Every item needs a short label, a one-sentence detail of what done looks like, and a rough estimate (for example 10m, 45m, 2h).",
         json!({
             "type": "object",
             "properties": {
@@ -717,7 +717,7 @@ pub(super) fn render_design_previews() -> Value {
 pub(super) fn plugin_list() -> Value {
     tool(
         "plugin_list",
-        "Which apps are connected. Skip if the user already named Slack, GitHub, Linear, etc.",
+        "Which apps are connected. To find one kind of action, call plugin_search next. plugin_tools is the full list for a single app. Skip this if the user already named Slack, GitHub, Linear, etc.",
         json!({
             "type": "object",
             "properties": {},
@@ -808,7 +808,7 @@ pub(super) fn generate_svg() -> Value {
 pub(super) fn generate_image() -> Value {
     tool(
         "generate_image",
-        "Generate raster images via the Shape generate API. “Four options” means count=4 (one card each), not a written list. Cap 4. Default model is klein (flux-2-klein-4b). Use klein9 for likeness/layout edits via edit_image. Use mini only when the user wrote @mini. If they named an @alias, pass that model and never substitute. Refer to prior pictures by media_id from the Images ledger (the second one = ordinal 2).",
+        "A picture, photo, or raster image. An icon or chart is generate_svg. Spoken audio is generate_audio. Changing an existing picture is edit_image. Writing the result into the project is save_media with the media_id. Call load_tools with the media pack first if this tool is not listed. “Four options” means count=4. Cap 4. Default model is klein. Use klein9 for likeness edits via edit_image. If they named an @alias, pass that model.",
         json!({
             "type": "object",
             "properties": {
@@ -1002,7 +1002,7 @@ action devtools reads console, network, css, js, or performance. Also: act, clic
 pub(super) fn screenshot_page() -> Value {
     tool(
         "screenshot_page",
-        "Capture a screenshot of a local website and show that image in your chat reply. \
+        "Capture a screenshot of a page and show that image in your chat reply. A public page is fine when they asked for a picture of it. \
 If the user asked you to screenshot the app or a page, you must call this. Do not answer with a file tree or a route list instead. \
 Pass url as the full local address you are serving (http://localhost:PORT/login). Call it once per page they asked to see. \
 Without an explicit request, call it only after a new page first comes up or a large layout change, not for copy or spacing tweaks. \
@@ -1185,7 +1185,7 @@ pub(super) fn http_request() -> Value {
 pub(super) fn analyze_trace() -> Value {
     tool(
         "analyze_trace",
-        "Turn a runtime exception into frames. Pass the traceback text, or path to a log. Covers Python, Node, Rust panics, Java, Go, and .NET. It does not attach a debugger.",
+        "When the user hands you a crash, traceback, or panic, call this with the text or the log path. Do not only read the file. Covers Python, Node, Rust panics, Java, Go, and .NET. It does not attach a debugger.",
         json!({
             "type": "object",
             "properties": {
@@ -1253,7 +1253,7 @@ If lookup finds nothing, the program is not on PATH. Do not invent a path. Text 
 pub(super) fn plan_tests() -> Value {
     tool(
         "plan_tests",
-        "Pick the test engine for this project (e2e, Playwright, Vitest, Jest, Cargo, pytest, Go, Tauri, Electron) and the tests affected by the files you changed. Uses the import graph and skips unchanged areas. Then run the printed command with run_terminal. Do not guess a framework when this tool can see one.",
+        "When the user asks which test command covers a file, call this and report the command. Do not only search the repo, and do not run the tests unless they asked you to run them. This is not a written plan. If they asked for a plan, call save_plan.",
         json!({
             "type": "object",
             "properties": {
