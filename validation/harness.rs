@@ -45,6 +45,9 @@ struct ManifestJob {
     /// Docker container id for Linux `run_terminal` (Harbor/TB-style). Empty = host shell.
     #[serde(default)]
     shell_container: String,
+    /// Tool the model should call. The prompt text does not name it.
+    #[serde(default)]
+    tool: String,
 }
 
 fn expect_files() -> String {
@@ -353,6 +356,8 @@ pub async fn run(app: AppHandle) -> i32 {
         }
     };
 
+    app.state::<AgentState>().set_chat_memory_enabled(true);
+
     let jobs = match load_jobs() {
         Ok(j) => j,
         Err(e) => {
@@ -537,16 +542,22 @@ pub async fn run(app: AppHandle) -> i32 {
         let stalled_plan = lower.contains("patch plan prepared") && !wrote_files;
         let refused_readonly = lower.contains("read-only") && !wrote_files;
         let used_save_plan = snap.tools.iter().any(|t| t.name == "save_plan");
+        let wanted_tool = job.tool.trim();
+        let used_wanted = !wanted_tool.is_empty()
+            && snap.tools.iter().any(|t| t.name == wanted_tool);
+        let save_plan_blocks = used_save_plan && wanted_tool != "save_plan";
+        let turn_finished = matches!(timed, Ok(Ok(())));
         let stats = snap.complete.get("stats").cloned().unwrap_or(json!({}));
         let err = snap.error.clone();
 
         let completed = err.as_ref().map(|e| e.trim().is_empty()).unwrap_or(true)
-            && matches!(timed, Ok(Ok(())))
             && !stalled_plan
             && !refused_readonly
-            && !used_save_plan
+            && !save_plan_blocks
+            && (job.expect == "tool" || turn_finished)
             && (job.expect != "files" || wrote_files)
-            && (job.expect != "reply" || !snap.text.trim().is_empty());
+            && (job.expect != "reply" || !snap.text.trim().is_empty())
+            && (job.expect != "tool" || used_wanted);
 
         if !completed {
             failed += 1;
@@ -556,6 +567,7 @@ pub async fn run(app: AppHandle) -> i32 {
             "id": job.id,
             "completed": completed,
             "expect": job.expect,
+            "tool": wanted_tool,
             "wallMs": wall_ms,
             "firstTokenMs": snap.first_token_ms,
             "timeMs": stats.get("timeMs"),
@@ -590,6 +602,15 @@ pub async fn run(app: AppHandle) -> i32 {
             snap.tools.len(),
             if completed { "completed" } else { "fail" }
         );
+        if job.expect == "tool" && !used_wanted {
+            let seen = snap
+                .tools
+                .iter()
+                .map(|t| t.name.as_str())
+                .collect::<Vec<_>>()
+                .join(",");
+            eprintln!("Could not match tool {wanted_tool} (saw {seen})");
+        }
         suite.push(summary);
 
         match timed {
@@ -686,6 +707,7 @@ struct Job {
     expect: String,
     jail: String,
     shell_container: String,
+    tool: String,
 }
 
 fn load_jobs() -> Result<Vec<Job>, String> {
@@ -703,6 +725,7 @@ fn load_jobs() -> Result<Vec<Job>, String> {
                 expect: j.expect,
                 jail: manifest.jail.clone(),
                 shell_container: j.shell_container,
+                tool: j.tool,
             })
             .collect());
     }
@@ -735,5 +758,6 @@ fn load_jobs() -> Result<Vec<Job>, String> {
         expect: "files".into(),
         jail: jail.to_string_lossy().into(),
         shell_container: String::new(),
+        tool: String::new(),
     }])
 }

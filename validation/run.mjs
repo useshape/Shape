@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { cp, mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -54,6 +54,7 @@ function parseArgs(argv) {
     excludeHoldout: false,
     focus: false,
     plain: false,
+    tools: false,
   };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
@@ -64,6 +65,7 @@ function parseArgs(argv) {
     else if (arg === "--limit") out.limit = Number(argv[++i]);
     else if (arg === "--exclude-holdout") out.excludeHoldout = true;
     else if (arg === "--focus") out.focus = true;
+    else if (arg === "--tools") out.tools = true;
     else if (arg === "--plain") out.plain = true;
     else if (!arg.startsWith("-")) out.prompt = out.prompt ? `${out.prompt} ${arg}` : arg;
   }
@@ -90,7 +92,9 @@ async function selectedPrompts(args) {
     }
     return out;
   }
-  const index = args.focus
+  const index = args.tools
+    ? JSON.parse(await readFile(path.join(HERE, "prompts", "tools.json"), "utf8"))
+    : args.focus
     ? JSON.parse(await readFile(path.join(HERE, "prompts", "focus.json"), "utf8"))
     : await loadIndex();
   let items = index;
@@ -111,6 +115,13 @@ async function selectedPrompts(args) {
       text: item.text || (await readFile(path.join(HERE, "prompts", item.file), "utf8")),
       expect: item.expect || "files",
       seed: item.seed || null,
+      tool: item.tool || "",
+      files: item.files || null,
+      git: Boolean(item.git),
+      dirty: Boolean(item.dirty),
+      image: Boolean(item.image),
+      archive: Boolean(item.archive),
+      sqlite: Boolean(item.sqlite),
     });
   }
   return out;
@@ -256,6 +267,59 @@ for (const prompt of prompts) {
       : path.join(HERE, "prompts", prompt.seed);
     await cp(seedDir, project, { recursive: true });
   }
+  if (prompt.files) {
+    for (const [name, content] of Object.entries(prompt.files)) {
+      const dest = path.join(project, name);
+      await mkdir(path.dirname(dest), { recursive: true });
+      await writeFile(dest, content, "utf8");
+    }
+  }
+  if (prompt.image) {
+    await writeFile(
+      path.join(project, "dot.png"),
+      Buffer.from(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+        "base64",
+      ),
+    );
+  }
+  if (prompt.archive) {
+    const source = path.join(project, "note.txt");
+    await writeFile(source, "hello from the note\n", "utf8");
+    spawnSync(
+      "powershell",
+      [
+        "-NoProfile",
+        "-Command",
+        `Compress-Archive -Path '${source.replace(/'/g, "''")}' -DestinationPath '${path.join(project, "bundle.zip").replace(/'/g, "''")}' -Force`,
+      ],
+      { stdio: "ignore" },
+    );
+  }
+  if (prompt.sqlite) {
+    const db = path.join(project, "notes.db");
+    spawnSync(
+      "python",
+      [
+        "-c",
+        "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]); c.execute('create table notes(id integer primary key, body text)'); c.execute('insert into notes(body) values (?)', ('hello',)); c.commit()",
+        db,
+      ],
+      { stdio: "ignore" },
+    );
+  }
+  if (prompt.git) {
+    const git = (args) =>
+      spawnSync("git", args, { cwd: project, stdio: "ignore" });
+    git(["init"]);
+    git(["config", "user.email", "test@example.com"]);
+    git(["config", "user.name", "Test"]);
+    git(["add", "."]);
+    git(["commit", "-m", "start"]);
+    if (prompt.dirty) {
+      await writeFile(path.join(project, "note.txt"), "hello from the note\nchanged\n", "utf8");
+    }
+  }
   const promptFile = path.join(jobRoot, "prompt.txt");
   await writeFile(promptFile, prompt.text, "utf8");
   jobs.push({
@@ -264,6 +328,7 @@ for (const prompt of prompts) {
     project,
     logs,
     expect: prompt.expect,
+    tool: prompt.tool || "",
   });
 }
 
