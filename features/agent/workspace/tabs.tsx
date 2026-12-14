@@ -184,6 +184,8 @@ function SortableWorkspaceTab({
 
 const PANE_KINDS = [
     ["files", "Files"],
+    ["changes", "Changes"],
+    ["todos", "Todos"],
     ["graph", "Graph"],
     ["prs", "Pull requests"],
 ] as const;
@@ -358,13 +360,7 @@ export function WorkspaceTabs({
                 </button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
-                {(
-                    [
-                        ["files", "Files"],
-                        ["graph", "Graph"],
-                        ["prs", "Pull requests"],
-                    ] as const
-                ).map(([kind, label]) => (
+                {PANE_KINDS.map(([kind, label]) => (
                     <DropdownMenuItem key={kind} onSelect={() => onNew(kind)}>
                         {label}
                     </DropdownMenuItem>

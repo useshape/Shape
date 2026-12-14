@@ -7,7 +7,7 @@ import { Globe20Regular } from "@fluentui/react-icons/headless/svg/globe";
 import { PersonAdd20Regular } from "@fluentui/react-icons/headless/svg/person-add";
 import { TaskListSquareLtr20Regular } from "@fluentui/react-icons/headless/svg/task-list-square-ltr";
 
-export type TabKind = "graph" | "agents" | "plan" | "file" | "diff" | "files" | "prs" | "browser";
+export type TabKind = "graph" | "agents" | "plan" | "file" | "diff" | "files" | "prs" | "browser" | "changes" | "todos";
 
 export type WorkspaceTab = {
     id: string;
@@ -51,7 +51,10 @@ export function iconFor(kind: TabKind): IconGlyph {
         case "files":
             return Folder20Filled;
         case "prs":
+        case "changes":
             return BranchRequest20Regular;
+        case "todos":
+            return TaskListSquareLtr20Regular;
         case "browser":
             return Globe20Regular;
         default:

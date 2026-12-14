@@ -39,10 +39,12 @@ function Mark({ todo }: { todo: ReviewTodo }) {
 /** Detailed checklist for the right panel. The chat card stays labels only. */
 export function TaskPanel() {
     const { todos } = useSyncExternalStore(subscribeReview, getReviewSnapshot, getReviewSnapshot);
-    if (todos.length === 0) return null;
+    if (todos.length === 0) {
+        return <p className="px-4 py-3 text-sm text-text-muted">No tasks</p>;
+    }
 
     return (
-        <ul className="flex shrink-0 flex-col border-b border-border-subtle px-3 py-2">
+        <ul className="flex flex-col px-3 py-2">
             {todos.map((todo) => (
                 <li key={todo.id} className="flex items-start gap-2.5 py-1.5">
                     <Grip />

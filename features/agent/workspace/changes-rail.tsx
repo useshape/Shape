@@ -19,26 +19,11 @@ export function ChangesRail({ projectPath }: { projectPath: string }) {
         () => edits.map((edit) => ({ ...edit, ...countChangedLines(edit.original, edit.replacement) })),
         [edits],
     );
-    if (rows.length === 0) {
-        return (
-            <div className="flex justify-end px-2 py-1">
-                <CommitMenu
-                    projectPath={projectPath}
-                    edits={edits}
-                    onAcceptAll={() => getReviewSnapshot().onAcceptAll?.()}
-                    onRejectAll={() => getReviewSnapshot().onRejectAll?.()}
-                    onAccept={(id) => getReviewSnapshot().onAccept?.(id)}
-                    onReject={(id) => getReviewSnapshot().onReject?.(id)}
-                />
-            </div>
-        );
-    }
-
     return (
-        <div className="shrink-0 border-b border-border-subtle">
-            <div className="flex items-center justify-between gap-2 px-2 py-1">
+        <div className="flex h-full min-h-0 flex-col">
+            <div className="flex items-center justify-between gap-2 px-3 py-2">
                 <span className="px-1 text-sm text-text-muted">
-                    {rows.length > 0 ? `${rows.length} file${rows.length === 1 ? "" : "s"}` : "Changes"}
+                    {rows.length === 1 ? "1 file" : `${rows.length} files`}
                 </span>
                 <CommitMenu
                     projectPath={projectPath}
@@ -50,7 +35,7 @@ export function ChangesRail({ projectPath }: { projectPath: string }) {
                 />
             </div>
             {rows.length > 0 ? (
-                <ul className="max-h-40 overflow-y-auto px-1 pb-1">
+                <ul className="min-h-0 flex-1 overflow-y-auto px-1 pb-2">
                     {rows.map((edit) => {
                         const fileName = edit.file.split(/[\\/]/).pop() || edit.file;
                         return (
@@ -108,7 +93,9 @@ export function ChangesRail({ projectPath }: { projectPath: string }) {
                         );
                     })}
                 </ul>
-            ) : null}
+            ) : (
+                <p className="px-4 py-3 text-sm text-text-muted">No file changes</p>
+            )}
         </div>
     );
 }

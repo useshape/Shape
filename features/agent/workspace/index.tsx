@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { PanelRight20Filled } from "@fluentui/react-icons/headless/svg/panel-right";
 import { Icon } from "@/components/ui/icon";
 import { ChromeIconButton } from "@/features/agent/chrome";
@@ -11,6 +11,7 @@ import { EditorViewProvider, EditorSplitProvider } from "@/core/providers/editor
 import { PlanTabView } from "./plan-tab";
 import { TaskPanel } from "./task-panel";
 import { ChangesRail } from "./changes-rail";
+import { getReviewSnapshot, subscribeReview } from "./review-store";
 import { FileEditor } from "./editor";
 import { FileTree } from "./tree";
 import { SingleFileDiffEditor, type FileDiffTabInfo } from "./file-diff";
@@ -47,6 +48,7 @@ export function AgentWorkspace({
     onToggle?: () => void;
 }) {
     const { active_file } = useProjectState();
+    const review = useSyncExternalStore(subscribeReview, getReviewSnapshot, getReviewSnapshot);
     const macos = useChromeKind() === "macos";
     const [tabs, setTabs] = useState<WorkspaceTab[]>(DEFAULT_TABS);
     const [activeId, setActiveId] = useState("graph");
@@ -75,6 +77,10 @@ export function AgentWorkspace({
         const title =
             kind === "files"
                 ? "Files"
+                : kind === "changes"
+                  ? "Changes"
+                  : kind === "todos"
+                    ? "Todos"
                 : kind === "graph"
                   ? "Graph"
                   : kind === "prs"
@@ -186,6 +192,12 @@ export function AgentWorkspace({
             if (tabId === "files" || tabId === "explorer") {
                 addTab("files", { expand: true });
             }
+            if (tabId === "changes") {
+                addTab("changes", { expand: true });
+            }
+            if (tabId === "todos") {
+                addTab("todos", { expand: true });
+            }
         };
         const onOpenPlan = (e: Event) => {
             const detail = (e as CustomEvent<{ path?: string; title?: string; markdown?: string }>).detail;
@@ -215,15 +227,24 @@ export function AgentWorkspace({
         window.addEventListener("shape-open-workspace-file", onOpenFile as EventListener);
         window.addEventListener("shape-open-file-diff", onOpenDiff as EventListener);
         let stopRustTab: (() => void) | undefined;
-        void import("@tauri-apps/api/event").then(({ listen }) =>
-            listen<string>("shape-set-active-tab", (event) => {
+        let stopPlan: (() => void) | undefined;
+        void import("@tauri-apps/api/event").then(({ listen }) => {
+            void listen<string>("shape-set-active-tab", (event) => {
                 window.dispatchEvent(new CustomEvent("shape-set-active-tab", { detail: event.payload }));
             }).then((stop) => {
                 stopRustTab = stop;
-            }),
-        );
+            });
+            void listen<{ path?: string; title?: string }>("shape-plan-saved", (event) => {
+                const path = event.payload?.path;
+                if (!path) return;
+                openPlan(path, event.payload?.title || "Plan");
+            }).then((stop) => {
+                stopPlan = stop;
+            });
+        });
         return () => {
             stopRustTab?.();
+            stopPlan?.();
             window.removeEventListener("shape-set-active-tab", onTab as EventListener);
             window.removeEventListener("shape-open-workspace-plan", onOpenPlan as EventListener);
             window.removeEventListener("shape-open-workspace-file", onOpenFile as EventListener);
@@ -251,6 +272,15 @@ export function AgentWorkspace({
         openDetail();
         return subscribePrUi(openDetail);
     }, [addTab]);
+
+    useEffect(() => {
+        if (review.todos.length > 0 && !tabsRef.current.some((tab) => tab.kind === "todos")) {
+            addTab("todos", { expand: true });
+        }
+        if (review.edits.length > 0 && !tabsRef.current.some((tab) => tab.kind === "changes")) {
+            addTab("changes", { expand: true });
+        }
+    }, [review.todos.length, review.edits.length, addTab]);
 
     useEffect(() => {
         const onKey = (e: KeyboardEvent) => {
@@ -299,8 +329,6 @@ export function AgentWorkspace({
                 {macos ? null : <WindowControlsSpacer />}
             </div>
             <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-                <TaskPanel />
-                <ChangesRail projectPath={projectPath} />
                 <div className="relative min-h-0 flex-1 overflow-hidden">
                     {tabs.length === 0 ? (
                         <FileTree
@@ -313,6 +341,14 @@ export function AgentWorkspace({
                         />
                     ) : active?.kind === "graph" ? (
                         <Graph hideHeader surface="panel" active />
+                    ) : active?.kind === "changes" ? (
+                        <div className="h-full min-h-0 overflow-y-auto bg-sidebar" style={SIDEBAR_SURFACE}>
+                            <ChangesRail projectPath={projectPath} />
+                        </div>
+                    ) : active?.kind === "todos" ? (
+                        <div className="h-full min-h-0 overflow-y-auto bg-sidebar" style={SIDEBAR_SURFACE}>
+                            <TaskPanel />
+                        </div>
                     ) : active?.kind === "files" ? (
                         <FileTree
                             projectPath={projectPath}
