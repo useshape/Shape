@@ -90,10 +90,10 @@ export function AgentSidebar({
     const github = useGitHubAuth();
     const macos = useChromeKind() === "macos";
     const showHostedNav = overlay != null && overlay.type !== "settings";
-    const [sideWidth, setSideWidth] = useState(320);
+    const [sideWidth, setSideWidth] = useState(360);
     const [sideResizing, setSideResizing] = useState(false);
     const [sideTabNear, setSideTabNear] = useState(false);
-    const sideWidthRef = useRef(320);
+    const sideWidthRef = useRef(360);
     const sideDragging = useRef(false);
     const sideRef = useRef<HTMLDivElement>(null);
     const sideInnerRef = useRef<HTMLDivElement>(null);
