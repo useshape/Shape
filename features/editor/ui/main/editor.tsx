@@ -20,7 +20,7 @@ import { getProposedEdit, clearProposedEdit, isFileResolvedForCurrentConversatio
 import { useFileContent } from "./hooks/use-file-content";
 import { useImageLoader } from "./hooks/use-image-loader";
 import { Button } from "@/components/ui/button";
-import { CodeMirrorEditor } from "../codemirror/editor";
+import { CodeEditor } from "../code-editor";
 import { DiffView } from "../diff/diff-view";
 
 import type { EditorGroupId } from "@/core/providers/editor";
@@ -486,7 +486,7 @@ export default function FileViewer({ path, group: _group = "left", variant = "ed
                 </div>
                 )}
                 <div className="flex-1 w-full min-h-0 overflow-hidden relative">
-                    <CodeMirrorEditor
+                    <CodeEditor
                         path={path}
                         content={content}
                         setContent={setContent}

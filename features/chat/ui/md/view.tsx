@@ -2,16 +2,16 @@
 
 import { Checkmark20Regular } from "@fluentui/react-icons/headless/svg/checkmark";
 import { Clipboard20Regular } from "@fluentui/react-icons/headless/svg/clipboard";
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { getShapeSyntaxTheme } from "@/lib/ui/syntax-theme";
+import { File as PierreFile } from "@pierre/diffs/react";
 import { FileIcon } from "@/components/ui/file-icon";
+import { pierreCodeOptions } from "@/features/editor/ui/diffs/options";
 import { openProjectFile } from "@/lib/window/open-project-file";
 import { Icon } from "@/components/ui/icon";
 
 
-import { SyntaxHighlighter } from "@/lib/ui/syntax-highlight";
 import { looksLikeProseMarkdown, preprocessChatMarkdown } from "./stream";
 import { ChatLinkChip } from "./link-chip";
 import { Button } from "@/components/ui/button";
@@ -141,10 +141,14 @@ const LANGUAGE_FILE: Record<string, string> = {
     svg: "file.svg",
 };
 
-function CodeBlock({ language, code, ...rest }: { language: string; code: string; [k: string]: unknown }) {
+function CodeBlock({ language, code }: { language: string; code: string; [k: string]: unknown }) {
     const [copied, setCopied] = useState(false);
     const iconFile = LANGUAGE_FILE[language.toLowerCase()];
 
+    const file = useMemo(
+        () => ({ name: iconFile || `file.${language || "txt"}`, contents: code }),
+        [iconFile, language, code],
+    );
     const copy = () => {
         void navigator.clipboard.writeText(code).then(() => {
             setCopied(true);
@@ -153,10 +157,10 @@ function CodeBlock({ language, code, ...rest }: { language: string; code: string
     };
 
     return (
-        <div className="my-2 overflow-hidden squircle-2xl border border-border bg-transparent">
+        <div className="my-2 overflow-hidden squircle-2xl border border-border bg-transparent [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
             <div className="flex items-center justify-between gap-2 pl-3 pr-2 py-1.5">
                 <span className="flex min-w-0 items-center gap-1.5 text-sm font-medium text-text-muted">
-                    {iconFile ? <FileIcon name={iconFile} className="size-4" /> : null}
+                    <FileIcon name={file.name} className="size-4" />
                     <span className="truncate">{language}</span>
                 </span>
                 <Button
@@ -168,15 +172,7 @@ function CodeBlock({ language, code, ...rest }: { language: string; code: string
                     <Icon icon={copied ? Checkmark20Regular : Clipboard20Regular} />
                 </Button>
             </div>
-            <SyntaxHighlighter
-                    style={getShapeSyntaxTheme()}
-                    language={language}
-                    PreTag="div"
-                    customStyle={{ margin: 0, padding: "0 0.75rem 0.75rem", background: "transparent" }}
-                    {...rest}
-                >
-                    {code}
-                </SyntaxHighlighter>
+            <PierreFile file={file} options={pierreCodeOptions} disableWorkerPool />
         </div>
     );
 }

@@ -1,0 +1,35 @@
+"use client";
+
+import { useMemo } from "react";
+import { MultiFileDiff, type FileContents } from "@pierre/diffs/react";
+import { pierreDiffOptions } from "@/features/editor/ui/diffs/options";
+
+export function ChangeDiff({
+    path,
+    original,
+    replacement,
+}: {
+    path: string;
+    original: string;
+    replacement: string;
+}) {
+    const name = path.split(/[\\/]/).pop() || path;
+    const oldFile = useMemo<FileContents | null>(
+        () => (original ? { name, contents: original } : null),
+        [name, original],
+    );
+    const newFile = useMemo<FileContents | null>(
+        () => (replacement ? { name, contents: replacement } : null),
+        [name, replacement],
+    );
+    if (oldFile && newFile) {
+        return <MultiFileDiff oldFile={oldFile} newFile={newFile} options={pierreDiffOptions} disableWorkerPool />;
+    }
+    if (newFile) {
+        return <MultiFileDiff oldFile={null} newFile={newFile} options={pierreDiffOptions} disableWorkerPool />;
+    }
+    if (oldFile) {
+        return <MultiFileDiff oldFile={oldFile} newFile={null} options={pierreDiffOptions} disableWorkerPool />;
+    }
+    return null;
+}
