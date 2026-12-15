@@ -2,26 +2,19 @@ import { describe, expect, it } from "vitest";
 import { getIconPath } from "@/lib/ui/icons/files";
 
 describe("getIconPath", () => {
-    it("maps tsx to the react TypeScript icon", () => {
-        const tsx = getIconPath("Button.tsx");
-        const ts = getIconPath("Button.ts");
-        const unknown = getIconPath("Button.zzz");
-        expect(tsx.startsWith("data:image/svg+xml")).toBe(true);
-        expect(tsx).not.toBe(ts);
-        expect(tsx).not.toBe(unknown);
+    it("uses the Pierre complete colored icons", () => {
+        expect(getIconPath("Button.tsx")).toBe("/file-icons/react-color.svg");
+        expect(getIconPath("Button.ts")).toBe("/file-icons/lang-typescript-duo-color.svg");
+        expect(getIconPath("Button.tsx")).not.toBe(getIconPath("Button.ts"));
     });
 
-    it("maps Cargo.toml to the cargo icon", () => {
-        const cargo = getIconPath("Cargo.toml");
-        const plainToml = getIconPath("config.toml");
-        expect(cargo).not.toBe(getIconPath("readme.zzz"));
-        expect(cargo).not.toBe(plainToml);
+    it("maps package.json to the npm icon", () => {
+        expect(getIconPath("package.json")).toBe("/file-icons/npm-color.svg");
+        expect(getIconPath("package.json")).not.toBe(getIconPath("notes.zzz"));
     });
 
     it("falls back to the default file icon", () => {
-        const fallback = getIconPath("notes.zzz");
-        const other = getIconPath("other.qqq");
-        expect(fallback).toBe(other);
-        expect(fallback.startsWith("data:image/svg+xml")).toBe(true);
+        expect(getIconPath("notes.zzz")).toBe("/file-icons/file-duo.svg");
+        expect(getIconPath("notes.zzz")).toBe(getIconPath("other.qqq"));
     });
 });
