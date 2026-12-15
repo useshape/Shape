@@ -305,12 +305,11 @@ export async function sendChatMessage(
                 ? await loadProjectRules(project_path ?? null)
                 : "";
             const mergedRules = [settings.ai.customRules, projectRules].filter(Boolean).join("\n\n") || undefined;
-            const { applyWorkflows, matchWorkflows, workflowAllowKeys } = await import("@/lib/chat/workflows");
             const { armDirective, takeBuiltinDirective } = await import("@/lib/chat/builtin-commands");
             const directed = takeBuiltinDirective(expandedMessage);
             if (directed.directive) armDirective(conversationIdRef.current, directed.directive);
-            const messageWithWorkflows = applyWorkflows(directed.text, settings.ai.workflows);
-            const pluginAutoAllow = matchWorkflows(userMsg, settings.ai.workflows).flatMap(workflowAllowKeys);
+            const messageWithWorkflows = directed.text;
+            const pluginAutoAllow: string[] = [];
 
             const catalogModels = getCatalogModels();
             const subagentSend = subagentModelsForSend(settings.ai.subagentModels, catalogModels, {

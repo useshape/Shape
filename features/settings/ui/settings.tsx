@@ -31,14 +31,13 @@ import {
     SettingSwitch,
     SettingNumberSelect,
     FontFamilySelect,
-    ExcludePatternsSelect,
     TERMINAL_FONT_PRESETS,
     FONT_SIZE_PRESETS,
     SCROLLBACK_PRESETS,
     AUTO_FETCH_INTERVAL_PRESETS,
 } from "./shared/controls";
 import { AiSettingsPanel } from "./sections/ai";
-import { AccountSettingsPanel, GitHubAccountSection } from "./sections/account";
+import { AccountSettingsPanel, GitHubAccountSection, UsageSettingsPanel } from "./sections/account";
 import { applyTelemetryPreference } from "@/lib/telemetry";
 import { setMockChats, useMockChats } from "@/lib/dev/mock-chats";
 import { DevSurfaces } from "./sections/dev-surfaces";
@@ -54,12 +53,9 @@ import {
 } from "@/lib/window/updater";
 import { HostedSidebarBack } from "@/features/agent/sidebar/hosted-nav";
 import { Icon } from "@/components/ui/icon";
-import { ShapeLogo } from "@/components/ui/shape-logo";
 import { SETTINGS_NAV, allSettingsLeaves, type SettingsNavLeaf } from "./shared/nav";
-import { KeyboardShortcutsView } from "./sections/shortcuts";
 import { PluginsSettingsView } from "./sections/plugins";
 import { McpSettingsView } from "./sections/mcp";
-import { SkillsSettings } from "./sections/skills";
 import { Skeleton } from "@/features/git/ui/shared/skeletons";
 import { useRouter } from "next/navigation";
 import { useShapeAuth } from "@/lib/cloud/store";
@@ -81,195 +77,6 @@ import {
     submitProblemReport,
     type ReportCategory,
 } from "@/lib/feedback/report";
-
-function EditorSettings({ settings }: { settings: ShapeSettings }) {
-    const e = settings.editor;
-    const f = settings.files;
-    return (
-        <>
-        <SettingSection id="settings-editor-font" title="Tabs">
-            <SettingRow title="Compact tab bar" description="Shorter tabs in the editor.">
-                <SettingSwitch
-                    checked={e.compactTabs}
-                    onChange={(v) => updateSettingSection("editor", { compactTabs: v })}
-                />
-            </SettingRow>
-        </SettingSection>
-        <SettingSection title="Text">
-            <SettingCard>
-            <SettingRow title="Font size">
-                <SettingNumberSelect
-                    value={e.fontSize}
-                    options={FONT_SIZE_PRESETS}
-                    onChange={(v) => updateSettingSection("editor", { fontSize: v })}
-                />
-            </SettingRow>
-            <SettingRow title="Font ligatures">
-                <SettingSwitch
-                    checked={e.fontLigatures}
-                    onChange={(v) => updateSettingSection("editor", { fontLigatures: v })}
-                />
-            </SettingRow>
-            <SettingRow title="Word wrap">
-                <SettingSelect
-                    value={e.wordWrap}
-                    options={[
-                        { value: "off", label: "Off" },
-                        { value: "on", label: "On" },
-                        { value: "bounded", label: "Bounded" },
-                    ]}
-                    onChange={(v) =>
-                        updateSettingSection("editor", { wordWrap: v as ShapeSettings["editor"]["wordWrap"] })
-                    }
-                />
-            </SettingRow>
-            <SettingRow title="Line numbers">
-                <SettingSelect
-                    value={e.lineNumbers}
-                    options={[
-                        { value: "on", label: "On" },
-                        { value: "off", label: "Off" },
-                        { value: "relative", label: "Relative" },
-                    ]}
-                    onChange={(v) =>
-                        updateSettingSection("editor", {
-                            lineNumbers: v as ShapeSettings["editor"]["lineNumbers"],
-                        })
-                    }
-                />
-            </SettingRow>
-            <SettingRow title="Minimap">
-                <SettingSwitch
-                    checked={e.minimap}
-                    onChange={(v) => updateSettingSection("editor", { minimap: v })}
-                />
-            </SettingRow>
-            </SettingCard>
-        </SettingSection>
-        <SettingSection title="Indentation">
-            <SettingCard>
-            <SettingRow title="Tab size">
-                <SettingNumberSelect
-                    value={e.tabSize}
-                    options={[2, 4, 8]}
-                    onChange={(v) => updateSettingSection("editor", { tabSize: v })}
-                />
-            </SettingRow>
-            <SettingRow title="Insert spaces" description="Use spaces instead of tab characters.">
-                <SettingSwitch
-                    checked={e.insertSpaces}
-                    onChange={(v) => updateSettingSection("editor", { insertSpaces: v })}
-                />
-            </SettingRow>
-            <SettingRow title="Detect indentation" description="Match the indent already used in the file.">
-                <SettingSwitch
-                    checked={e.detectIndentation}
-                    onChange={(v) => updateSettingSection("editor", { detectIndentation: v })}
-                />
-            </SettingRow>
-            </SettingCard>
-        </SettingSection>
-        <SettingSection title="Saving">
-            <SettingCard>
-            <SettingRow title="Format on save">
-                <SettingSwitch
-                    checked={e.formatOnSave}
-                    onChange={(v) => updateSettingSection("editor", { formatOnSave: v })}
-                />
-            </SettingRow>
-            <SettingRow title="Auto save">
-                <SettingSelect
-                    value={e.autoSave}
-                    options={[
-                        { value: "off", label: "Off" },
-                        { value: "afterDelay", label: "After delay" },
-                        { value: "onFocusChange", label: "On focus change" },
-                    ]}
-                    onChange={(v) =>
-                        updateSettingSection("editor", { autoSave: v as ShapeSettings["editor"]["autoSave"] })
-                    }
-                />
-            </SettingRow>
-            <SettingRow title="Trim trailing whitespace">
-                <SettingSwitch
-                    checked={e.trimTrailingWhitespace}
-                    onChange={(v) => updateSettingSection("editor", { trimTrailingWhitespace: v })}
-                />
-            </SettingRow>
-            <SettingRow title="Insert final newline">
-                <SettingSwitch
-                    checked={e.insertFinalNewline}
-                    onChange={(v) => updateSettingSection("editor", { insertFinalNewline: v })}
-                />
-            </SettingRow>
-            </SettingCard>
-        </SettingSection>
-        <SettingSection title="Caret">
-            <SettingCard>
-            <SettingRow title="Cursor style">
-                <SettingSelect
-                    value={e.cursorStyle}
-                    options={[
-                        { value: "line", label: "Line" },
-                        { value: "block", label: "Block" },
-                        { value: "underline", label: "Underline" },
-                    ]}
-                    onChange={(v) =>
-                        updateSettingSection("editor", { cursorStyle: v as ShapeSettings["editor"]["cursorStyle"] })
-                    }
-                />
-            </SettingRow>
-            <SettingRow title="Smooth scrolling">
-                <SettingSwitch
-                    checked={e.smoothScrolling}
-                    onChange={(v) => updateSettingSection("editor", { smoothScrolling: v })}
-                />
-            </SettingRow>
-            <SettingRow title="Bracket colors">
-                <SettingSwitch
-                    checked={e.bracketPairColorization}
-                    onChange={(v) => updateSettingSection("editor", { bracketPairColorization: v })}
-                />
-            </SettingRow>
-            <SettingRow title="Indent guides">
-                <SettingSwitch
-                    checked={e.showIndentGuides}
-                    onChange={(v) => updateSettingSection("editor", { showIndentGuides: v })}
-                />
-            </SettingRow>
-            </SettingCard>
-        </SettingSection>
-        <SettingSection id="settings-files" title="Files">
-            <SettingCard>
-            <SettingRow title="Image preview">
-                <SettingSwitch
-                    checked={e.imagePreview}
-                    onChange={(v) => updateSettingSection("editor", { imagePreview: v })}
-                />
-            </SettingRow>
-            <SettingRow title="Line endings">
-                <SettingSelect
-                    value={f.defaultEol}
-                    options={[
-                        { value: "LF", label: "LF" },
-                        { value: "CRLF", label: "CRLF" },
-                    ]}
-                    onChange={(v) =>
-                        updateSettingSection("files", { defaultEol: v as ShapeSettings["files"]["defaultEol"] })
-                    }
-                />
-            </SettingRow>
-            <SettingRow title="Exclude" description="Folders left out of search.">
-                <ExcludePatternsSelect
-                    value={f.exclude}
-                    onChange={(v) => updateSettingSection("files", { exclude: v })}
-                />
-            </SettingRow>
-            </SettingCard>
-        </SettingSection>
-        </>
-    );
-}
 
 function TerminalSettings({ settings }: { settings: ShapeSettings }) {
     const t = settings.terminal;
@@ -330,9 +137,6 @@ function TerminalSettings({ settings }: { settings: ShapeSettings }) {
                     onChange={(v) => updateSettingSection("terminal", { scrollback: v })}
                 />
             </SettingRow>
-            <SettingRow title="Copy On Select">
-                <SettingSwitch checked={t.copyOnSelect} onChange={(v) => updateSettingSection("terminal", { copyOnSelect: v })} />
-            </SettingRow>
         </SettingSection>
     );
 }
@@ -342,12 +146,13 @@ function GitSettings({ settings }: { settings: ShapeSettings }) {
     return (
         <>
         <GitHubAccountSection />
-        <SettingSection id="settings-git" title="Source Control">
-            <SettingRow title="Auto Fetch">
+        <SettingSection id="settings-git" title="GitHub">
+            <SettingCard>
+            <SettingRow title="Auto fetch">
                 <SettingSwitch checked={g.autoFetch} onChange={(v) => updateSettingSection("git", { autoFetch: v })} />
             </SettingRow>
-            {g.autoFetch && (
-                <SettingRow title="Auto Fetch Interval">
+            {g.autoFetch ? (
+                <SettingRow title="Fetch interval">
                     <SettingNumberSelect
                         value={g.autoFetchInterval}
                         options={AUTO_FETCH_INTERVAL_PRESETS}
@@ -355,25 +160,30 @@ function GitSettings({ settings }: { settings: ShapeSettings }) {
                         onChange={(v) => updateSettingSection("git", { autoFetchInterval: v })}
                     />
                 </SettingRow>
-            )}
-            <SettingRow title="Confirm Before Commit">
+            ) : null}
+            <SettingRow title="Confirm before commit">
                 <SettingSwitch checked={g.confirmBeforeCommit} onChange={(v) => updateSettingSection("git", { confirmBeforeCommit: v })} />
             </SettingRow>
-            <SettingRow title="Graph Branch Avatars">
-                <SettingSwitch checked={g.graphAvatars} onChange={(v) => updateSettingSection("git", { graphAvatars: v })} />
+            </SettingCard>
+            <SettingCard>
+            <SettingRow title="Pull requests">
+                <span className="text-sm text-text-muted">GitHub</span>
             </SettingRow>
-            <SettingRow title="Graph Show All Branches">
-                <SettingSwitch checked={g.graphShowAllBranches} onChange={(v) => updateSettingSection("git", { graphShowAllBranches: v })} />
-            </SettingRow>
-            <SettingRow title="Inline Git Blame">
-                <SettingSwitch checked={g.blame.enabled} onChange={(v) => updateSettingSection("git", { blame: { enabled: v } })} />
-            </SettingRow>
-            <SettingRow title="Commit attribution" description="Add Shape Code as a co-author.">
+            <SettingRow title="Commit attribution">
                 <SettingSwitch checked={g.commitAttribution !== false} onChange={(v) => updateSettingSection("git", { commitAttribution: v })} />
             </SettingRow>
-            <SettingRow title="Pull request attribution" description="Add a Shape Code line to new pull requests.">
+            <SettingRow title="Pull request attribution">
                 <SettingSwitch checked={g.prAttribution !== false} onChange={(v) => updateSettingSection("git", { prAttribution: v })} />
             </SettingRow>
+            </SettingCard>
+            <SettingCard>
+            <SettingRow title="Show every branch">
+                <SettingSwitch checked={g.graphShowAllBranches} onChange={(v) => updateSettingSection("git", { graphShowAllBranches: v })} />
+            </SettingRow>
+            <SettingRow title="Author avatars">
+                <SettingSwitch checked={g.graphAvatars} onChange={(v) => updateSettingSection("git", { graphAvatars: v })} />
+            </SettingRow>
+            </SettingCard>
         </SettingSection>
         </>
     );
@@ -384,7 +194,7 @@ function AiSettings({
     page,
 }: {
     settings: ShapeSettings;
-    page: "models" | "rules" | "workflows" | "context" | "subagents" | "access";
+    page: "models" | "rules" | "context" | "subagents" | "access" | "agent";
 }) {
     return <AiSettingsPanel settings={settings} page={page} />;
 }
@@ -668,75 +478,56 @@ function UpdatesSettings({ settings }: { settings: ShapeSettings }) {
     const downloading = status.kind === "downloading" || status.kind === "checking";
 
     return (
-        <SettingSection id="settings-updates" title="About Shape">
+        <SettingSection id="settings-updates" title="App">
             <SettingCard>
-                <div className="flex items-center gap-3 px-3.5 py-3">
-                    <div className="min-w-0 flex-1">
-                        <div className="text-sm text-text-primary">Version</div>
-                        <div className="text-sm text-text-muted">v{version}</div>
-                    </div>
-                    <div className="flex shrink-0 items-center gap-2">
-                        {status.kind === "available" ? (
-                            <Button
-                                size="sm"
-                                disabled={busy || downloading}
-                                onClick={() => void runAction("install")}
-                            >
-                                Install {status.version}
-                            </Button>
-                        ) : null}
-                        {status.kind === "ready" ? (
-                            <Button
-                                size="sm"
-                                disabled={busy}
-                                onClick={() => void runAction("restart")}
-                            >
-                                Restart now
-                            </Button>
-                        ) : null}
-                        <Button
-                            variant="secondary"
-                            size="sm"
-                            className="border border-border h-9! bg-transparent text-text-primary"
-                            disabled={busy || downloading}
-                            onClick={() => void runAction("check")}
-                        >
-                            {status.kind === "checking" ? "Checking…" : "Check for updates"}
-                        </Button>
-                    </div>
-                </div>
-            </SettingCard>
-            <SettingRow title="Automatic updates">
-                <SettingSwitch
-                    checked={u.autoUpdate}
-                    onChange={(v) => {
-                        updateSettingSection("updates", { autoUpdate: v });
-                        if (v) {
+                <SettingRow title={`Version ${version}`}>
+                    <Button
+                        variant="secondary"
+                        size="sm"
+                        disabled={busy || downloading}
+                        onClick={() => void runAction(status.kind === "ready" ? "restart" : status.kind === "available" ? "install" : "check")}
+                    >
+                        {status.kind === "ready"
+                            ? "Restart"
+                            : status.kind === "available"
+                              ? "Update"
+                              : status.kind === "checking" || downloading
+                                ? "Checking…"
+                                : "Update"}
+                    </Button>
+                </SettingRow>
+                <SettingRow title="Update Track">
+                    <SettingSelect
+                        value={u.channel}
+                        options={[
+                            { value: "stable", label: "Default" },
+                            { value: "nightly", label: "Nightly" },
+                        ]}
+                        onChange={(v) => {
+                            const channel = v as ShapeSettings["updates"]["channel"];
+                            updateSettingSection("updates", { channel });
                             void (async () => {
-                                const next = await checkForAppUpdates({ force: true, silent: true });
-                                if (next.kind === "available") await downloadAndInstallUpdate();
+                                const next = await checkForAppUpdates({ force: true, silent: true, channel });
+                                if (next.kind === "available" && u.autoUpdate) await downloadAndInstallUpdate();
                             })();
-                        }
-                    }}
-                />
-            </SettingRow>
-            <SettingRow title="Update channel">
-                <SettingSelect
-                    value={u.channel}
-                    options={[
-                        { value: "stable", label: "Stable" },
-                        { value: "nightly", label: "Nightly" },
-                    ]}
-                    onChange={(v) => {
-                        const channel = v as ShapeSettings["updates"]["channel"];
-                        updateSettingSection("updates", { channel });
-                        void (async () => {
-                            const next = await checkForAppUpdates({ force: true, silent: true, channel });
-                            if (next.kind === "available" && u.autoUpdate) await downloadAndInstallUpdate();
-                        })();
-                    }}
-                />
-            </SettingRow>
+                        }}
+                    />
+                </SettingRow>
+                <SettingRow title="Automatic Updates">
+                    <SettingSwitch
+                        checked={u.autoUpdate}
+                        onChange={(v) => {
+                            updateSettingSection("updates", { autoUpdate: v });
+                            if (v) {
+                                void (async () => {
+                                    const next = await checkForAppUpdates({ force: true, silent: true });
+                                    if (next.kind === "available") await downloadAndInstallUpdate();
+                                })();
+                            }
+                        }}
+                    />
+                </SettingRow>
+            </SettingCard>
         </SettingSection>
     );
 }
@@ -788,23 +579,6 @@ function PrivacySettings({ settings, part }: { settings: ShapeSettings; part: "n
     }
     return (
         <>
-            <SettingSection title="Startup">
-                <SettingRow title="Open Shape at login" description="Start Shape when you sign in.">
-                    <SettingSwitch
-                        checked={p.openAtLogin}
-                        onChange={(v) => {
-                            updateSettingSection("privacy", { openAtLogin: v });
-                            void commands.setOpenAtLogin(v).catch(() => {});
-                        }}
-                    />
-                </SettingRow>
-                <SettingRow title="Show welcome page on startup">
-                    <SettingSwitch
-                        checked={p.showWelcomeOnStartup}
-                        onChange={(v) => updateSettingSection("privacy", { showWelcomeOnStartup: v })}
-                    />
-                </SettingRow>
-            </SettingSection>
             <SettingSection id="settings-privacy" title="Data Control">
                 <SettingRow title="Usage telemetry" description="Anonymous product usage. Never includes chats or files.">
                     <SettingSwitch
@@ -1133,12 +907,10 @@ export function SettingsView({
     const resolveTargetFromDeepLink = useCallback((category?: string | null, section?: string | null): string | null => {
         if (section === "plugins") return "settings-ai-plugins";
         if (section === "mcp" || section === "integrations") return "settings-mcp";
-        if (section === "rules") return "settings-ai-rules";
-        if (section === "workflows") return "settings-ai-workflows";
+        if (section === "rules" || section === "workflows" || section === "access" || section === "permissions" || section === "context" || section === "skills" || section === "memories") {
+            return "settings-ai-agent";
+        }
         if (section === "subagents" || section === "subagent") return "settings-ai-subagents";
-        if (section === "access" || section === "permissions") return "settings-ai-access";
-        // Legacy deep link: "memories" (System Instructions) merged into Rules.
-        if (section === "memories") return "settings-ai-rules";
         switch (category) {
             case "account":
             case "general":
@@ -1147,20 +919,19 @@ export function SettingsView({
             case "agents":
                 return "settings-ai-models";
             case "editor":
-                return "settings-editor-font";
+            case "appearance":
+                return "settings-terminal";
             case "terminal":
                 return "settings-terminal";
             case "git":
+            case "github":
                 return "settings-git";
-            case "appearance":
-                return "settings-editor-font";
             case "advanced":
             case "application":
-                return "settings-updates";
             case "keyboard-shortcuts":
             case "keybindings":
             case "shortcuts":
-                return "settings-keyboard-shortcuts";
+                return "settings-updates";
             default:
                 return null;
         }
@@ -1260,7 +1031,7 @@ export function SettingsView({
                                         placeholder="Search Settings"
                                         value={query}
                                         onChange={(e) => setQuery(e.target.value)}
-                                        className="w-full bg-transparent!"
+                                        className="w-full bg-transparent! mt-1"
                                     />
                                 </div>
                                 <nav className="min-h-0 flex-1 space-y-2 overflow-y-auto px-2 pb-2">
@@ -1311,17 +1082,13 @@ export function SettingsView({
                 );
                 if (navPortalTarget && !dialog) return createPortal(nav, navPortalTarget);
                 return (
-                    <aside className="flex w-64 shrink-0 flex-col overflow-hidden bg-background">
+                    <aside className="flex w-72 shrink-0 flex-col overflow-hidden bg-card">
                         {nav}
                     </aside>
                 );
             })()}
             <section className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-panel">
-                {activeLeafId === "keyboard-shortcuts" ? (
-                    <div className="absolute inset-0 min-h-0">
-                        <KeyboardShortcutsView />
-                    </div>
-                ) : activeLeafId === "plugins" ? (
+                {activeLeafId === "plugins" ? (
                     <div className="absolute inset-0 min-h-0">
                         <PluginsSettingsView />
                     </div>
@@ -1337,15 +1104,15 @@ export function SettingsView({
                             </h1>
                             {activeLeafId === "account-profile" ? <AccountSettingsPanel /> : null}
                             {activeLeafId === "ai-models" ? <AiSettings settings={settings} page="models" /> : null}
-                            {activeLeafId === "ai-access" ? <AiSettings settings={settings} page="access" /> : null}
                             {activeLeafId === "ai-subagents" ? <AiSettings settings={settings} page="subagents" /> : null}
-                            {activeLeafId === "ai-rules" ? <AiSettings settings={settings} page="rules" /> : null}
-                            {activeLeafId === "ai-workflows" ? <AiSettings settings={settings} page="workflows" /> : null}
-                            {activeLeafId === "ai-skills" ? <SkillsSettings /> : null}
-                            {activeLeafId === "ai-context" ? <AiSettings settings={settings} page="context" /> : null}
-                            {activeLeafId === "editor-font" ? <EditorSettings settings={settings} /> : null}
+                            {activeLeafId === "ai-agent" ? (
+                                <div id="settings-ai-agent">
+                                    <AiSettings settings={settings} page="agent" />
+                                </div>
+                            ) : null}
+                            {activeLeafId === "account-usage" ? <UsageSettingsPanel /> : null}
                             {activeLeafId === "terminal" ? <TerminalSettings settings={settings} /> : null}
-                            {activeLeafId === "git" ? <GitSettings settings={settings} /> : null}
+                            {activeLeafId === "github" ? <GitSettings settings={settings} /> : null}
                             {activeLeafId === "updates" ? <UpdatesSettings settings={settings} /> : null}
                             {activeLeafId === "notifications" ? <PrivacySettings settings={settings} part="notifications" /> : null}
                             {activeLeafId === "privacy" ? <PrivacySettings settings={settings} part="privacy" /> : null}
@@ -1397,13 +1164,13 @@ export function SettingsView({
             <div
                 role="dialog"
                 aria-label="Settings"
-                className="relative flex h-[min(740px,calc(100vh-48px))] w-[min(960px,calc(100vw-48px))] overflow-hidden rounded-xl border border-border-subtle bg-panel shadow-lg"
+                className="relative flex h-[min(740px,calc(100vh-48px))] w-[min(1120px,calc(100vw-48px))] overflow-hidden rounded-xl border border-border-subtle bg-panel shadow-lg"
             >
                 {onBack ? (
                     <button
                         type="button"
                         aria-label="Close settings"
-                        className="absolute top-3 right-3 z-10 flex size-7 items-center justify-center rounded-md text-text-muted hover:bg-panel-hover hover:text-text-primary"
+                        className="absolute top-3 right-3 z-10 flex size-8 items-center justify-center rounded-full border border-border/20 bg-surface-5 text-text-muted hover:bg-panel-hover hover:text-text-primary"
                         onClick={onBack}
                     >
                         <Icon icon={Dismiss20Regular} />

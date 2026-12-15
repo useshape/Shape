@@ -34,8 +34,6 @@ import {
     SETTING_CONTROL_BTN,
     MAX_CONTEXT_PRESETS,
 } from "../shared/controls";
-import { WorkflowsEditor } from "./workflows";
-
 function RulesEditor({ value }: { value: string }) {
     const [draft, setDraft] = React.useState(value);
     React.useEffect(() => setDraft(value), [value]);
@@ -125,7 +123,7 @@ export function AiSettingsPanel({
     page,
 }: {
     settings: ShapeSettings;
-    page: "models" | "rules" | "workflows" | "context" | "subagents" | "access";
+    page: "models" | "rules" | "context" | "subagents" | "access" | "agent";
 }) {
     const a = settings.ai;
     useShapeCatalog();
@@ -351,7 +349,7 @@ export function AiSettingsPanel({
                 </>
             ) : null}
 
-            {page === "access" ? (
+            {page === "access" || page === "agent" ? (
                 <>
             <SettingSection id="settings-ai-style" title="Agent">
                 <SettingCard>
@@ -518,7 +516,7 @@ export function AiSettingsPanel({
                 </SettingRow>
                 <SettingRow
                     title="Resume the current turn"
-                    description="When a background command or thread finishes, continue this chat. Off by default."
+                    description="Continue the conversation after background tasks complete."
                 >
                     <SettingSwitch
                         checked={a.resumeExistingTurn}
@@ -561,7 +559,7 @@ export function AiSettingsPanel({
                 </>
             ) : null}
 
-            {page === "context" ? (
+            {page === "context" || page === "agent" ? (
             <>
             <SettingSection id="settings-ai-review" title="Review">
                 <SettingRow
@@ -576,8 +574,8 @@ export function AiSettingsPanel({
                     />
                 </SettingRow>
                 <SettingRow
-                    title="Tighten long messages"
-                    description="Shorten messages over 40 words before they are sent."
+                    title="Prompt intelligence"
+                    description="Refine and sharpen messages before sending."
                 >
                     <SettingSwitch
                         checked={a.promptOptimizeEnabled}
@@ -588,7 +586,7 @@ export function AiSettingsPanel({
                 </SettingRow>
                 <SettingRow
                     title="Adversarial review"
-                    description="A second pass after large multi-file edits."
+                    description="A second review after large multi-file edits."
                 >
                     <SettingSwitch
                         checked={a.reviewAdversarialEnabled}
@@ -610,7 +608,7 @@ export function AiSettingsPanel({
                     <SettingRow title="Codebase index" description="This project is indexed for search. Always on.">
                         <span className="text-sm text-text-muted">Always on</span>
                     </SettingRow>
-                    <SettingRow title="Semantic embeddings" description="Search by meaning, not only exact words.">
+                    <SettingRow title="Semantic embeddings" description="Faster retrieval of relevant code.">
                         <SettingSwitch
                             checked={a.indexEmbeddings}
                             onChange={(on) => {
@@ -621,7 +619,7 @@ export function AiSettingsPanel({
                     </SettingRow>
                     <SettingRow
                         title="Chat memory"
-                        description="The agent can look up past chats in this project when needed."
+                        description="Recall previous conversations for context and continuity."
                     >
                         <SettingSwitch
                             checked={a.chatMemoryEnabled}
@@ -683,8 +681,7 @@ export function AiSettingsPanel({
             </>
             ) : null}
 
-            {page === "rules" ? <RulesEditor value={a.customRules} /> : null}
-            {page === "workflows" ? <WorkflowsEditor value={a.workflows ?? []} /> : null}
+            {page === "rules" || page === "agent" ? <RulesEditor value={a.customRules} /> : null}
         </>
     );
 }

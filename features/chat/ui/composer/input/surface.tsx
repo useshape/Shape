@@ -149,7 +149,7 @@ export function ComposerSurface(props: SurfaceProps) {
                         open={mentionOpen || slashOpen}
                         query={slashOpen ? slashQuery : mentionQuery}
                         mode={slashOpen ? "slash" : "mention"}
-                        workflows={settings.ai.workflows ?? []}
+                        workflows={[]}
                         onPick={slashOpen ? insertSlash : insertMention}
                         onClose={() => {
                             setMentionOpen(false);
@@ -298,7 +298,7 @@ export function ComposerSurface(props: SurfaceProps) {
                         >
                             {(() => {
                                 const mentionRs = mentionRanges(inputValue);
-                                const slashRs = slashCommandRanges(inputValue, settings.ai.workflows ?? []);
+                                const slashRs = slashCommandRanges(inputValue, []);
                                 const ranges = [
                                     ...mentionRs.map((r) => ({ kind: "mention" as const, ...r })),
                                     ...slashRs.map((r) => ({ kind: "slash" as const, ...r })),

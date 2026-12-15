@@ -5,6 +5,7 @@ import { useMemo, useState } from "react";
 import { freeUsageMeter, paidUsageMeter } from "@/lib/chat/usage-display";
 import { Icon } from "@/components/ui/icon";
 import { Button } from "@/components/ui/button";
+import { GitHubMark } from "@/features/chat/ui/shell/brand-marks";
 
 
 import { SettingRow, SettingSection, SettingCard, SETTING_CONTROL_BTN } from "../shared/controls";
@@ -24,6 +25,20 @@ function tierLabel(tier: string) {
     return tier.charAt(0).toUpperCase() + tier.slice(1);
 }
 
+function AccountAvatar({ userId, name, email, offline }: { userId: string | null; name: string | null; email: string | null; offline?: boolean }) {
+    const letter = (name || email || "S").trim().charAt(0).toUpperCase() || "S";
+    const [failed, setFailed] = useState(false);
+    const src = userId && !offline && !failed ? `${SHAPE_API_BASE}/api/avatar/${userId}` : null;
+    return (
+        <div className="relative flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-surface-3 text-sm font-medium text-text-primary">
+            {letter}
+            {src ? (
+                <img src={src} alt="" className="absolute inset-0 size-full object-cover" onError={() => setFailed(true)} />
+            ) : null}
+        </div>
+    );
+}
+
 export function GitHubAccountSection() {
     const github = useGitHubAuth();
     const [signingOut, setSigningOut] = useState(false);
@@ -32,16 +47,14 @@ export function GitHubAccountSection() {
     return (
         <SettingSection id="settings-github" title="GitHub">
             <SettingCard>
-                <SettingRow
-                    title={github.loggedIn ? name : "GitHub"}
-                    description={
-                        github.error
-                            ? github.error
-                            : github.loggedIn
-                                ? "Signed in. Used for pull requests, pushes, and the GitHub menu."
-                                : "Sign in to open pull requests and push from Shape."
-                    }
-                >
+                <div className="flex items-center justify-between gap-4 px-3.5 py-2.5">
+                    <div className="flex min-w-0 items-center gap-2.5">
+                        <GitHubMark size={18} />
+                        <div className="min-w-0">
+                            <div className="text-sm font-medium text-text-primary">{github.loggedIn ? name : "GitHub"}</div>
+                            {github.error ? <div className="mt-0.5 text-xs text-text-muted">{github.error}</div> : null}
+                        </div>
+                    </div>
                     {github.loggedIn ? (
                         <Button
                             variant="ghost"
@@ -66,15 +79,14 @@ export function GitHubAccountSection() {
                             {github.isLoggingIn ? "Waiting…" : "Sign in"}
                         </Button>
                     )}
-                </SettingRow>
+                </div>
             </SettingCard>
         </SettingSection>
     );
 }
 
-export function AccountSettingsPanel() {
+export function UsageSettingsPanel() {
     const auth = useShapeAuth();
-
     const paid = paidUsageMeter(auth.creditsRemaining, auth.creditsIncluded);
     const free = freeUsageMeter(auth.freeAutoPercent);
     const resetLabel = useMemo(() => {
@@ -86,6 +98,55 @@ export function AccountSettingsPanel() {
         return `Resets ${date.toLocaleDateString(undefined, { month: "short", day: "numeric" })}`;
     }, [auth.currentPeriodEnd]);
 
+    if (!auth.loggedIn) {
+        return (
+            <SettingSection id="settings-usage" title="Usage">
+                <SettingCard>
+                    <div className="px-3.5 py-3 text-sm text-text-muted">Sign in to see usage.</div>
+                </SettingCard>
+            </SettingSection>
+        );
+    }
+
+    return (
+        <SettingSection id="settings-usage" title="Usage">
+            <SettingCard>
+                <div className="px-3.5 py-3">
+                    <div className="text-sm font-medium text-text-primary">{paid.title}</div>
+                    <div className="mt-0.5 text-xs text-text-muted">{resetLabel}.</div>
+                    {paid.showMeter ? (
+                        <div className="mt-3 h-0.5 w-full overflow-hidden rounded-full bg-white/10">
+                            <div
+                                className={paid.warn ? "h-full rounded-full bg-warning" : "h-full rounded-full bg-success"}
+                                style={{ width: `${paid.percent}%` }}
+                            />
+                        </div>
+                    ) : null}
+                </div>
+            </SettingCard>
+            <SettingCard>
+                <div className="px-3.5 py-3">
+                    <div className="flex items-center justify-between gap-4">
+                        <div className="min-w-0">
+                            <div className="text-sm font-medium text-text-primary">Free usage</div>
+                            <div className="mt-0.5 text-xs text-text-muted">{resetLabel}.</div>
+                        </div>
+                        <span className="text-sm text-text-muted">{free.title}</span>
+                    </div>
+                    {free.showMeter ? (
+                        <div className="mt-3 h-0.5 w-full overflow-hidden rounded-full bg-white/10">
+                            <div className="h-full rounded-full bg-warning" style={{ width: "100%" }} />
+                        </div>
+                    ) : null}
+                </div>
+            </SettingCard>
+        </SettingSection>
+    );
+}
+
+export function AccountSettingsPanel() {
+    const auth = useShapeAuth();
+
     if (auth.isLoading) {
         return (
             <div aria-busy aria-label="Loading account">
@@ -95,26 +156,6 @@ export function AccountSettingsPanel() {
                         <Skeleton className="h-5 w-24 rounded-full" />
                         <Skeleton className="h-6 w-28" />
                         <Skeleton className="h-4 w-48" />
-                    </div>
-                    </SettingCard>
-                </SettingSection>
-                <SettingSection title="Usage">
-                    <SettingCard>
-                    <div className="px-3.5 py-4 space-y-4">
-                        <div className="space-y-1.5">
-                            <div className="flex justify-between">
-                                <Skeleton className="h-4 w-24" />
-                                <Skeleton className="h-4 w-32" />
-                            </div>
-                            <Skeleton className="h-3 w-full rounded-xs" />
-                        </div>
-                        <div className="space-y-1.5">
-                            <div className="flex justify-between">
-                                <Skeleton className="h-4 w-32" />
-                                <Skeleton className="h-4 w-40" />
-                            </div>
-                            <Skeleton className="h-3 w-full rounded-xs" />
-                        </div>
                     </div>
                     </SettingCard>
                 </SettingSection>
@@ -168,12 +209,15 @@ export function AccountSettingsPanel() {
                 <SettingCard>
                 <div className="px-3.5 py-3.5">
                     <div className="flex items-start justify-between gap-3">
-                        <div className="min-w-0">
-                            <div className="text-base font-medium text-text-primary">
-                                {tierLabel(auth.tier)}
-                            </div>
-                            <div className="text-sm text-text-muted mt-0.5 truncate">
-                                {auth.name ?? auth.email}
+                        <div className="flex min-w-0 items-center gap-3">
+                            <AccountAvatar userId={auth.userId} name={auth.name} email={auth.email} offline={auth.offline} />
+                            <div className="min-w-0">
+                                <div className="text-base font-medium text-text-primary">
+                                    {auth.name ?? tierLabel(auth.tier)}
+                                </div>
+                                <div className="mt-0.5 truncate text-sm text-text-muted">
+                                    {auth.email}
+                                </div>
                             </div>
                         </div>
                         <Button
@@ -187,39 +231,6 @@ export function AccountSettingsPanel() {
                         </Button>
                     </div>
                 </div>
-                </SettingCard>
-            </SettingSection>
-
-            <SettingSection title="Usage">
-                <SettingCard>
-                    <div className="px-3.5 py-3">
-                        <div className="text-sm font-medium text-text-primary">{paid.title}</div>
-                        <div className="mt-0.5 text-xs text-text-muted">{resetLabel}.</div>
-                        {paid.showMeter ? (
-                            <div className="mt-3 h-0.5 w-full overflow-hidden rounded-full bg-white/10">
-                                <div
-                                    className={paid.warn ? "h-full rounded-full bg-warning" : "h-full rounded-full bg-success"}
-                                    style={{ width: `${paid.percent}%` }}
-                                />
-                            </div>
-                        ) : null}
-                    </div>
-                </SettingCard>
-                <SettingCard>
-                    <div className="px-3.5 py-3">
-                        <div className="flex items-center justify-between gap-4">
-                            <div className="min-w-0">
-                                <div className="text-sm font-medium text-text-primary">Free usage</div>
-                                <div className="mt-0.5 text-xs text-text-muted">{resetLabel}.</div>
-                            </div>
-                            <span className="text-sm text-text-muted">{free.title}</span>
-                        </div>
-                        {free.showMeter ? (
-                            <div className="mt-3 h-0.5 w-full overflow-hidden rounded-full bg-white/10">
-                                <div className="h-full rounded-full bg-warning" style={{ width: "100%" }} />
-                            </div>
-                        ) : null}
-                    </div>
                 </SettingCard>
             </SettingSection>
 
