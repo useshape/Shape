@@ -19,11 +19,11 @@ import {
 
 const InSettingCard = React.createContext(false);
 
-const settingCardClass = "overflow-hidden squircle-[18px] bg-settings-card";
+const settingCardClass = "overflow-hidden squircle-2xl bg-surface-5 border border-border-subtle";
 
 /** Shared chrome for settings action / select triggers. */
 export const SETTING_CONTROL_BTN =
-    "h-8 min-w-0 justify-between gap-1.5 border border-border px-3 font-normal text-text-primary hover:bg-white/12 [[data-theme=light]_&]:bg-black/6 [[data-theme=light]_&]:hover:bg-black/10";
+    "h-9 min-w-0 justify-between squircle-md gap-1.5 border border-border px-2.5 font-regular text-sm tracking-[0.01em] text-text-primary hover:bg-white/12 [[data-theme=light]_&]:bg-black/6 [[data-theme=light]_&]:hover:bg-black/10";
 
 export function SettingCard({
     children,
