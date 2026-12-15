@@ -590,7 +590,7 @@ pub async fn send_chat_message(
     // Chat can see the open project. It still cannot see another mode's transcript.
     context_opts.include_workspace = true;
     let ctx_res = build_context_with_options(&app_state, context_opts).await;
-    let (context_string, _active_file, _project_root) = ctx_res?;
+    let (context_string, _active_file, project_root) = ctx_res?;
     logging::debug(
         "chat",
         &format!(
@@ -754,6 +754,14 @@ pub async fn send_chat_message(
     }
     turn_context.push_str("\n\nCURRENT CONTEXT:\n");
     turn_context.push_str(&context_string);
+    if !talk {
+        if let Some(root) = project_root.as_deref().filter(|path| !path.is_empty()) {
+            if let Some(snapshot) = crate::agent::tools::files::small_project_snapshot(root) {
+                turn_context.push('\n');
+                turn_context.push_str(&snapshot);
+            }
+        }
+    }
     if let Some(scratch) = crate::agent::scratch::ensure_for(&owned_conversation_id) {
         std::env::set_var("SHAPE_SCRATCH", &scratch);
         turn_context.push_str(&format!(

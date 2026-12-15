@@ -4,6 +4,17 @@ use std::fs;
 
 
 const LIST_DIR_MAX_ENTRIES: usize = 250;
+/// A small repository is handed over before the first model call. Past this many
+/// paths the snapshot is omitted, so a large tree is not mistaken for the whole project.
+const SNAPSHOT_MAX_PATHS: usize = 64;
+const SNAPSHOT_MAX_DEPTH: usize = 8;
+const SNAPSHOT_MAX_FILE_BYTES: u64 = 4_096;
+const SNAPSHOT_MAX_BODY_BYTES: usize = 32_768;
+/// A modest web project fits in one listing. Depth 3 covers `src/components/Button.tsx`
+/// without another model round per folder. Larger trees stay one level deep.
+const TREE_MAX_DEPTH: usize = 3;
+const TREE_MAX_NODES: usize = 80;
+const TREE_IF_IMMEDIATE_AT_MOST: usize = 40;
 const NOISY_DIR_NAMES: &[&str] = &[
     "node_modules",
     ".git",
@@ -45,35 +56,250 @@ pub fn list_files(path: &str, project_path: &str) -> Result<String, AppError> {
 
     let total = dirs.len() + files.len();
     let mut list = String::new();
-    list.push_str(&format!("Listing: {} ({} entries)\n", path, total));
-    let mut shown = 0usize;
-    for name in dirs.iter().chain(files.iter()) {
-        if shown >= LIST_DIR_MAX_ENTRIES {
-            list.push_str(&format!(
-                "… {} more (narrow the path or use search_files/grep)\n",
-                total - shown
-            ));
-            break;
+    // A wide directory stays one level. Expanding it would be a second kind of tour.
+    if total > TREE_IF_IMMEDIATE_AT_MOST {
+        list.push_str(&format!("Listing: {} ({} entries)\n", path, total));
+        let mut shown = 0usize;
+        for name in dirs.iter().chain(files.iter()) {
+            if shown >= LIST_DIR_MAX_ENTRIES {
+                list.push_str(&format!(
+                    "… {} more (narrow the path or use search_files/grep)\n",
+                    total - shown
+                ));
+                break;
+            }
+            let is_dir = shown < dirs.len();
+            if is_dir && is_noisy_dir(name) {
+                list.push_str(&format!(
+                    "- {name}/  [generated — do not list; search_files/grep instead]\n"
+                ));
+            } else if is_dir {
+                list.push_str(&format!("- {name}/\n"));
+            } else {
+                list.push_str(&format!("- {name}\n"));
+            }
+            shown += 1;
         }
-        let is_dir = shown < dirs.len();
-        if is_dir && is_noisy_dir(name) {
+        return Ok(list);
+    }
+
+    list.push_str(&format!(
+        "Listing: {path} ({total} entries). The tree below is the project shape. Read the files you need in one response. Do not list these folders one by one.\n"
+    ));
+    for name in &dirs {
+        if is_noisy_dir(name) {
             list.push_str(&format!(
                 "- {name}/  [generated — do not list; search_files/grep instead]\n"
             ));
-        } else if is_dir {
-            list.push_str(&format!("- {name}/\n"));
-        } else {
-            list.push_str(&format!("- {name}\n"));
         }
-        shown += 1;
+    }
+    let mut nodes = 0usize;
+    let mut tree = String::new();
+    let truncated = write_tree(&target, 1, &mut nodes, &mut tree);
+    if nodes > 0 {
+        list.push_str(&tree);
+    }
+    if truncated {
+        list.push_str("… tree stopped at the size limit. Search inside one subdirectory if you still need it.\n");
     }
     Ok(list)
+}
+
+/// Returns true when the walk hit the node cap.
+fn write_tree(dir: &std::path::Path, depth: usize, nodes: &mut usize, out: &mut String) -> bool {
+    if depth > TREE_MAX_DEPTH {
+        return false;
+    }
+    let mut entries: Vec<_> = match fs::read_dir(dir) {
+        Ok(entries) => entries.filter_map(|entry| entry.ok()).collect(),
+        Err(_) => return false,
+    };
+    entries.sort_by_key(|entry| entry.file_name());
+    entries.sort_by_key(|entry| !entry.path().is_dir());
+    let indent = "  ".repeat(depth.saturating_sub(1));
+    for entry in entries {
+        if *nodes >= TREE_MAX_NODES {
+            return true;
+        }
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let is_dir = entry.path().is_dir();
+        if is_dir && is_noisy_dir(&name) {
+            continue;
+        }
+        *nodes += 1;
+        if is_dir {
+            if depth >= TREE_MAX_DEPTH {
+                out.push_str(&format!("{indent}{name}/ (not expanded)\n"));
+            } else {
+                out.push_str(&format!("{indent}{name}/\n"));
+                if write_tree(&entry.path(), depth + 1, nodes, out) {
+                    return true;
+                }
+            }
+        } else {
+            out.push_str(&format!("{indent}{name}\n"));
+        }
+    }
+    false
 }
 
 fn is_noisy_dir(name: &str) -> bool {
     NOISY_DIR_NAMES
         .iter()
         .any(|n| name.eq_ignore_ascii_case(n))
+}
+
+fn is_secret_file(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    lower == ".env"
+        || lower.starts_with(".env.")
+        || lower.ends_with(".pem")
+        || lower.ends_with(".key")
+        || lower.ends_with(".p12")
+        || lower.contains("id_rsa")
+        || lower.contains("credentials")
+}
+
+fn is_lockfile(name: &str) -> bool {
+    matches!(
+        name,
+        "package-lock.json"
+            | "yarn.lock"
+            | "pnpm-lock.yaml"
+            | "bun.lock"
+            | "Cargo.lock"
+            | "composer.lock"
+    )
+}
+
+/// Tree plus the bodies of small text files, for a project that fits in one look.
+/// `None` when the project has more than [`SNAPSHOT_MAX_PATHS`] source paths.
+/// `node_modules` and the other generated directories are not counted.
+enum SnapKind {
+    Dir,
+    /// Depth limit. The name is here; the children are not.
+    DirUnexpanded,
+    File,
+}
+
+pub fn small_project_snapshot(project_path: &str) -> Option<String> {
+    let root = std::path::Path::new(project_path);
+    if !root.is_dir() {
+        return None;
+    }
+    let mut paths: Vec<(String, SnapKind)> = Vec::new();
+    if !collect_snapshot(root, "", 0, &mut paths) {
+        return None;
+    }
+    if paths.is_empty() {
+        return None;
+    }
+    paths.sort_by(|a, b| a.0.cmp(&b.0));
+
+    let mut bodies: Vec<(String, String)> = Vec::new();
+    let mut notes: Vec<String> = Vec::with_capacity(paths.len());
+    let mut body_bytes = 0usize;
+    let mut omitted_for_budget = false;
+    for (rel, kind) in &paths {
+        let name = rel.rsplit('/').next().unwrap_or(rel);
+        match kind {
+            SnapKind::Dir => notes.push(format!("{rel}/")),
+            SnapKind::DirUnexpanded => notes.push(format!("{rel}/ (not expanded)")),
+            SnapKind::File if is_secret_file(name) => notes.push(format!("{rel} (hidden)")),
+            SnapKind::File if is_lockfile(name) => notes.push(format!("{rel} (lockfile)")),
+            SnapKind::File => {
+                let full = root.join(rel);
+                let bytes = match fs::read(&full) {
+                    Ok(bytes) => bytes,
+                    Err(_) => {
+                        notes.push(format!("{rel} (not inlined)"));
+                        continue;
+                    }
+                };
+                if bytes.len() as u64 > SNAPSHOT_MAX_FILE_BYTES {
+                    notes.push(format!("{rel} (larger)"));
+                } else if bytes.is_empty() {
+                    notes.push(rel.clone());
+                    bodies.push((rel.clone(), String::new()));
+                } else if bytes.contains(&0) || std::str::from_utf8(&bytes).is_err() {
+                    notes.push(format!("{rel} (binary)"));
+                } else if omitted_for_budget || body_bytes + bytes.len() > SNAPSHOT_MAX_BODY_BYTES {
+                    omitted_for_budget = true;
+                    notes.push(format!("{rel} (not inlined)"));
+                } else {
+                    body_bytes += bytes.len();
+                    notes.push(rel.clone());
+                    bodies.push((rel.clone(), String::from_utf8_lossy(&bytes).into_owned()));
+                }
+            }
+        }
+    }
+
+    let mut out = String::from(
+        "=== SMALL PROJECT ===\nFile bodies below are already read. Do not read_file those. Do not list_dir a directory that is expanded here. Read or list a path marked larger, hidden, binary, lockfile, not inlined, or not expanded.\n",
+    );
+    for note in &notes {
+        out.push_str(note);
+        out.push('\n');
+    }
+    for (rel, text) in &bodies {
+        out.push_str(&format!("\n--- {rel} ---\n{text}"));
+        if !text.ends_with('\n') {
+            out.push('\n');
+        }
+    }
+    Some(out)
+}
+
+/// `false` when the walk passed the path cap. Deeper folders stay listed, not expanded.
+fn collect_snapshot(
+    dir: &std::path::Path,
+    rel: &str,
+    depth: usize,
+    out: &mut Vec<(String, SnapKind)>,
+) -> bool {
+    let mut entries: Vec<_> = match fs::read_dir(dir) {
+        Ok(entries) => entries.filter_map(|entry| entry.ok()).collect(),
+        Err(_) => return true,
+    };
+    entries.sort_by_key(|entry| entry.file_name());
+    for entry in entries {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let ft = match entry.file_type() {
+            Ok(ft) => ft,
+            Err(_) => continue,
+        };
+        if ft.is_symlink() {
+            continue;
+        }
+        let child_rel = if rel.is_empty() {
+            name.clone()
+        } else {
+            format!("{rel}/{name}")
+        };
+        if ft.is_dir() {
+            if is_noisy_dir(&name) {
+                continue;
+            }
+            if out.len() >= SNAPSHOT_MAX_PATHS {
+                return false;
+            }
+            if depth + 1 >= SNAPSHOT_MAX_DEPTH {
+                out.push((child_rel, SnapKind::DirUnexpanded));
+            } else {
+                out.push((child_rel.clone(), SnapKind::Dir));
+                if !collect_snapshot(&entry.path(), &child_rel, depth + 1, out) {
+                    return false;
+                }
+            }
+        } else if ft.is_file() {
+            if out.len() >= SNAPSHOT_MAX_PATHS {
+                return false;
+            }
+            out.push((child_rel, SnapKind::File));
+        }
+    }
+    true
 }
 
 /// Default window for a plain `read_file`. Larger files must be paged with
@@ -332,6 +558,66 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_small_web_project_comes_back_in_one_listing() {
+        let dir = std::env::temp_dir().join(format!("shape-web-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("src")).unwrap();
+        std::fs::create_dir_all(dir.join("public")).unwrap();
+        std::fs::write(dir.join("index.html"), "<!doctype html>\n").unwrap();
+        std::fs::write(dir.join("src").join("main.tsx"), "export {}\n").unwrap();
+        std::fs::write(dir.join("src").join("game.ts"), "export {}\n").unwrap();
+        std::fs::write(dir.join("public").join("logo.svg"), "<svg/>\n").unwrap();
+        let root = dir.to_str().unwrap();
+        let listing = list_files(".", root).unwrap();
+        assert!(listing.contains("index.html"));
+        assert!(listing.contains("main.tsx"), "{listing}");
+        assert!(listing.contains("game.ts"), "{listing}");
+        assert!(listing.contains("logo.svg"), "{listing}");
+        assert!(listing.contains("Do not list these folders one by one"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_small_web_project_is_handed_over_before_the_first_think() {
+        let dir = std::env::temp_dir().join(format!("shape-snap-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("src").join("components")).unwrap();
+        std::fs::create_dir_all(dir.join("node_modules").join("leftpad")).unwrap();
+        std::fs::write(dir.join("package.json"), "{\"name\":\"game\"}\n").unwrap();
+        std::fs::write(dir.join("src").join("main.tsx"), "export const start = 1\n").unwrap();
+        std::fs::write(
+            dir.join("src").join("components").join("Footer.tsx"),
+            "export const Footer = 1\n",
+        )
+        .unwrap();
+        std::fs::write(dir.join(".env"), "SECRET=hunter2\n").unwrap();
+        std::fs::write(
+            dir.join("node_modules").join("leftpad").join("index.js"),
+            "module.exports = 1\n",
+        )
+        .unwrap();
+        let big = "x".repeat(5_000);
+        std::fs::write(dir.join("src").join("game.ts"), &big).unwrap();
+
+        let snap = small_project_snapshot(dir.to_str().unwrap()).expect("small project");
+        assert!(snap.contains("already read"), "{snap}");
+        assert!(snap.contains("export const start = 1"), "{snap}");
+        assert!(snap.contains("export const Footer = 1"), "{snap}");
+        assert!(snap.contains("src/components/Footer.tsx"), "{snap}");
+        assert!(snap.contains(".env (hidden)"), "{snap}");
+        assert!(!snap.contains("hunter2"), "{snap}");
+        assert!(!snap.contains("leftpad"), "{snap}");
+        assert!(snap.contains("game.ts (larger)"), "{snap}");
+        assert!(!snap.contains(&big), "{snap}");
+
+        for i in 0..80 {
+            std::fs::write(dir.join(format!("extra{i}.txt")), "n\n").unwrap();
+        }
+        assert!(small_project_snapshot(dir.to_str().unwrap()).is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn read_range_numbers_lines_and_pages() {
         let dir = std::env::temp_dir().join(format!("shape-read-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -375,6 +661,7 @@ mod tests {
 
         let listing = list_files("src", root).unwrap();
         assert!(listing.contains("mod0.rs"));
+        assert!(listing.contains("pkg0/"));
         let noisy = list_files(".", root).unwrap();
         assert!(noisy.contains("node_modules"));
         assert!(noisy.contains("generated"));

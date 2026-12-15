@@ -14,7 +14,7 @@ pub(super) fn tool(name: &str, description: &str, parameters: Value) -> Value {
 pub(super) fn read_file() -> Value {
     tool(
         "read_file",
-        "Read the contents of a file in the project. Always call this before editing a file you have not yet seen this turn. Use start_line/end_line to page through large files (1-indexed, inclusive).",
+        "Read a project file. If this turn's small project snapshot already shows that file in full, do not read it again. Page a large file with start_line and end_line (1-indexed, inclusive).",
         json!({
             "type": "object",
             "properties": {
@@ -31,7 +31,7 @@ pub(super) fn read_file() -> Value {
 pub(super) fn list_dir() -> Value {
     tool(
         "list_dir",
-        "List the immediate entries (files and folders) of a directory.",
+        "List a directory. A small project also includes the tree beneath it, so do not list each child folder in a later turn.",
         json!({
             "type": "object",
             "properties": {
