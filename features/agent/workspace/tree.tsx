@@ -1,7 +1,5 @@
 "use client";
 
-import { ChevronDown20Regular } from "@fluentui/react-icons/headless/svg/chevron-down";
-import { ChevronRight20Regular } from "@fluentui/react-icons/headless/svg/chevron-right";
 import { Search20Regular } from "@fluentui/react-icons/headless/svg/search";
 
 
@@ -72,7 +70,7 @@ function TreeNode({
         if (query.trim() && entry.is_dir) setOpen(true);
     }, [query, entry.is_dir]);
 
-    const pad = 8 + depth * 12;
+    const pad = 12 + depth * 14;
     const mark = gitMark(statusFor(entry.path));
     const needle = query.trim().toLowerCase();
 
@@ -98,13 +96,10 @@ function TreeNode({
                 <button
                     type="button"
                     onClick={() => setOpen((v) => !v)}
-                    className="flex h-6 w-full items-center gap-1 rounded-md pr-2 text-left text-sm text-text-secondary hover:bg-panel-hover hover:text-text-primary"
+                    className="flex h-8 w-full items-center gap-2 rounded-md pr-2 text-left text-[15px] text-text-secondary hover:bg-panel-hover hover:text-text-primary"
                     style={{ paddingLeft: pad }}
                 >
-                    <Icon
-                        icon={open ? ChevronDown20Regular : ChevronRight20Regular}
-                        className="icon-sm shrink-0 text-text-muted"
-                    />
+                    <FileIcon name={entry.name} isDir isOpen={open} className="size-5 shrink-0" />
                     <span className="min-w-0 flex-1 truncate">{entry.name}</span>
                 </button>
                     </ContextMenuTrigger>
@@ -146,14 +141,14 @@ function TreeNode({
             type="button"
             onClick={() => onOpenFile(entry.path)}
             className={cn(
-                "flex h-6 w-full items-center gap-1.5 rounded-md pr-2 text-left text-sm",
+                "flex h-8 w-full items-center gap-2 rounded-md pr-2 text-left text-[15px]",
                 active
                     ? "bg-panel-active text-text-primary"
                     : "text-text-secondary hover:bg-panel-hover hover:text-text-primary",
             )}
             style={{ paddingLeft: pad }}
         >
-            <FileIcon name={entry.name} className="size-4 shrink-0" />
+            <FileIcon name={entry.name} className="size-5 shrink-0" />
             <span className={cn("min-w-0 flex-1 truncate", mark?.className)}>{entry.name}</span>
             {mark ? (
                 <span className={cn("shrink-0 text-xs font-medium", mark.className)}>{mark.letter}</span>
@@ -258,20 +253,20 @@ export function FileTree({
     return (
         <div className="box-border flex h-full min-h-0 w-full flex-col bg-sidebar">
             <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-                {hideFilter ? null : <div className="px-2 pb-1 pt-2">
-                    <div className="flex h-8 items-center gap-2 rounded-lg bg-panel-hover px-2">
+                {hideFilter ? null : <div className="px-3 pb-1 pt-2">
+                    <div className="flex h-9 items-center gap-2 rounded-full border border-border/20 bg-surface-5 px-3">
                         <Icon icon={Search20Regular} className="icon-sm shrink-0 text-text-muted" />
                         <input
                             value={query}
                             onChange={(event) => setQuery(event.target.value)}
-                            placeholder="Filter files..."
+                            placeholder="Filter files"
                             aria-label="Filter files"
-                            className="h-7 min-w-0 flex-1 bg-transparent text-sm text-text-primary outline-none placeholder:text-text-muted"
+                            className="h-8 min-w-0 flex-1 bg-transparent text-sm text-text-primary outline-none placeholder:text-text-muted"
                         />
                     </div>
                     <span className="sr-only">{title}</span>
                 </div>}
-                <div className="min-h-0 flex-1 overflow-y-auto px-1 pb-2 custom-scrollbar">
+                <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2 custom-scrollbar">
                     {error ? <div className="p-2 text-sm text-error">{error}</div> : null}
                     {shown.map((entry) => (
                         <TreeNode
