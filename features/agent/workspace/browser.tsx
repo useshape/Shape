@@ -635,9 +635,8 @@ function NewTabPage({
     }, []);
     const devUrl = getLastDevUrl();
     const tools: { kind: "files" | "graph" | "prs"; label: string; shortcut?: string }[] = [
-        { kind: "files", label: "Files", shortcut: "Ctrl+G" },
-        { kind: "graph", label: "Graph" },
-        { kind: "prs", label: "Pull requests" },
+        { kind: "files", label: "Explorer", shortcut: "Ctrl+G" },
+        { kind: "graph", label: "Commits" },
     ];
     return (
         <div className="flex h-full flex-col items-center justify-center gap-6 px-6">

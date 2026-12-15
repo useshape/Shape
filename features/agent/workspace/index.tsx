@@ -76,13 +76,13 @@ export function AgentWorkspace({
         if (kind === "plan" || kind === "file" || kind === "diff" || kind === "agents") return;
         const title =
             kind === "files"
-                ? "Files"
+                ? "Explorer"
                 : kind === "changes"
                   ? "Changes"
                   : kind === "todos"
-                    ? "Todos"
+                    ? "Tasks"
                 : kind === "graph"
-                  ? "Graph"
+                  ? "Commits"
                   : kind === "prs"
                     ? "Pull requests"
                     : kind === "browser"
@@ -318,7 +318,7 @@ export function AgentWorkspace({
                     onNew={(kind) => addTab(kind, { expand: true })}
                     onReorder={(next) => commitTabs(next, activeIdRef.current)}
                 />
-                <div className="ml-auto flex h-12 shrink-0 items-center rounded-full border border-border/20 bg-surface-5 p-1">
+                <div className="ml-auto flex h-10 shrink-0 items-center rounded-full border border-border/20 bg-surface-5 p-1">
                     <NewWorkspaceTabButton onNew={(kind) => addTab(kind, { expand: true })} />
                     {onToggle ? (
                         <ChromeIconButton plain label="Hide panel" onClick={onToggle}>

@@ -8,10 +8,10 @@ test.describe("tabs", () => {
     await app.open("/");
 
     await screen.getByRole("button", "New chat").waitFor();
-    await expect(screen.getByRole("tab", "Graph")).toBeVisible();
-    await expect(screen.getByRole("tab", "Files")).toBeVisible();
+    await expect(screen.getByRole("tab", "Commits")).toBeVisible();
+    await expect(screen.getByRole("tab", "Explorer")).toBeVisible();
 
-    await screen.getByRole("tab", "Files").tap();
+    await screen.getByRole("tab", "Explorer").tap();
     await expect(screen.getByRole("textbox", "Filter files")).toBeVisible();
     await expect(screen.getByText("Cannot read properties of undefined")).toHaveCount(0);
     await expect(screen.getByText("Couldn't read this folder.")).toBeVisible();

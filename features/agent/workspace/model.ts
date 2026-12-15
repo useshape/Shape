@@ -34,8 +34,8 @@ export function uid(prefix: string) {
 }
 
 export const DEFAULT_TABS: WorkspaceTab[] = [
-    { id: "graph", kind: "graph", title: "Graph" },
-    { id: "files", kind: "files", title: "Files" },
+    { id: "graph", kind: "graph", title: "Commits" },
+    { id: "files", kind: "files", title: "Explorer" },
 ];
 
 export function iconFor(kind: TabKind): IconGlyph {

@@ -3,7 +3,7 @@
 import { BranchRequest20Regular } from "@fluentui/react-icons/headless/svg/branch-request";
 import { Add20Regular } from "@fluentui/react-icons/headless/svg/add";
 import { Dismiss20Regular } from "@fluentui/react-icons/headless/svg/dismiss";
-import { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { arrayMove, useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import type { DragEndEvent } from "@dnd-kit/core";
@@ -43,6 +43,38 @@ import {
     subscribePrMarks,
     type PrMark,
 } from "@/features/chat/ui/prs/file-marks";
+
+/** Fade the end of a label when it does not fit. Short labels stay solid. */
+function FadingLabel({ text, fill = false }: { text: string; fill?: boolean }) {
+    const ref = useRef<HTMLSpanElement>(null);
+    const [fade, setFade] = useState(false);
+
+    useLayoutEffect(() => {
+        const el = ref.current;
+        if (!el) return;
+        const check = () => setFade(el.scrollWidth > el.clientWidth + 1);
+        check();
+        const observer = new ResizeObserver(check);
+        observer.observe(el);
+        return () => observer.disconnect();
+    }, [text]);
+
+    return (
+        <span
+            ref={ref}
+            className={cn(
+                "block min-w-0 overflow-hidden whitespace-nowrap text-center",
+                fill && "w-full",
+            )}
+            style={fade ? {
+                maskImage: "linear-gradient(to right, #000 calc(100% - 1.1rem), transparent)",
+                WebkitMaskImage: "linear-gradient(to right, #000 calc(100% - 1.1rem), transparent)",
+            } : undefined}
+        >
+            {text}
+        </span>
+    );
+}
 
 function useTabPrMark(tab: WorkspaceTab): PrMark | null {
     const marks = useSyncExternalStore(subscribePrMarks, getPrMarks, getPrMarks);
@@ -102,7 +134,7 @@ function SortableWorkspaceTab({
                     {...attributes}
                     {...listeners}
                     onClick={() => onSelect(tab.id)}
-                    className={cn(workbenchTabItemClass(isActive, isDragging), "max-w-44")}
+                    className={cn(workbenchTabItemClass(isActive, isDragging))}
                 >
                     <div className={cn(WORKBENCH_TAB_CONTENT_CLASS, isActive && WORKBENCH_TAB_CONTENT_ACTIVE_CLASS)}>
                     <div className="relative flex h-4 w-4 shrink-0 items-center justify-center">
@@ -130,7 +162,7 @@ function SortableWorkspaceTab({
                             </button>
                         ) : null}
                     </div>
-                        <span className="min-w-0 truncate text-sm">{tab.title}</span>
+                        <FadingLabel text={tab.title} />
                         {prMark ? (
                             <Icon
                                 icon={BranchRequest20Regular}
@@ -183,11 +215,10 @@ function SortableWorkspaceTab({
 }
 
 const PANE_KINDS = [
-    ["files", "Files"],
+    ["files", "Explorer"],
     ["changes", "Changes"],
-    ["todos", "Todos"],
-    ["graph", "Graph"],
-    ["prs", "Pull requests"],
+    ["todos", "Tasks"],
+    ["graph", "Commits"],
 ] as const;
 
 export function NewWorkspaceTabButton({ onNew }: { onNew: (kind: TabKind) => void }) {
@@ -196,7 +227,7 @@ export function NewWorkspaceTabButton({ onNew }: { onNew: (kind: TabKind) => voi
             <DropdownMenuTrigger asChild>
                 <button
                     type="button"
-                    className="flex size-10 shrink-0 items-center justify-center rounded-full text-text-muted hover:bg-panel-hover hover:text-text-primary"
+                    className="flex size-8 shrink-0 items-center justify-center rounded-full text-text-muted [--icon-size:14px] hover:bg-panel-hover hover:text-text-primary"
                     aria-label="New tab"
                 >
                     <Icon icon={Add20Regular} />
@@ -231,10 +262,10 @@ function DockTabs({
     className?: string;
 }) {
     return (
-        <div className={cn("flex h-12 min-w-0 flex-1 items-center gap-1.5", className)}>
+        <div className={cn("flex h-10 min-w-0 flex-1 items-center", className)}>
             <div
                 role="tablist"
-                className="flex h-12 min-w-0 flex-1 items-center rounded-full border border-border/20 bg-surface-5 p-1"
+                className="flex h-10 min-w-0 flex-1 items-center rounded-full border border-border/20 bg-surface-5 p-1"
             >
                 {tabs.length === 0 ? (
                     <input
@@ -261,7 +292,10 @@ function DockTabs({
                                         : "text-text-muted hover:text-text-primary",
                                 )}
                             >
-                                <span className="min-w-0 truncate text-center">{tab.title}</span>
+                                {tab.kind === "file" || tab.kind === "diff" ? (
+                                    <FileIcon name={tab.path || tab.title} className="mr-1.5 size-4 shrink-0" />
+                                ) : null}
+                                <FadingLabel text={tab.title} fill />
                                 <button
                                     type="button"
                                     aria-label={`Close ${tab.title}`}
