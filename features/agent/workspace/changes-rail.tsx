@@ -1,98 +1,233 @@
 "use client";
 
-import { useMemo, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import dynamic from "next/dynamic";
+import { ChevronDown20Regular } from "@fluentui/react-icons/headless/svg/chevron-down";
+import { ChevronRight20Regular } from "@fluentui/react-icons/headless/svg/chevron-right";
 import { Checkmark20Regular } from "@fluentui/react-icons/headless/svg/checkmark";
-import { Dismiss20Regular } from "@fluentui/react-icons/headless/svg/dismiss";
+import { Search20Regular } from "@fluentui/react-icons/headless/svg/search";
 import { Icon } from "@/components/ui/icon";
+import { FileIcon } from "@/components/ui/file-icon";
+import { Checkmark } from "@/components/ui/checkmark";
 import { countChangedLines } from "@/lib/ui/diff-count";
-import { openProjectFile } from "@/lib/window/open-project-file";
-import { resolveProjectFilePath } from "@/lib/path/utils";
-import { getProjectPath } from "@/lib/backend";
+import { commands, type GitFileParams } from "@/lib/backend";
+import { discoverGitRepos, pickDefaultRepo } from "@/lib/git/repos";
+import { notify } from "@/features/notifications";
+import {
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuTrigger,
+} from "@/components/ui/dropdown";
 import { CommitMenu } from "./commit-menu";
 import { getReviewSnapshot, subscribeReview } from "./review-store";
 
-/** Agent edits and the git changes control, in the right panel. */
+const ChangeDiff = dynamic(
+    () => import("./change-diff").then((mod) => mod.ChangeDiff),
+    { ssr: false },
+);
+
+function statusLabel(status: string) {
+    if (status === "A" || status === "U" || status === "?") return "Created";
+    if (status === "D") return "Deleted";
+    return "Modified";
+}
+
+/** Git changes for the open folder, with stage controls on the page. */
 export function ChangesRail({ projectPath }: { projectPath: string }) {
     const review = useSyncExternalStore(subscribeReview, getReviewSnapshot, getReviewSnapshot);
     const edits = review.edits;
-    const rows = useMemo(
-        () => edits.map((edit) => ({ ...edit, ...countChangedLines(edit.original, edit.replacement) })),
-        [edits],
-    );
+    const [repo, setRepo] = useState<string | null>(null);
+    const [branch, setBranch] = useState("");
+    const [branches, setBranches] = useState<string[]>([]);
+    const [files, setFiles] = useState<GitFileParams[]>([]);
+    const [query, setQuery] = useState("");
+    const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+    const [composing, setComposing] = useState(false);
+
+    const refresh = useCallback(async () => {
+        try {
+            const repos = await discoverGitRepos(projectPath);
+            const path = pickDefaultRepo(projectPath, repos);
+            setRepo(path);
+            if (!path) {
+                setFiles([]);
+                setBranch("");
+                setBranches([]);
+                return;
+            }
+            const [list, current, names] = await Promise.all([
+                commands.gitStatus(path),
+                commands.gitCurrentBranch(path).catch(() => ""),
+                commands.gitBranches(path).catch(() => [] as string[]),
+            ]);
+            setFiles(list);
+            setBranch(current || "");
+            setBranches(names);
+        } catch {
+            setRepo(null);
+            setFiles([]);
+        }
+    }, [projectPath]);
+
+    useEffect(() => {
+        void refresh();
+        const on = () => void refresh();
+        window.addEventListener("shape-git-refresh", on);
+        return () => window.removeEventListener("shape-git-refresh", on);
+    }, [refresh]);
+
+    const rows = useMemo(() => {
+        const needle = query.trim().toLowerCase();
+        const seen = new Set<string>();
+        const list = files.map((file) => {
+            const path = file.path.replace(/\\/g, "/");
+            seen.add(path);
+            const edit = edits.find((item) => item.file.replace(/\\/g, "/") === path);
+            const counts = edit ? countChangedLines(edit.original, edit.replacement) : { add: 0, del: 0 };
+            return { path, file, edit, ...counts, status: statusLabel(file.status), staged: file.staged };
+        });
+        for (const edit of edits) {
+            const path = edit.file.replace(/\\/g, "/");
+            if (seen.has(path)) continue;
+            const counts = countChangedLines(edit.original, edit.replacement);
+            list.push({
+                path,
+                file: undefined,
+                edit,
+                ...counts,
+                status: !edit.original ? "Created" : !edit.replacement ? "Deleted" : "Modified",
+                staged: false,
+            });
+        }
+        return needle ? list.filter((row) => row.path.toLowerCase().includes(needle)) : list;
+    }, [files, edits, query]);
+
+    const added = rows.reduce((sum, row) => sum + row.add, 0);
+
+    const toggleStage = async (row: (typeof rows)[number]) => {
+        if (!repo || !row.file) return;
+        try {
+            if (row.staged) await commands.gitUnstage(repo, row.file.path);
+            else await commands.gitStage(repo, row.file.path);
+            window.dispatchEvent(new Event("shape-git-refresh"));
+        } catch (err) {
+            notify.gitError(err);
+        }
+    };
+
+    const switchBranch = async (name: string) => {
+        if (!repo || name === branch) return;
+        try {
+            await commands.gitSwitchBranch(repo, name);
+            window.dispatchEvent(new Event("shape-git-refresh"));
+        } catch (err) {
+            notify.gitError(err);
+        }
+    };
+
     return (
-        <div className="flex h-full min-h-0 flex-col">
-            <div className="flex items-center justify-between gap-2 px-3 py-2">
-                <span className="px-1 text-sm text-text-muted">
-                    {rows.length === 1 ? "1 file" : `${rows.length} files`}
-                </span>
+        <div className="flex h-full min-h-0 flex-col bg-panel">
+            <div className="flex shrink-0 items-center gap-2 px-3 py-2">
+                {composing ? null : (
+                    <>
+                        <span className="text-sm text-text-primary">Uncommitted</span>
+                        {added > 0 ? <span className="tabular-nums text-sm text-success">+{added}</span> : null}
+                        <DropdownMenu>
+                            <DropdownMenuTrigger asChild>
+                                <button
+                                    type="button"
+                                    className="flex h-8 items-center gap-1 rounded-full border border-border/20 bg-surface-5 px-3 text-sm text-text-primary"
+                                >
+                                    <span className="max-w-28 truncate">{branch || "Branch"}</span>
+                                    <Icon icon={ChevronDown20Regular} className="icon-sm text-text-muted" />
+                                </button>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="start" className="min-w-64 p-1">
+                                {(branches.length > 0 ? branches : branch ? [branch] : []).map((name) => (
+                                    <button
+                                        key={name}
+                                        type="button"
+                                        className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left hover:bg-panel-hover"
+                                        onClick={() => void switchBranch(name)}
+                                    >
+                                        <span className="min-w-0 flex-1">
+                                            <span className="block truncate text-sm text-text-primary">{name}</span>
+                                            <span className="block text-xs text-text-muted">
+                                                {name === branch ? "Checked out" : "Switch"}
+                                            </span>
+                                        </span>
+                                        {name === branch ? <Icon icon={Checkmark20Regular} className="text-text-primary" /> : null}
+                                    </button>
+                                ))}
+                            </DropdownMenuContent>
+                        </DropdownMenu>
+                    </>
+                )}
                 <CommitMenu
                     projectPath={projectPath}
                     edits={edits}
+                    label="Commit Changes"
+                    onComposingChange={setComposing}
                     onAcceptAll={() => getReviewSnapshot().onAcceptAll?.()}
                     onRejectAll={() => getReviewSnapshot().onRejectAll?.()}
                     onAccept={(id) => getReviewSnapshot().onAccept?.(id)}
                     onReject={(id) => getReviewSnapshot().onReject?.(id)}
                 />
             </div>
+            <div className="px-3 pb-2">
+                <div className="flex h-9 items-center gap-2 rounded-full border border-border/20 bg-surface-5 px-3">
+                    <Icon icon={Search20Regular} className="icon-sm shrink-0 text-text-muted" />
+                    <input
+                        value={query}
+                        onChange={(event) => setQuery(event.target.value)}
+                        placeholder="Filter files"
+                        aria-label="Filter files"
+                        className="h-8 min-w-0 flex-1 bg-transparent text-sm text-text-primary outline-none placeholder:text-text-muted"
+                    />
+                </div>
+            </div>
             {rows.length > 0 ? (
-                <ul className="min-h-0 flex-1 overflow-y-auto px-1 pb-2">
-                    {rows.map((edit) => {
-                        const fileName = edit.file.split(/[\\/]/).pop() || edit.file;
+                <div className="min-h-0 flex-1 overflow-y-auto px-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                    {rows.map((row) => {
+                        const open = !collapsed[row.path];
+                        const name = row.path.split("/").pop() || row.path;
                         return (
-                            <li key={edit.id}>
-                                <button
-                                    type="button"
-                                    className="flex w-full items-center gap-2 rounded-md px-2 py-1 text-left text-sm hover:bg-panel-hover"
-                                    onClick={() => {
-                                        const resolved = resolveProjectFilePath(edit.file, getProjectPath());
-                                        void openProjectFile(edit.file, fileName).then((ok) => {
-                                            if (!ok) return;
-                                            window.setTimeout(() => {
-                                                window.dispatchEvent(new CustomEvent("shape-editor-preview-diff", {
-                                                    detail: {
-                                                        path: resolved,
-                                                        original: edit.original,
-                                                        replacement: edit.replacement,
-                                                    },
-                                                }));
-                                            }, 150);
-                                        });
-                                    }}
-                                >
-                                    <span className="min-w-0 flex-1 truncate text-text-primary">{fileName}</span>
-                                    <span className="shrink-0 tabular-nums text-xs">
-                                        {edit.add > 0 ? <span className="text-success">+{edit.add}</span> : null}
-                                        {edit.del > 0 ? <span className="text-error"> -{edit.del}</span> : null}
-                                    </span>
-                                    {review.onAccept ? (
-                                        <span
-                                            role="button"
-                                            className="text-text-muted hover:text-success"
-                                            onClick={(event) => {
-                                                event.stopPropagation();
-                                                getReviewSnapshot().onAccept?.(edit.id);
-                                            }}
-                                        >
-                                            <Icon icon={Checkmark20Regular} />
-                                        </span>
-                                    ) : null}
-                                    {review.onReject ? (
-                                        <span
-                                            role="button"
-                                            className="text-text-muted hover:text-error"
-                                            onClick={(event) => {
-                                                event.stopPropagation();
-                                                getReviewSnapshot().onReject?.(edit.id);
-                                            }}
-                                        >
-                                            <Icon icon={Dismiss20Regular} />
-                                        </span>
-                                    ) : null}
-                                </button>
-                            </li>
+                            <section key={`${row.path}-${row.staged ? "s" : "w"}`}>
+                                <div className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-panel-hover">
+                                    <button
+                                        type="button"
+                                        className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                                        onClick={() => setCollapsed((current) => ({ ...current, [row.path]: open }))}
+                                    >
+                                        <Icon
+                                            icon={open ? ChevronDown20Regular : ChevronRight20Regular}
+                                            className="icon-sm shrink-0 text-text-muted"
+                                        />
+                                        <FileIcon name={name} className="size-4 shrink-0" />
+                                        <span className="min-w-0 flex-1 truncate text-text-primary">{row.path}</span>
+                                    </button>
+                                    {row.add > 0 ? <span className="shrink-0 tabular-nums text-success">+{row.add}</span> : null}
+                                    {row.del > 0 ? <span className="shrink-0 tabular-nums text-error">-{row.del}</span> : null}
+                                    <span className="shrink-0 text-text-muted">{row.status}</span>
+                                    <Checkmark
+                                        checked={row.staged}
+                                        disabled={!row.file}
+                                        onCheckedChange={() => void toggleStage(row)}
+                                    />
+                                </div>
+                                {open && row.edit ? (
+                                    <div className="border-t border-border-subtle">
+                                        <ChangeDiff
+                                            path={row.path}
+                                            original={row.edit.original}
+                                            replacement={row.edit.replacement}
+                                        />
+                                    </div>
+                                ) : null}
+                            </section>
                         );
                     })}
-                </ul>
+                </div>
             ) : (
                 <p className="px-4 py-3 text-sm text-text-muted">No file changes</p>
             )}

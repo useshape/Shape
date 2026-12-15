@@ -5,6 +5,7 @@ import { Checkmark20Regular } from "@fluentui/react-icons/headless/svg/checkmark
 import { Dismiss20Regular } from "@fluentui/react-icons/headless/svg/dismiss";
 import { Branch20Regular } from "@fluentui/react-icons/headless/svg/branch";
 import { ChevronDown20Regular } from "@fluentui/react-icons/headless/svg/chevron-down";
+import { MoreHorizontal20Regular } from "@fluentui/react-icons/headless/svg/more-horizontal";
 
 
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
@@ -258,6 +259,8 @@ export function CommitMenu({
     onRejectAll,
     onAccept,
     onReject,
+    label,
+    onComposingChange,
 }: {
     projectPath: string;
     edits?: { id: string; file: string; original: string; replacement: string }[];
@@ -265,6 +268,8 @@ export function CommitMenu({
     onRejectAll?: () => void;
     onAccept?: (id: string) => void;
     onReject?: (id: string) => void;
+    label?: string;
+    onComposingChange?: (open: boolean) => void;
 }) {
     const [repo, setRepo] = useState<string | null>(null);
     const [files, setFiles] = useState<GitFileParams[]>([]);
@@ -280,6 +285,7 @@ export function CommitMenu({
     const [branch, setBranch] = useState("");
     const [publishOpen, setPublishOpen] = useState(false);
     const [menuOpen, setMenuOpen] = useState(false);
+    const [composing, setComposing] = useState(false);
     const [setupOpen, setSetupOpen] = useState(false);
     const github = useGitHubAuth();
 
@@ -616,6 +622,137 @@ export function CommitMenu({
         }
     };
 
+    const githubMenu = (
+        <DropdownMenuContent align="end" className="min-w-52">
+            <DropdownMenuItem disabled={busy || !lastMessage} onSelect={amend}>Amend last commit</DropdownMenuItem>
+            <DropdownMenuItem
+                disabled={busy || files.every((file) => !file.staged)}
+                onSelect={() => {
+                    const staged = files.filter((file) => file.staged).map((file) => file.path);
+                    void commitPaths(staged, messageBody());
+                }}
+            >
+                Commit staged
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem disabled={files.length === 0 || busy} onSelect={() => void stageAll()}>Stage all</DropdownMenuItem>
+            <DropdownMenuItem disabled={busy || !repo} onSelect={() => void runGit("Unstaged", () => commands.gitUnstageAll(repo!))}>Unstage all</DropdownMenuItem>
+            <DropdownMenuItem disabled={files.length === 0 || busy} onSelect={() => void discardAll()}>Discard all changes</DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem disabled={!hasRemote || busy} onSelect={() => void runGit("Fetched", () => commands.gitFetch(repo!))}>Fetch</DropdownMenuItem>
+            <DropdownMenuItem disabled={!hasRemote || busy} onSelect={() => void runGit("Pulled", () => commands.gitPull(repo!))}>Pull{behind > 0 ? ` (${behind})` : ""}</DropdownMenuItem>
+            <DropdownMenuItem disabled={!hasRemote || busy} onSelect={() => void push()}>Push{ahead > 0 ? ` (${ahead})` : ""}</DropdownMenuItem>
+            <DropdownMenuItem disabled={!hasRemote || busy} onSelect={() => void runGit("Synced", () => commands.gitSync(repo!))}>Sync</DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem disabled={files.length === 0 || busy} onSelect={() => void runGit("Stashed", () => commands.gitStashSave(repo!, title.trim() || "WIP", true))}>Stash changes</DropdownMenuItem>
+            <DropdownMenuItem disabled={busy || !repo} onSelect={() => void runGit("Stash applied", () => commands.gitStashPop(repo!, 0))}>Pop stash</DropdownMenuItem>
+            <DropdownMenuItem disabled={busy} onSelect={() => void createBranch()}>New branch{branch ? ` from ${branch}` : ""}</DropdownMenuItem>
+            <DropdownMenuItem disabled={!repo || busy || hasRemote} onSelect={() => setPublishOpen(true)}>Publish to GitHub</DropdownMenuItem>
+        </DropdownMenuContent>
+    );
+
+    if (label && composing) {
+        return (
+            <>
+            <div className="flex min-w-0 w-full flex-1 items-center gap-1">
+                <input
+                    value={title}
+                    placeholder="Message"
+                    disabled={busy}
+                    onChange={(event) => setTitle(event.target.value)}
+                    onKeyDown={(event) => {
+                        if (event.key === "Enter") {
+                            event.preventDefault();
+                            commitAll();
+                        }
+                        if (event.key === "Escape") {
+                            setComposing(false);
+                            onComposingChange?.(false);
+                        }
+                    }}
+                    className="h-9 min-w-0 flex-1 rounded-full bg-surface-5 px-3 text-sm text-text-primary outline-none placeholder:text-text-muted"
+                />
+                <GenerateStarButton
+                    placement="inline"
+                    loading={busy}
+                    disabled={files.length === 0}
+                    onClick={() => void suggest()}
+                />
+                <Button
+                    variant="default"
+                    size="sm"
+                    className="h-9 shrink-0 rounded-full px-3"
+                    disabled={busy || Boolean(repo && !title.trim())}
+                    onClick={() => {
+                        if (!repo) {
+                            setSetupOpen(true);
+                            return;
+                        }
+                        commitAll();
+                    }}
+                >
+                    Commit
+                </Button>
+            </div>
+            <PublishRepoDialog
+                open={publishOpen}
+                repo={repo}
+                githubUser={github.loggedIn ? github.username : null}
+                onClose={() => setPublishOpen(false)}
+                onPublished={() => {
+                    setPublishOpen(false);
+                    void refresh();
+                }}
+            />
+            <GitSetupPick open={setupOpen} onOpenChange={setSetupOpen} projectPath={projectPath} />
+            </>
+        );
+    }
+
+    if (label) {
+        return (
+            <>
+            <div className="ml-2 flex items-center gap-1">
+                <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                        <button
+                            type="button"
+                            aria-label="GitHub options"
+                            className="flex size-8 items-center justify-center rounded-full text-text-muted hover:bg-panel-hover hover:text-text-primary"
+                        >
+                            <Icon icon={MoreHorizontal20Regular} />
+                        </button>
+                    </DropdownMenuTrigger>
+                    {githubMenu}
+                </DropdownMenu>
+                <Button
+                    variant="ghost"
+                    size="sm"
+                    disabled={busy}
+                    className="h-9 rounded-full bg-white px-3 text-background"
+                    onClick={() => {
+                        setComposing(true);
+                        onComposingChange?.(true);
+                    }}
+                >
+                    <span>{label}</span>
+                </Button>
+            </div>
+            <PublishRepoDialog
+                open={publishOpen}
+                repo={repo}
+                githubUser={github.loggedIn ? github.username : null}
+                onClose={() => setPublishOpen(false)}
+                onPublished={() => {
+                    setPublishOpen(false);
+                    void refresh();
+                }}
+            />
+            <GitSetupPick open={setupOpen} onOpenChange={setSetupOpen} projectPath={projectPath} />
+            </>
+        );
+    }
+
     return (
         <>
         <DropdownMenu
@@ -634,20 +771,20 @@ export function CommitMenu({
         >
             <DropdownMenuTrigger asChild>
                 <Button
-                    variant="ghost"
-                    size="sm"
-                    disabled={busy}
-                    className="group/changes px-1.5 text-sm font-normal text-text-muted hover:bg-panel-hover hover:text-text-primary"
-                >
-                    <span>Changes</span>
-                    {totals.plus > 0 ? <span className="tabular-nums text-success">+{totals.plus}</span> : null}
-                    {totals.minus > 0 ? <span className="tabular-nums text-error">−{totals.minus}</span> : null}
-                    <span
-                        className="inline-flex w-0 shrink-0 items-center justify-end overflow-hidden opacity-0 transition-[width,opacity] duration-150 group-hover/changes:ml-1 group-hover/changes:w-4 group-hover/changes:opacity-100 group-data-[state=open]/changes:ml-1 group-data-[state=open]/changes:w-4 group-data-[state=open]/changes:opacity-100"
+                        variant="ghost"
+                        size="sm"
+                        disabled={busy}
+                        className="group/changes px-1.5 text-sm font-normal text-text-muted hover:bg-panel-hover hover:text-text-primary"
                     >
-                        <Icon icon={ChevronDown20Regular} className="icon-md" />
-                    </span>
-                </Button>
+                        <span>Changes</span>
+                        {totals.plus > 0 ? <span className="tabular-nums text-success">+{totals.plus}</span> : null}
+                        {totals.minus > 0 ? <span className="tabular-nums text-error">−{totals.minus}</span> : null}
+                        <span
+                            className="inline-flex w-0 shrink-0 items-center justify-end overflow-hidden opacity-0 transition-[width,opacity] duration-150 group-hover/changes:ml-1 group-hover/changes:w-4 group-hover/changes:opacity-100 group-data-[state=open]/changes:ml-1 group-data-[state=open]/changes:w-4 group-data-[state=open]/changes:opacity-100"
+                        >
+                            <Icon icon={ChevronDown20Regular} className="icon-md" />
+                        </span>
+                    </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-[370px]">
                 <div
@@ -807,7 +944,15 @@ export function CommitMenu({
                                             ));
                                         }} />
                                         <FileIcon name={name} className="size-4 shrink-0" />
-                                        <span className="min-w-0 flex-1 truncate text-text-primary">{name}</span>
+                                        <span
+                                            className="min-w-0 flex-1 overflow-hidden whitespace-nowrap text-text-primary"
+                                            style={{
+                                                maskImage: "linear-gradient(to right, #000 80%, transparent)",
+                                                WebkitMaskImage: "linear-gradient(to right, #000 80%, transparent)",
+                                            }}
+                                        >
+                                            {name}
+                                        </span>
                                     </button>
                                     <span className="shrink-0 tabular-nums text-sm">
                                         {row.plus > 0 ? <span className="text-success">+{row.plus}</span> : null}
