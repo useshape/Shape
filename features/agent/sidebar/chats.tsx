@@ -165,6 +165,7 @@ function ChatRow({
     path,
     active,
     unread,
+    when,
     color,
     edge = "none",
     selecting = false,
@@ -177,6 +178,7 @@ function ChatRow({
     path: string;
     active: boolean;
     unread: boolean;
+    when?: string;
     color: ChatColor | null;
     /** Where this row sits inside a collection stack. */
     edge?: "none" | "only" | "first" | "mid" | "last";
@@ -333,7 +335,7 @@ function ChatRow({
                                             />
                                         </span>
                                     </span>
-                                    <span className="block min-w-0 flex-1 truncate text-sm font-normal text-text-primary">
+                                    <span className={cn("block min-w-0 flex-1 truncate text-sm text-text-primary", unread ? "font-medium" : "font-normal")}>
                                         <RevealName text={title} appear={fresh} />
                                     </span>
                                 </button>
@@ -345,8 +347,8 @@ function ChatRow({
                                             <span />
                                         </span>
                                     ) : null}
-                                    {unread ? (
-                                        <span className="size-2 shrink-0 rounded-full bg-accent" aria-label="Unread" />
+                                    {when ? (
+                                        <span className="shrink-0 text-xs tabular-nums text-text-muted">{when}</span>
                                     ) : null}
                                 </span>
                                 <span className="flex shrink-0 items-center">
@@ -390,11 +392,23 @@ function ChatRow({
     );
 }
 
+function chatAge(timestamp: number | undefined): { bucket: string; label: string } {
+    const ms = !timestamp ? Date.now() : timestamp < 1e12 ? timestamp * 1000 : timestamp;
+    const hours = Math.max(0, (Date.now() - ms) / 36e5);
+    const days = hours / 24;
+    if (hours < 24) return { bucket: "Today", label: `${Math.max(1, Math.round(hours))}h` };
+    if (days < 2) return { bucket: "Yesterday", label: "1d" };
+    if (days < 7) return { bucket: "Last 7 Days", label: `${Math.round(days)}d` };
+    if (days < 30) return { bucket: "Last 30 Days", label: `${Math.round(days)}d` };
+    return { bucket: "Older", label: `${Math.max(1, Math.round(days / 30))}mo` };
+}
+
 function SessionRow({
     chat,
     projectPath,
     activeId,
     unread,
+    when,
     color,
     edge = "none",
     selecting,
@@ -406,6 +420,7 @@ function SessionRow({
     projectPath: string;
     activeId: string | null;
     unread: boolean;
+    when: string;
     color: ChatColor | null;
     edge?: "none" | "only" | "first" | "mid" | "last";
     selecting: boolean;
@@ -420,6 +435,7 @@ function SessionRow({
             path={chat.project_path || projectPath}
             active={chat.id === activeId}
             unread={unread}
+            when={when}
             color={color}
             edge={edge}
             selecting={selecting}
@@ -595,6 +611,7 @@ export function ChatList({
         projectPath: project_path || "",
         activeId,
         unread: mockOn ? mockChatIsUnread(chat.id) : unreadIds.has(chat.id),
+        when: chatAge(chat.timestamp).label,
         color: null as ChatColor | null,
         edge: "none" as const,
         selecting: selectedIds.length > 0,
@@ -611,10 +628,21 @@ export function ChatList({
         );
     };
 
+    const sections = useMemo(() => {
+        const order = ["Today", "Yesterday", "Last 7 Days", "Last 30 Days", "Older"];
+        const groups = new Map<string, typeof filtered>();
+        for (const chat of filtered) {
+            const bucket = chatAge(chat.timestamp).bucket;
+            const list = groups.get(bucket) ?? [];
+            list.push(chat);
+            groups.set(bucket, list);
+        }
+        return order.filter((name) => groups.has(name)).map((name) => ({ name, chats: groups.get(name)! }));
+    }, [filtered]);
+
     return (
-        <div className="flex min-h-0 flex-1 flex-col">
-            <div className="flex items-center justify-between pl-3 pr-1 pb-1 pt-3">
-                <span className="text-sm font-regular text-text-muted">Sessions</span>
+        <div className="group/sessions flex min-h-0 flex-1 flex-col">
+            <div className="flex h-9 items-center justify-end pl-3 pr-1 opacity-0 transition-opacity group-hover/sessions:opacity-100">
                 <div className="flex items-center">
                     <HeaderIconBtn label="Search" onClick={openCommandPalette}>
                         <Icon icon={Search20Regular} />
@@ -672,8 +700,13 @@ export function ChatList({
                     </button>
                 ) : (
                     <div className="relative flex flex-col">
-                        {filtered.map((chat) => (
-                            <SessionRow key={chat.id} {...rowProps(chat)} />
+                        {sections.map((section) => (
+                            <div key={section.name} className="mb-2">
+                                <div className="px-2 pb-1 pt-2 text-xs text-text-muted">{section.name}</div>
+                                {section.chats.map((chat) => (
+                                    <SessionRow key={chat.id} {...rowProps(chat)} />
+                                ))}
+                            </div>
                         ))}
                     </div>
                 )}
