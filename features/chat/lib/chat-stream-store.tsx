@@ -701,7 +701,14 @@ export function ChatStreamProvider({ children }: { children: React.ReactNode }) 
                 }
                 replaceLiveSessionIds(liveTurnsRef.current.keys());
                 setChatGenerating(NEW_CHAT_TAB_ID, false);
-                const shown = !!conversationId && viewingIdRef.current === conversationId;
+                const viewing = viewingIdRef.current;
+                const shown = !!conversationId && (
+                    viewing === conversationId || isPlaceholderView(viewing)
+                );
+                if (shown && conversationId && isPlaceholderView(viewing)) {
+                    viewingIdRef.current = conversationId;
+                    displayedForRef.current = conversationId;
+                }
                 if (!shown) {
                     if (conversationId) {
                         void import("@/lib/sidebar/chat-list-meta").then(({ markChatUnread }) => {
@@ -757,20 +764,35 @@ export function ChatStreamProvider({ children }: { children: React.ReactNode }) 
                     return;
                 }
                 setMessages((prev) => {
-                    const latest = prev[prev.length - 1];
-                    if (!latest || latest.role !== "assistant") return prev;
-                    const updated = [...prev];
+                    const snap = conversationId ? snapshotsRef.current.get(conversationId) : undefined;
+                    const base = prev.some((message) => message.role === "assistant") ? prev : (snap ?? prev);
+                    const latest = base[base.length - 1];
+                    if (!latest || latest.role !== "assistant") {
+                        if (typeof content === "string" && content.length > 0) {
+                            return [
+                                ...base,
+                                {
+                                    role: "assistant" as const,
+                                    content,
+                                    timestamp: Date.now() / 1000,
+                                    stats: stats ?? undefined,
+                                    model,
+                                },
+                            ];
+                        }
+                        return base;
+                    }
+                    const updated = [...base];
                     updated[updated.length - 1] = {
                         ...latest,
                         content: typeof content === "string" && content.length > 0 ? content : latest.content,
                         stats: stats ?? latest.stats,
                         model: model ?? latest.model,
                     };
-                    // After applying a chosen design concept, remove the temp React sandbox.
-                    const priorUser = prev
+                    const priorUser = base
                         .slice(0, -1)
                         .reverse()
-                        .find((m) => m.role === "user");
+                        .find((message) => message.role === "user");
                     if (
                         !error &&
                         (priorUser?.content?.includes("Selected design concept") ||

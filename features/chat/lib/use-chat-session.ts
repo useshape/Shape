@@ -737,6 +737,26 @@ export function useChatSession() {
                 if (!isPlaceholderView(viewAtStart) && conversationIdRef.current !== viewAtStart) return;
                 if (!isPlaceholderView(viewAtStart) && viewAtStart && convId !== viewAtStart) return;
 
+                const listed = convId ? convs.find((chat) => chat.id === convId) : undefined;
+                const foreignFolder = Boolean(
+                    listed
+                    && storePath
+                    && listed.project_path
+                    && listed.project_path !== storePath
+                    && !isLoadingRef.current,
+                );
+                if (foreignFolder) {
+                    setRecentConvs(convs);
+                    setMessages([]);
+                    setConversationId(null);
+                    setChatTitle("");
+                    await commands.newChat(storePath ?? undefined);
+                    const fresh = await commands.getCurrentConversationId();
+                    setConversationId(fresh || null);
+                    setCurrentConversationId(fresh || null);
+                    return;
+                }
+
                 setRecentConvs(convs);
                 setChatTitle(title);
                 setConversationId(convId);
