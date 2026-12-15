@@ -128,6 +128,8 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
     let mut denied_paths: HashSet<String> = HashSet::new();
     let mut call_counts: HashMap<String, usize> = HashMap::new();
     let mut premature_nudged = false;
+    let mut plan_nudged = false;
+    let mut saved_plan = false;
     let mut saw_concrete_check = false;
     let mut scope_blocks = 0usize;
     let mut edited_files: Vec<String> = Vec::new();
@@ -611,8 +613,25 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
                 }));
                 continue;
             }
+            if !saved_plan
+                && !plan_nudged
+                && crate::agent::decide::wants_plan_document(&request)
+                && !config.cancel.is_cancelled()
+            {
+                plan_nudged = true;
+                logging::info("chat", "Plan was written as chat — requiring save_plan");
+                config.api_messages.push(json!({
+                    "role": "user",
+                    "content": "That prose is not the plan. Call save_plan now with the full plan. Do not create a markdown file. Do not stop until save_plan has run.",
+                }));
+                continue;
+            }
             ended_with_text_completion = !content.is_empty();
             break;
+        }
+
+        if outcome.tool_calls.iter().any(|call| call.name == "save_plan") {
+            saved_plan = true;
         }
 
         let tool_calls = outcome.tool_calls;

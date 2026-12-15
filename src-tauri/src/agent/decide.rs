@@ -184,7 +184,14 @@ pub fn decide(
 /// Wording is the intent (a plan, and not "then build it"), not a fixed sentence.
 pub fn wants_plan_document(message: &str) -> bool {
     let t = message.trim().to_ascii_lowercase();
-    if t.contains("plan the test") || t.contains("plan to ") || t.contains("plan on ") {
+    if t.contains("plan the test") {
+        return false;
+    }
+    // "I plan to ship" is a future tense. "Make me a plan to add…" is a plan.
+    let future_intent = (t.contains("plan to ") || t.contains("plan on "))
+        && !t.contains("a plan")
+        && !t.contains("the plan");
+    if future_intent {
         return false;
     }
     if !t.contains("plan") {
@@ -328,6 +335,9 @@ mod tests {
             "Give me a short plan for the rename and don't make the change"
         ));
         assert!(!wants_plan_document("I plan to ship this tomorrow"));
+        assert!(wants_plan_document(
+            "make me a plan to add a html file to the repo"
+        ));
         assert!(wants_adversarial_review("What's wrong with this file? Look for bugs."));
         assert!(!wants_adversarial_review("Add a hello file"));
     }

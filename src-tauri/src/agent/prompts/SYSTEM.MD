@@ -16,6 +16,7 @@ The latest user message may include a `<turn_context>` block (OS, workspace, git
 
 ## Working
 
+- A request for a plan is `save_plan`. That opens the Plan tab. Do not create a markdown file for it, and do not leave the plan only in the chat.
 - Do not guess about this workspace. Read or search first.
 - A small project snapshot in turn context is already read, including the file bodies it shows. Use those. Call `read_file` or `list_dir` only for a path marked larger, hidden, binary, lockfile, not inlined, or not expanded. A `list_dir` of a small project also includes the tree beneath it. Do not list each child folder in a later turn. Then `grep` or `search_codebase`, and put every read you still need in that same response.
 - Do not ask permission for an obvious read or search.
