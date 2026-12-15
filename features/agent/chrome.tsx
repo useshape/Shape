@@ -43,12 +43,12 @@ export function GetPlusButton({ className }: { className?: string }) {
 function chromeChipClass(shape: "icon" | "pill", collapsed?: boolean) {
     return cn(
         "rounded-full bg-surface-5 border border-border/20",
-        shape === "pill" && "pointer-events-auto flex h-12 items-center overflow-hidden px-3",
+        shape === "pill" && "pointer-events-auto flex h-10 items-center overflow-hidden px-3",
         shape === "icon" && [
             "flex shrink-0 items-center justify-center text-text-muted press-spring",
             "hover:bg-panel-hover hover:text-text-primary",
             "disabled:pointer-events-none disabled:text-text-disabled",
-            collapsed ? "size-9" : "size-12",
+            collapsed ? "size-9 [--icon-size:14px]" : "size-10 [--icon-size:16px]",
         ],
     );
 }
@@ -91,7 +91,7 @@ export function ChromeIconButton({
                 onClick={onClick}
                 className={cn(
                     plain
-                        ? "flex size-10 shrink-0 items-center justify-center rounded-full text-text-muted press-spring hover:bg-panel-hover hover:text-text-primary disabled:pointer-events-none disabled:text-text-disabled"
+                        ? "flex size-8 shrink-0 items-center justify-center rounded-full text-text-muted press-spring [--icon-size:14px] hover:bg-panel-hover hover:text-text-primary disabled:pointer-events-none disabled:text-text-disabled"
                         : chromeChipClass("icon", collapsed),
                     active && "text-text-primary",
                 )}
@@ -141,7 +141,7 @@ export function AgentChrome({
     ) : null;
     return (
         <div
-            className="relative z-30 flex h-titlebar shrink-0 items-stretch overflow-hidden bg-transparent transition-[padding] duration-[420ms] ease-[cubic-bezier(0.16,1,0.3,1)]"
+            className="relative z-30 flex h-titlebar shrink-0 items-stretch overflow-hidden bg-transparent"
             data-tauri-drag-region
             data-chrome-leading="false"
             style={macos ? { paddingLeft: sidebarOpen ? 0 : "var(--traffic-lights-inset)" } : undefined}
@@ -150,7 +150,7 @@ export function AgentChrome({
                 <div
                     data-sidebar-peek-toggle=""
                     className={cn(
-                        "relative z-10 flex h-full shrink-0 items-center justify-center overflow-hidden transition-[width,opacity,padding] duration-[420ms] ease-[cubic-bezier(0.16,1,0.3,1)]",
+                        "relative z-10 flex h-full shrink-0 items-center justify-center overflow-hidden",
                         sidebarOpen ? "w-0 p-0 opacity-0" : "w-16 opacity-100",
                     )}
                     data-no-drag

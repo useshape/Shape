@@ -21,7 +21,7 @@ import { useOverlayRoot } from "@/lib/ui/overlay-root";
 const itemClasses =
     "group relative flex cursor-default select-none items-center gap-2 rounded-md px-2 py-1 text-sm outline-none transition-[background-color,color] duration-[var(--transition-fast)] ease-[var(--ease-out)] focus:bg-panel-hover focus:text-text-primary data-disabled:pointer-events-none data-disabled:opacity-50";
 const containerClasses =
-    "shape-popover-content pointer-events-auto z-dropdown overflow-hidden squircle-2xl border border-border-secondary bg-sidebar text-text-primary shadow-md";
+    "shape-popover-content pointer-events-auto z-dropdown overflow-hidden squircle-2xl border border-border-secondary bg-surface-5 text-text-primary shadow-md";
 const shortcutClasses =
     "ml-auto shrink-0 pr-1 text-sm text-text-muted group-focus:text-text-primary";
 /** Inset so rows and the panel sit off the edges. */

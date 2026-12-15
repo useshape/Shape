@@ -12,12 +12,12 @@
   --surface-2: #1b1b1b;
   --surface-3: #202020;
   --surface-4: #1F1F1F;
-  --surface-5: rgb(41, 41, 41);
+  --surface-5: #202020;
   --settings-card: #2a2a2a;
 
   /* ── Role surfaces (Cursor-like: chrome recessed, canvas elevated) ── */
   --chrome: #1b1b1b;
-  --sidebar: #1b1b1b;
+  --sidebar: #181818;
   --editor: #1a1a1a;
   --base: #f2f2f2;
 
@@ -42,9 +42,9 @@
   --text-active: #ffffff;
 
   /* ── Borders / stroke ──────────────────────────────────── */
-  --border: rgba(255, 255, 255, 0.068);
-  --border-subtle: rgba(255, 255, 255, 0.048);
-  --border-secondary: rgba(255, 255, 255, 0.075);
+  --border: rgba(255, 255, 255, 0.103);
+  --border-subtle: rgba(255, 255, 255, 0.055);
+  --border-secondary: rgba(255, 255, 255, 0.089);
   --stroke: 1px;
 
   /* ── Actions ───────────────────────────────────────────── */

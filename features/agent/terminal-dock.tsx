@@ -235,7 +235,7 @@ export function TerminalDock() {
             ref={dockRef}
             className={cn(
                 "relative z-20 shrink-0 overflow-visible",
-                "transition-[height,margin] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]",
+                "transition-none",
                 open ? "m-3" : "pointer-events-none m-0",
                 resizing && "transition-none",
             )}

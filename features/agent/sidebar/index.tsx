@@ -1,7 +1,6 @@
 "use client";
 
 import { GithubMark } from "@/components/ui/github-mark";
-import { BranchRequest20Regular } from "@fluentui/react-icons/headless/svg/branch-request";
 import { Compose20Regular } from "@fluentui/react-icons/headless/svg/compose";
 import { Search20Regular } from "@fluentui/react-icons/headless/svg/search";
 import { Settings24Regular } from "@fluentui/react-icons/headless/svg/settings";
@@ -19,8 +18,6 @@ import { Button } from "@/components/ui/button";
 import { Tooltip } from "@/components/ui/tooltip";
 import { ChromeIconButton, SidebarToggleBtn, AGENT_SIDEBAR_BACK_SLOT } from "../chrome";
 import type { AgentOverlay } from "../overlay";
-import { useEdgeReveal } from "../edge-reveal";
-
 export const AGENT_SIDEBAR_NAV_SLOT = "shape-agent-sidebar-nav";
 
 function NavItem({
@@ -92,8 +89,7 @@ export function AgentSidebar({
 }) {
     const github = useGitHubAuth();
     const macos = useChromeKind() === "macos";
-    const showHostedNav = Boolean(overlay);
-    const reveal = useEdgeReveal<HTMLElement>(open && expanded, "sidebar-edge");
+    const showHostedNav = overlay != null && overlay.type !== "settings";
     const [sideWidth, setSideWidth] = useState(320);
     const [sideResizing, setSideResizing] = useState(false);
     const [sideTabNear, setSideTabNear] = useState(false);
@@ -167,13 +163,8 @@ export function AgentSidebar({
         void openSettingsWindow({ category: "agents", section: "plugins" });
     };
 
-    const openPullRequests = () => {
-        window.dispatchEvent(new Event("shape-open-pull-requests"));
-    };
-
     return (
         <>
-        {reveal.filter}
         <div
             ref={sideRef}
             className="relative z-20 h-full shrink-0"
@@ -181,7 +172,7 @@ export function AgentSidebar({
                 width: !open ? 0 : !expanded ? 48 : sideWidth,
                 minWidth: 0,
                 flexBasis: !open ? 0 : !expanded ? 48 : sideWidth,
-                transition: sideResizing ? "none" : "width 420ms cubic-bezier(0.16, 1, 0.3, 1), flex-basis 420ms cubic-bezier(0.16, 1, 0.3, 1)",
+                transition: "none",
             }}
             onMouseMove={(e) => {
                 if (!expanded || !open || sideDragging.current) return;
@@ -204,7 +195,6 @@ export function AgentSidebar({
             <div
                 ref={(node) => {
                     sideInnerRef.current = node;
-                    reveal.bendRef.current = node;
                 }}
                 className={cn(
                     "relative flex h-full min-h-0 flex-col overflow-hidden",
@@ -229,9 +219,6 @@ export function AgentSidebar({
                                     <>
                                         <ChromeIconButton label="Plugins" onClick={openPlugins}>
                                             <Icon icon={PuzzlePiece20Regular} />
-                                        </ChromeIconButton>
-                                        <ChromeIconButton label="Pull requests" onClick={openPullRequests}>
-                                            <Icon icon={BranchRequest20Regular} />
                                         </ChromeIconButton>
                                     </>
                                 ) : null}
@@ -264,9 +251,6 @@ export function AgentSidebar({
                                         <ChromeIconButton label="Plugins" onClick={openPlugins}>
                                             <Icon icon={PuzzlePiece20Regular} />
                                         </ChromeIconButton>
-                                        <ChromeIconButton label="Pull requests" onClick={openPullRequests}>
-                                            <Icon icon={BranchRequest20Regular} />
-                                        </ChromeIconButton>
                                     </>
                                 ) : null}
                                 <SidebarToggleBtn
@@ -280,7 +264,6 @@ export function AgentSidebar({
                         {expanded ? null : (
                             <nav className="flex shrink-0 flex-col items-center gap-0.5 px-1.5">
                                 <NavItem label="Plugins" icon={PuzzlePiece20Regular} onClick={openPlugins} collapsed />
-                                <NavItem label="Pull requests" icon={BranchRequest20Regular} onClick={openPullRequests} collapsed />
                                 <NavItem label="New Chat" icon={Compose20Regular} onClick={newChat} collapsed />
                                 <NavItem label="Command Palette" icon={Search20Regular} onClick={onSearch} collapsed />
                             </nav>
@@ -374,7 +357,6 @@ export function AgentSidebar({
                     )}
                 </div>
             </div>
-            {reveal.blur}
         </aside>
             {expanded && open ? (
                 <button

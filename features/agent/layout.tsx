@@ -20,7 +20,6 @@ import { useWindowControls } from "@/features/agent/workbench/titlebar/hooks/use
 import { WindowControls } from "@/features/agent/workbench/titlebar/ui/window-controls";
 import { normalizePath } from "@/lib/path/utils";
 import { isTauriRuntime } from "@/lib/window/tauri-window";
-import { useEdgeReveal } from "./edge-reveal";
 import { filesTabOnPanelOpen, workspacePaneWidth } from "./workspace-pane";
 
 const MIN_WORKSPACE = 360;
@@ -67,8 +66,7 @@ function SidebarPeek({
             setMounted(true);
             return;
         }
-        const t = window.setTimeout(() => setMounted(false), 200);
-        return () => window.clearTimeout(t);
+        setMounted(false);
     }, [shown]);
 
     return (
@@ -76,7 +74,7 @@ function SidebarPeek({
             ref={hostRef}
             data-sidebar-peek=""
             className={cn(
-                "fixed z-30 flex w-82 flex-col overflow-visible transition-opacity duration-200 ease-[var(--ease-out)]",
+                "fixed z-30 flex w-82 flex-col overflow-visible",
                 shown ? "opacity-100" : "pointer-events-none opacity-0",
             )}
             style={{ top: 0, bottom: 8, left: 8 }}
@@ -423,7 +421,7 @@ export function AgentLayout({ children }: { children: React.ReactNode }) {
         };
     }, [workspaceLimits]);
 
-    const paneRequested = workspaceOpen && Boolean(project_path) && overlay == null;
+    const paneRequested = workspaceOpen && Boolean(project_path) && overlay?.type !== "git" && overlay?.type !== "prs";
     useEffect(() => {
         const apply = () => {
             const { dockMax } = workspaceLimits();
@@ -532,10 +530,6 @@ export function AgentLayout({ children }: { children: React.ReactNode }) {
     const overlayOpen = blockingOverlay != null;
     const showWorkspace = Boolean(project_path) && !overlayOpen;
     const rightExpanded = workspaceOpen && showWorkspace && workspaceFits;
-    const workspaceReveal = useEdgeReveal<HTMLDivElement>(rightExpanded, "workspace-edge", {
-        strength: 0.72,
-        origin: 0,
-    });
     const { isMaximized, minimize, toggleMaximize, close } = useWindowControls();
 
     return (
@@ -638,7 +632,6 @@ export function AgentLayout({ children }: { children: React.ReactNode }) {
                 </div>
                 {showWorkspace && project_path ? (
                     <>
-                        {workspaceReveal.filter}
                         <div
                             ref={shellRef}
                             style={{
@@ -647,9 +640,7 @@ export function AgentLayout({ children }: { children: React.ReactNode }) {
                                 flexGrow: 0,
                                 flexShrink: 0,
                                 flexBasis: rightExpanded ? workspaceWidth : 0,
-                                transition: isResizing
-                                    ? "none"
-                                    : "width 420ms cubic-bezier(0.16, 1, 0.3, 1), flex-basis 420ms cubic-bezier(0.16, 1, 0.3, 1)",
+                                transition: "none",
                             }}
                             className={cn(
                                 "relative z-10 h-full overflow-hidden bg-sidebar border-l border-border/30 squircle-l-3xl",
@@ -657,12 +648,9 @@ export function AgentLayout({ children }: { children: React.ReactNode }) {
                             )}
                             aria-hidden={!rightExpanded}
                         >
-                            {workspaceReveal.present ? (
+                            {rightExpanded ? (
                                 <div
-                                    ref={(node) => {
-                                        panelRef.current = node;
-                                        workspaceReveal.bendRef.current = node;
-                                    }}
+                                    ref={panelRef}
                                     style={{ width: workspaceWidth }}
                                     className="relative flex h-full min-w-0 flex-col"
                                 >
