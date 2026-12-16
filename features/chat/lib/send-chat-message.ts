@@ -375,6 +375,7 @@ export async function sendChatMessage(
                     computerUse: taskGrant?.computerUse ?? settings.ai.computerUse,
                     shellAutomation: taskGrant?.shellAutomation ?? settings.ai.shellAutomation,
                     browseEnabled: taskGrant?.browseEnabled ?? settings.ai.browseEnabled,
+                    webSearchEnabled: settings.ai.webSearchEnabled,
                     reverseEnabled: settings.ai.reverseEnabled,
                     networkCommands: taskGrant?.networkCommands ?? settings.ai.networkCommands,
                     commandTimeoutSec: settings.ai.commandTimeoutSec,
@@ -429,6 +430,9 @@ export async function sendChatMessage(
                 model: selectedModel,
             });
             const errMsg = err instanceof Error ? err.message : String(err);
+            if (errMsg.includes("already generating")) {
+                return true;
+            }
             setSendError(errMsg);
             setMessages((prev) => {
                 if (prev.length < 1) return prev;

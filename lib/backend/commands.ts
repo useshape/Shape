@@ -546,6 +546,7 @@ export const commands = {
             computerUse?: boolean;
             shellAutomation?: boolean;
             browseEnabled?: boolean;
+            webSearchEnabled?: boolean;
             reverseEnabled?: boolean;
             networkCommands?: string;
             commandTimeoutSec?: number;
@@ -587,6 +588,7 @@ export const commands = {
             computerUse: executionPolicy?.computerUse ?? null,
             shellAutomation: executionPolicy?.shellAutomation ?? null,
             browseEnabled: executionPolicy?.browseEnabled ?? null,
+            webSearchEnabled: executionPolicy?.webSearchEnabled ?? null,
             reverseEnabled: executionPolicy?.reverseEnabled ?? null,
             networkCommands: executionPolicy?.networkCommands ?? null,
             commandTimeoutSec: executionPolicy?.commandTimeoutSec ?? null,
@@ -657,6 +659,7 @@ export const commands = {
         computerUse?: boolean;
         shellAutomation?: boolean;
         browseEnabled?: boolean;
+        webSearchEnabled?: boolean;
         reverseEnabled?: boolean;
         networkCommands?: string;
         commandTimeoutSec?: number;
@@ -671,6 +674,7 @@ export const commands = {
             computerUse: policy.computerUse ?? null,
             shellAutomation: policy.shellAutomation ?? null,
             browseEnabled: policy.browseEnabled ?? null,
+            webSearchEnabled: policy.webSearchEnabled ?? null,
             reverseEnabled: policy.reverseEnabled ?? null,
             networkCommands: policy.networkCommands ?? null,
             commandTimeoutSec: policy.commandTimeoutSec ?? null,

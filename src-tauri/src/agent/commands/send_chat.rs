@@ -85,6 +85,7 @@ pub async fn send_chat_message(
     computer_use: Option<bool>,
     shell_automation: Option<bool>,
     browse_enabled: Option<bool>,
+    web_search_enabled: Option<bool>,
     reverse_enabled: Option<bool>,
     network_commands: Option<String>,
     command_timeout_sec: Option<u64>,
@@ -367,6 +368,7 @@ pub async fn send_chat_message(
         computer_use: computer_use.unwrap_or(true),
         shell_automation: shell_automation.unwrap_or(true),
         browse_enabled: browse_enabled.unwrap_or(true),
+        web_search_enabled: web_search_enabled.unwrap_or(true),
         reverse_enabled: reverse_enabled.unwrap_or(false),
         network_commands: crate::agent::models::NetworkPolicy::from_setting(network_commands.as_deref()),
         command_timeout_sec: command_timeout_sec.unwrap_or(600).clamp(30, 1800),
@@ -396,6 +398,15 @@ pub async fn send_chat_message(
                 &owned_conversation_id,
                 message.clone(),
             );
+            return Ok(String::new());
+        }
+        let last_user = state.history.lock().ok().and_then(|hist| {
+            hist.iter()
+                .rev()
+                .find(|m| m.role == "user")
+                .map(|m| m.content.clone())
+        });
+        if last_user.as_deref() == Some(stored_user_message.as_str()) {
             return Ok(String::new());
         }
         return Err(AppError::Message(
@@ -514,6 +525,7 @@ pub async fn send_chat_message(
             shell_enabled: policy_now.shell_automation,
             allow_upgrade: policy_now.allow_capability_upgrade,
             reverse_enabled: policy_now.reverse_enabled,
+            web_enabled: policy_now.web_search_enabled,
         };
         let mut decision = decide::decide(&message, sticky, locks, None);
         if review_hint && !decision.skills.contains(&"review") {
@@ -529,6 +541,7 @@ pub async fn send_chat_message(
                 policy_now.browse_enabled,
                 policy_now.shell_automation,
                 policy_now.reverse_enabled,
+                policy_now.web_search_enabled,
             );
         let mut steer_hint = String::new();
         if !decision.confident {
@@ -1230,6 +1243,7 @@ pub fn update_turn_policy(
     computer_use: Option<bool>,
     shell_automation: Option<bool>,
     browse_enabled: Option<bool>,
+    web_search_enabled: Option<bool>,
     reverse_enabled: Option<bool>,
     network_commands: Option<String>,
     command_timeout_sec: Option<u64>,
@@ -1255,6 +1269,9 @@ pub fn update_turn_policy(
     }
     if let Some(v) = browse_enabled {
         policy.browse_enabled = v;
+    }
+    if let Some(v) = web_search_enabled {
+        policy.web_search_enabled = v;
     }
     if let Some(v) = reverse_enabled {
         policy.reverse_enabled = v;

@@ -150,6 +150,9 @@ pub async fn execute_tool(name: &str, args_json: &str, ctx: &ToolCtx<'_>) -> Too
     if !policy.browse_enabled && matches!(name, "browse" | "screenshot_page" | "inspect_runtime") {
         return blocked_outcome(name, "Browsing is turned off in settings.");
     }
+    if !policy.web_search_enabled && matches!(name, "web_search" | "visit_url") {
+        return blocked_outcome(name, "Web search is turned off in settings.");
+    }
 
     let talk_store = ctx.project_path.is_empty() || ctx.project_path == "__shape_talk__";
     let chat_scratch = crate::agent::commands::history::is_chat_work_dir(ctx.project_path);
@@ -374,7 +377,14 @@ fn tool_load_tools(args: &Value, ctx: &ToolCtx<'_>) -> ToolOutcome {
                     continue;
                 }
             }
-            "web" => packs.web = true,
+            "web" => {
+                if policy.web_search_enabled {
+                    packs.web = true;
+                } else {
+                    refused.push(name);
+                    continue;
+                }
+            }
             "media" => packs.media = true,
             "plugins" => packs.plugins = true,
             "catalog" => {
@@ -384,7 +394,9 @@ fn tool_load_tools(args: &Value, ctx: &ToolCtx<'_>) -> ToolOutcome {
             "all" | "*" => {
                 packs.workspace = true;
                 packs.plugins = true;
-                packs.web = true;
+                if policy.web_search_enabled {
+                    packs.web = true;
+                }
                 packs.git = true;
                 packs.git_write = true;
                 packs.explore = true;
@@ -409,6 +421,7 @@ fn tool_load_tools(args: &Value, ctx: &ToolCtx<'_>) -> ToolOutcome {
         policy.browse_enabled,
         policy.shell_automation,
         policy.reverse_enabled,
+        policy.web_search_enabled,
     );
     ctx.agent_state.set_session_packs(&id, packs);
     let mut msg = if added.is_empty() && !show_catalog {

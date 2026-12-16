@@ -68,11 +68,18 @@ impl Packs {
     }
 
     /// Settings can only remove packs. They cannot grant a pack the kernel withheld.
-    pub fn clamp(self, browse_enabled: bool, shell_enabled: bool, reverse_enabled: bool) -> Self {
+    pub fn clamp(
+        self,
+        browse_enabled: bool,
+        shell_enabled: bool,
+        reverse_enabled: bool,
+        web_enabled: bool,
+    ) -> Self {
         Self {
             browse: self.browse && browse_enabled,
             terminal: self.terminal && shell_enabled,
             reverse: self.reverse && reverse_enabled,
+            web: self.web && web_enabled,
             ..self
         }
     }
@@ -108,6 +115,7 @@ pub struct Locks {
     pub shell_enabled: bool,
     pub allow_upgrade: bool,
     pub reverse_enabled: bool,
+    pub web_enabled: bool,
 }
 
 impl Default for Locks {
@@ -117,6 +125,7 @@ impl Default for Locks {
             shell_enabled: true,
             allow_upgrade: true,
             reverse_enabled: false,
+            web_enabled: true,
         }
     }
 }
@@ -163,7 +172,12 @@ pub fn decide(
         explore: false,
         git_write: false,
     }
-    .clamp(locks.browse_enabled, locks.shell_enabled, locks.reverse_enabled);
+    .clamp(
+        locks.browse_enabled,
+        locks.shell_enabled,
+        locks.reverse_enabled,
+        locks.web_enabled,
+    );
 
     TurnDecision {
         capability: Capability::Code,
