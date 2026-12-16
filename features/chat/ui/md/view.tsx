@@ -172,7 +172,7 @@ function CodeBlock({ language, code }: { language: string; code: string; [k: str
                     <Icon icon={copied ? Checkmark20Regular : Clipboard20Regular} />
                 </Button>
             </div>
-            <PierreFile file={file} options={pierreCodeOptions} disableWorkerPool />
+            <PierreFile file={file} options={pierreCodeOptions} />
         </div>
     );
 }

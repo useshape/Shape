@@ -27,9 +27,9 @@ export function ChatEditDiff({
         [name, replacement],
     );
     let view = null;
-    if (oldFile && newFile) view = <MultiFileDiff oldFile={oldFile} newFile={newFile} options={pierreDiffOptions} disableWorkerPool />;
-    else if (newFile) view = <MultiFileDiff oldFile={null} newFile={newFile} options={pierreDiffOptions} disableWorkerPool />;
-    else if (oldFile) view = <MultiFileDiff oldFile={oldFile} newFile={null} options={pierreDiffOptions} disableWorkerPool />;
+    if (oldFile && newFile) view = <MultiFileDiff oldFile={oldFile} newFile={newFile} options={pierreDiffOptions} />;
+    else if (newFile) view = <MultiFileDiff oldFile={null} newFile={newFile} options={pierreDiffOptions} />;
+    else if (oldFile) view = <MultiFileDiff oldFile={oldFile} newFile={null} options={pierreDiffOptions} />;
     if (!view) return null;
     return (
         <div className={cn(!flush && "relative mt-1 mb-1 overflow-hidden squircle-2xl border border-border-subtle", "[scrollbar-width:none] [&::-webkit-scrollbar]:hidden")}>
@@ -45,7 +45,7 @@ export function ChatPatchDiff({ body, flush }: { body: string; flush?: boolean }
     }
     return (
         <div className={cn(!flush && "relative mt-1 mb-1 overflow-hidden squircle-2xl border border-border-subtle", "[scrollbar-width:none] [&::-webkit-scrollbar]:hidden")}>
-            <PatchDiff patch={body} options={pierreDiffOptions} disableWorkerPool />
+            <PatchDiff patch={body} options={pierreDiffOptions} />
         </div>
     );
 }

@@ -23,13 +23,13 @@ export function ChangeDiff({
         [name, replacement],
     );
     if (oldFile && newFile) {
-        return <MultiFileDiff oldFile={oldFile} newFile={newFile} options={pierreDiffOptions} disableWorkerPool />;
+        return <MultiFileDiff oldFile={oldFile} newFile={newFile} options={pierreDiffOptions} />;
     }
     if (newFile) {
-        return <MultiFileDiff oldFile={null} newFile={newFile} options={pierreDiffOptions} disableWorkerPool />;
+        return <MultiFileDiff oldFile={null} newFile={newFile} options={pierreDiffOptions} />;
     }
     if (oldFile) {
-        return <MultiFileDiff oldFile={oldFile} newFile={null} options={pierreDiffOptions} disableWorkerPool />;
+        return <MultiFileDiff oldFile={oldFile} newFile={null} options={pierreDiffOptions} />;
     }
     return null;
 }

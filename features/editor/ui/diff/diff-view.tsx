@@ -36,9 +36,9 @@ export function DiffView({
     );
 
     let view = null;
-    if (oldFile && newFile) view = <MultiFileDiff oldFile={oldFile} newFile={newFile} options={options} disableWorkerPool />;
-    else if (newFile) view = <MultiFileDiff oldFile={null} newFile={newFile} options={options} disableWorkerPool />;
-    else if (oldFile) view = <MultiFileDiff oldFile={oldFile} newFile={null} options={options} disableWorkerPool />;
+    if (oldFile && newFile) view = <MultiFileDiff oldFile={oldFile} newFile={newFile} options={options} />;
+    else if (newFile) view = <MultiFileDiff oldFile={null} newFile={newFile} options={options} />;
+    else if (oldFile) view = <MultiFileDiff oldFile={oldFile} newFile={null} options={options} />;
 
     return <div className={cn("min-h-0 bg-panel", className)}>{view}</div>;
 }

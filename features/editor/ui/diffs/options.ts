@@ -18,6 +18,7 @@ pre, code, [data-code] { background-color: #181818; }
 export const pierreDiffOptions = {
     theme: "pierre-dark",
     themeType: "dark",
+    useTokenTransformer: true,
     diffStyle: "unified",
     diffIndicators: "none",
     disableLineNumbers: true,
@@ -33,6 +34,7 @@ ${PANEL_BG}
 export const pierreCodeOptions = {
     theme: "pierre-dark",
     themeType: "dark",
+    useTokenTransformer: true,
     disableFileHeader: true,
     overflow: "scroll",
     unsafeCSS: `${HIDE_NATIVE_SCROLLBARS}

@@ -119,7 +119,6 @@ export function CodeEditor({
                             file={file}
                             edit
                             editStateKey={path}
-                            disableWorkerPool
                             options={options}
                             onEditChange={(event) => {
                                 editorRef.current = event.editor;
