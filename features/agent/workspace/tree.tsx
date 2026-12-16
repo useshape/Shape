@@ -1,12 +1,8 @@
 "use client";
 
-import { Search20Regular } from "@fluentui/react-icons/headless/svg/search";
-
-
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { commands, type FileEntry } from "@/lib/backend";
 import { commandErrorText } from "@/lib/backend/command-error";
-import { Icon } from "@/components/ui/icon";
 import { FileIcon } from "@/components/ui/file-icon";
 
 import { cn } from "@/lib/utils";
@@ -96,11 +92,11 @@ function TreeNode({
                 <button
                     type="button"
                     onClick={() => setOpen((v) => !v)}
-                    className="flex h-8 w-full items-center gap-2 rounded-md pr-2 text-left text-[15px] text-text-secondary hover:bg-panel-hover hover:text-text-primary"
+                    className="flex h-8 w-full items-center gap-1.5 rounded-md pr-2 text-left text-[15px] text-text-secondary hover:bg-panel-hover hover:text-text-primary"
                     style={{ paddingLeft: pad }}
                 >
-                    <FileIcon name={entry.name} isDir isOpen={open} className="size-5 shrink-0" />
-                    <span className="min-w-0 flex-1 truncate">{entry.name}</span>
+                    <FileIcon name={entry.name} isDir isOpen={open} className="size-4 shrink-0" />
+                    <span className="min-w-0 truncate">{entry.name}</span>
                 </button>
                     </ContextMenuTrigger>
                     <ContextMenuContent className="min-w-40">
@@ -141,15 +137,15 @@ function TreeNode({
             type="button"
             onClick={() => onOpenFile(entry.path)}
             className={cn(
-                "flex h-8 w-full items-center gap-2 rounded-md pr-2 text-left text-[15px]",
+                "flex h-8 w-full items-center gap-1.5 rounded-md pr-2 text-left text-[15px]",
                 active
                     ? "bg-panel-active text-text-primary"
                     : "text-text-secondary hover:bg-panel-hover hover:text-text-primary",
             )}
             style={{ paddingLeft: pad }}
         >
-            <FileIcon name={entry.name} className="size-5 shrink-0" />
-            <span className={cn("min-w-0 flex-1 truncate", mark?.className)}>{entry.name}</span>
+            <FileIcon name={entry.name} className="size-4 shrink-0" />
+            <span className={cn("min-w-0 truncate", mark?.className)}>{entry.name}</span>
             {mark ? (
                 <span className={cn("shrink-0 text-xs font-medium", mark.className)}>{mark.letter}</span>
             ) : null}
@@ -254,8 +250,7 @@ export function FileTree({
         <div className="box-border flex h-full min-h-0 w-full flex-col bg-sidebar">
             <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
                 {hideFilter ? null : <div className="px-3 pb-1 pt-2">
-                    <div className="flex h-9 items-center gap-2 rounded-full border border-border/20 bg-surface-5 px-3">
-                        <Icon icon={Search20Regular} className="icon-sm shrink-0 text-text-muted" />
+                    <div className="flex h-9 items-center rounded-full border border-border/20 bg-surface-5 px-3">
                         <input
                             value={query}
                             onChange={(event) => setQuery(event.target.value)}

@@ -641,8 +641,8 @@ export function ChatList({
     }, [filtered]);
 
     return (
-        <div className="group/sessions flex min-h-0 flex-1 flex-col">
-            <div className="flex h-9 items-center justify-end pl-3 pr-1 opacity-0 transition-opacity group-hover/sessions:opacity-100">
+        <div className="group/sessions relative flex min-h-0 flex-1 flex-col">
+            <div className="pointer-events-none absolute right-1 top-0 z-10 flex h-8 items-center opacity-0 transition-opacity group-hover/sessions:pointer-events-auto group-hover/sessions:opacity-100">
                 <div className="flex items-center">
                     <HeaderIconBtn label="Search" onClick={openCommandPalette}>
                         <Icon icon={Search20Regular} />
@@ -688,7 +688,7 @@ export function ChatList({
                 </div>
             </div>
 
-            <ScrollArea fadeFrom="from-sidebar" className="min-h-0 flex-1 px-1.5 pb-2">
+            <ScrollArea fadeFrom="from-sidebar" className="min-h-0 flex-1 px-1.5 pb-2 pt-1">
                 {!project_path && !mockOn ? (
                     <button
                         type="button"

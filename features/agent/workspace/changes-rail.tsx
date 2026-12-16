@@ -5,7 +5,6 @@ import dynamic from "next/dynamic";
 import { ChevronDown20Regular } from "@fluentui/react-icons/headless/svg/chevron-down";
 import { ChevronRight20Regular } from "@fluentui/react-icons/headless/svg/chevron-right";
 import { Checkmark20Regular } from "@fluentui/react-icons/headless/svg/checkmark";
-import { Search20Regular } from "@fluentui/react-icons/headless/svg/search";
 import { Icon } from "@/components/ui/icon";
 import { FileIcon } from "@/components/ui/file-icon";
 import { Checkmark } from "@/components/ui/checkmark";
@@ -18,6 +17,7 @@ import {
     DropdownMenuContent,
     DropdownMenuTrigger,
 } from "@/components/ui/dropdown";
+import { cn } from "@/lib/utils";
 import { CommitMenu } from "./commit-menu";
 import { getReviewSnapshot, subscribeReview } from "./review-store";
 
@@ -79,15 +79,17 @@ export function ChangesRail({ projectPath }: { projectPath: string }) {
     const rows = useMemo(() => {
         const needle = query.trim().toLowerCase();
         const seen = new Set<string>();
-        const list = files.map((file) => {
+        const list = files.flatMap((file) => {
             const path = file.path.replace(/\\/g, "/");
+            if (path.split("/").includes(".shape")) return [];
             seen.add(path);
             const edit = edits.find((item) => item.file.replace(/\\/g, "/") === path);
             const counts = edit ? countChangedLines(edit.original, edit.replacement) : { add: 0, del: 0 };
-            return { path, file, edit, ...counts, status: statusLabel(file.status), staged: file.staged };
+            return [{ path, file, edit, ...counts, status: statusLabel(file.status), staged: file.staged }];
         });
         for (const edit of edits) {
             const path = edit.file.replace(/\\/g, "/");
+            if (path.split("/").includes(".shape")) continue;
             if (seen.has(path)) continue;
             const counts = countChangedLines(edit.original, edit.replacement);
             list.push({
@@ -106,11 +108,23 @@ export function ChangesRail({ projectPath }: { projectPath: string }) {
 
     const toggleStage = async (row: (typeof rows)[number]) => {
         if (!repo || !row.file) return;
+        const path = row.file.path;
+        const nextStaged = !row.staged;
+        setFiles((current) =>
+            current.map((file) =>
+                file.path === path && file.staged === row.staged ? { ...file, staged: nextStaged } : file,
+            ),
+        );
         try {
-            if (row.staged) await commands.gitUnstage(repo, row.file.path);
-            else await commands.gitStage(repo, row.file.path);
+            if (row.staged) await commands.gitUnstage(repo, path);
+            else await commands.gitStage(repo, path);
             window.dispatchEvent(new Event("shape-git-refresh"));
         } catch (err) {
+            setFiles((current) =>
+                current.map((file) =>
+                    file.path === path && file.staged === nextStaged ? { ...file, staged: row.staged } : file,
+                ),
+            );
             notify.gitError(err);
         }
     };
@@ -163,6 +177,7 @@ export function ChangesRail({ projectPath }: { projectPath: string }) {
                         </DropdownMenu>
                     </>
                 )}
+                <div className={cn("flex min-w-0 items-center gap-1", composing ? "w-full flex-1" : "ml-auto")}>
                 <CommitMenu
                     projectPath={projectPath}
                     edits={edits}
@@ -173,10 +188,10 @@ export function ChangesRail({ projectPath }: { projectPath: string }) {
                     onAccept={(id) => getReviewSnapshot().onAccept?.(id)}
                     onReject={(id) => getReviewSnapshot().onReject?.(id)}
                 />
+                </div>
             </div>
             <div className="px-3 pb-2">
-                <div className="flex h-9 items-center gap-2 rounded-full border border-border/20 bg-surface-5 px-3">
-                    <Icon icon={Search20Regular} className="icon-sm shrink-0 text-text-muted" />
+                <div className="flex h-9 items-center rounded-full border border-border/20 bg-surface-5 px-3">
                     <input
                         value={query}
                         onChange={(event) => setQuery(event.target.value)}
@@ -193,10 +208,15 @@ export function ChangesRail({ projectPath }: { projectPath: string }) {
                         const name = row.path.split("/").pop() || row.path;
                         return (
                             <section key={`${row.path}-${row.staged ? "s" : "w"}`}>
-                                <div className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-panel-hover">
+                                <div className="flex w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-sm hover:bg-panel-hover">
+                                    <Checkmark
+                                        checked={row.staged}
+                                        disabled={!row.file}
+                                        onCheckedChange={() => void toggleStage(row)}
+                                    />
                                     <button
                                         type="button"
-                                        className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                                        className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
                                         onClick={() => setCollapsed((current) => ({ ...current, [row.path]: open }))}
                                     >
                                         <Icon
@@ -204,16 +224,14 @@ export function ChangesRail({ projectPath }: { projectPath: string }) {
                                             className="icon-sm shrink-0 text-text-muted"
                                         />
                                         <FileIcon name={name} className="size-4 shrink-0" />
-                                        <span className="min-w-0 flex-1 truncate text-text-primary">{row.path}</span>
+                                        <span className="truncate text-text-primary">{name}</span>
+                                        {row.path !== name ? (
+                                            <span className="min-w-0 truncate text-xs text-text-muted">{row.path}</span>
+                                        ) : null}
                                     </button>
                                     {row.add > 0 ? <span className="shrink-0 tabular-nums text-success">+{row.add}</span> : null}
                                     {row.del > 0 ? <span className="shrink-0 tabular-nums text-error">-{row.del}</span> : null}
                                     <span className="shrink-0 text-text-muted">{row.status}</span>
-                                    <Checkmark
-                                        checked={row.staged}
-                                        disabled={!row.file}
-                                        onCheckedChange={() => void toggleStage(row)}
-                                    />
                                 </div>
                                 {open && row.edit ? (
                                     <div className="border-t border-border-subtle">

@@ -33,6 +33,12 @@ export function uid(prefix: string) {
     return `${prefix}-${Math.random().toString(36).slice(2, 9)}`;
 }
 
+export function fileDisplayName(path: string) {
+    const commit = path.match(/^diff:commit:[^:]+:(.+)$/);
+    const source = (commit?.[1] ?? path.replace(/^diff:(staged:|unstaged:)/, "")).replace(/\\/g, "/");
+    return source.split("/").pop() || source;
+}
+
 export const DEFAULT_TABS: WorkspaceTab[] = [
     { id: "graph", kind: "graph", title: "Commits" },
     { id: "files", kind: "files", title: "Explorer" },

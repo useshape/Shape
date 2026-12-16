@@ -39,6 +39,13 @@ pub fn git_status(path: String) -> Result<Vec<GitFileParams>, AppError> {
         }
         let status_bits = entry.status();
         let file_path = entry.path().unwrap_or("").to_string();
+        if file_path
+            .replace('\\', "/")
+            .split('/')
+            .any(|part| part == ".shape")
+        {
+            continue;
+        }
 
         // Unmerged / conflicted entries take precedence over staged/WT classification.
         if status_bits.is_conflicted() {

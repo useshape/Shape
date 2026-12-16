@@ -14,7 +14,7 @@ import { ChangesRail } from "./changes-rail";
 import { getReviewSnapshot, subscribeReview } from "./review-store";
 import { FileEditor } from "./editor";
 import { FileTree } from "./tree";
-import { SingleFileDiffEditor, type FileDiffTabInfo } from "./file-diff";
+import { commitFileDiffTabId, SingleFileDiffEditor, type FileDiffTabInfo } from "./file-diff";
 import Graph from "@/features/git/ui/graph/graph";
 import { PullRequestsPanel } from "@/features/chat/ui/prs/view";
 import { subscribePrUi, getPrUi } from "@/features/chat/ui/prs/store";
@@ -31,6 +31,7 @@ const SIDEBAR_SURFACE = {
 } as CSSProperties;
 import {
     DEFAULT_TABS,
+    fileDisplayName,
     uid,
     type TabKind,
     type WorkspaceTab,
@@ -118,7 +119,7 @@ export function AgentWorkspace({
             const tab: WorkspaceTab = {
                 id: uid("file"),
                 kind: "file",
-                title: path.split(/[\\/]/).pop() || path,
+                title: fileDisplayName(path),
                 path,
             };
             commitTabs([...prev, tab], tab.id);
@@ -141,7 +142,9 @@ export function AgentWorkspace({
             const tab: WorkspaceTab = {
                 id: info.id,
                 kind: "diff",
-                title: info.path.split(/[\\/]/).pop() || info.path,
+                title: info.commit
+                    ? `${fileDisplayName(info.path)} (${info.commit.slice(0, 7)})`
+                    : fileDisplayName(info.path),
                 path: info.path,
                 diff: info,
             };
@@ -261,8 +264,22 @@ export function AgentWorkspace({
             return;
         }
         if (active_file.startsWith("shape://")) return;
+        const commit = active_file.match(/^diff:commit:([^:]+):(.+)$/);
+        if (commit) {
+            const rel = commit[2].replace(/\\/g, "/");
+            openDiff({
+                id: commitFileDiffTabId(rel, commit[1]),
+                path: rel,
+                status: "M",
+                staged: false,
+                repo: projectPath,
+                commit: commit[1],
+            });
+            return;
+        }
+        if (active_file.startsWith("diff:")) return;
         openFile(active_file);
-    }, [active_file, addTab, openFile]);
+    }, [active_file, addTab, openDiff, openFile, projectPath]);
 
     useEffect(() => {
         const openDetail = () => {

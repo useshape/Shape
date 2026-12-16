@@ -63,6 +63,19 @@ function fileName(path: string) {
     return path.split(/[\\/]/).pop() || path;
 }
 
+function githubHttpsUrl(remote: string): string | null {
+    const trimmed = remote.trim().replace(/\.git$/, "");
+    const ssh = trimmed.match(/^git@github\.com:(.+)$/i);
+    if (ssh) return `https://github.com/${ssh[1]}`;
+    const https = trimmed.match(/^https?:\/\/github\.com\/(.+)$/i);
+    if (https) return `https://github.com/${https[1]}`;
+    return null;
+}
+
+function isShapeAgentPath(path: string) {
+    return path.replace(/\\/g, "/").split("/").includes(".shape");
+}
+
 function parentFolder(path: string) {
     const parts = path.replace(/\\/g, "/").split("/").filter(Boolean);
     return parts.length > 1 ? parts[parts.length - 2]! : "";
@@ -280,6 +293,7 @@ export function CommitMenu({
     const [description, setDescription] = useState("");
     const [lastMessage, setLastMessage] = useState("");
     const [hasRemote, setHasRemote] = useState(false);
+    const [remoteUrl, setRemoteUrl] = useState("");
     const [ahead, setAhead] = useState(0);
     const [behind, setBehind] = useState(0);
     const [branch, setBranch] = useState("");
@@ -299,12 +313,13 @@ export function CommitMenu({
                 setStats({});
                 setLastMessage("");
                 setHasRemote(false);
+                setRemoteUrl("");
                 setAhead(0);
                 setBehind(0);
                 setBranch("");
                 return;
             }
-            const list = await commands.gitStatus(path);
+            const list = (await commands.gitStatus(path)).filter((file) => !isShapeAgentPath(file.path));
             setFiles(list);
             if (menuOpen) {
                 try {
@@ -314,14 +329,16 @@ export function CommitMenu({
                     setStats({});
                 }
             }
-            const [log, sync, remote, current] = await Promise.all([
+            const [log, sync, remote, current, origin] = await Promise.all([
                 commands.gitLog(path, 1).catch(() => []),
                 commands.gitSyncStatus(path).catch(() => null),
                 commands.gitHasRemote(path).catch(() => false),
                 commands.gitCurrentBranch(path).catch(() => ""),
+                commands.gitRemoteUrl(path).catch(() => ""),
             ]);
             setLastMessage(log[0]?.message?.split("\n")[0] ?? "");
             setHasRemote(remote);
+            setRemoteUrl(origin || "");
             setAhead(sync?.ahead ?? 0);
             setBehind(sync?.behind ?? 0);
             setBranch(current || "");
@@ -331,6 +348,7 @@ export function CommitMenu({
             setStats({});
             setLastMessage("");
             setHasRemote(false);
+            setRemoteUrl("");
             setAhead(0);
             setBehind(0);
             setBranch("");
@@ -348,6 +366,7 @@ export function CommitMenu({
         const norm = (path: string) => path.replace(/\\/g, "/");
         const map = new Map<string, { path: string; plus: number; minus: number; git?: GitFileParams; editId?: string }>();
         for (const file of files) {
+            if (isShapeAgentPath(file.path)) continue;
             const key = norm(file.path);
             const row = stats[key];
             map.set(key, {
@@ -358,6 +377,7 @@ export function CommitMenu({
             });
         }
         for (const edit of edits) {
+            if (isShapeAgentPath(edit.file)) continue;
             const key = norm(edit.file);
             const diff = countChangedLines(edit.original, edit.replacement);
             const existing = map.get(key);
@@ -622,66 +642,144 @@ export function CommitMenu({
         }
     };
 
+    const githubWeb = githubHttpsUrl(remoteUrl);
+    const openGithub = (suffix = "") => {
+        if (!githubWeb) return;
+        void commands.openUrlExternal(suffix ? `${githubWeb}${suffix}` : githubWeb);
+    };
+
     const githubMenu = (
         <DropdownMenuContent align="end" className="min-w-52">
-            <DropdownMenuItem disabled={busy || !lastMessage} onSelect={amend}>Amend last commit</DropdownMenuItem>
-            <DropdownMenuItem
-                disabled={busy || files.every((file) => !file.staged)}
-                onSelect={() => {
-                    const staged = files.filter((file) => file.staged).map((file) => file.path);
-                    void commitPaths(staged, messageBody());
-                }}
-            >
-                Commit staged
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem disabled={files.length === 0 || busy} onSelect={() => void stageAll()}>Stage all</DropdownMenuItem>
-            <DropdownMenuItem disabled={busy || !repo} onSelect={() => void runGit("Unstaged", () => commands.gitUnstageAll(repo!))}>Unstage all</DropdownMenuItem>
-            <DropdownMenuItem disabled={files.length === 0 || busy} onSelect={() => void discardAll()}>Discard all changes</DropdownMenuItem>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem disabled={!hasRemote || busy} onSelect={() => void runGit("Fetched", () => commands.gitFetch(repo!))}>Fetch</DropdownMenuItem>
-            <DropdownMenuItem disabled={!hasRemote || busy} onSelect={() => void runGit("Pulled", () => commands.gitPull(repo!))}>Pull{behind > 0 ? ` (${behind})` : ""}</DropdownMenuItem>
-            <DropdownMenuItem disabled={!hasRemote || busy} onSelect={() => void push()}>Push{ahead > 0 ? ` (${ahead})` : ""}</DropdownMenuItem>
-            <DropdownMenuItem disabled={!hasRemote || busy} onSelect={() => void runGit("Synced", () => commands.gitSync(repo!))}>Sync</DropdownMenuItem>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem disabled={files.length === 0 || busy} onSelect={() => void runGit("Stashed", () => commands.gitStashSave(repo!, title.trim() || "WIP", true))}>Stash changes</DropdownMenuItem>
-            <DropdownMenuItem disabled={busy || !repo} onSelect={() => void runGit("Stash applied", () => commands.gitStashPop(repo!, 0))}>Pop stash</DropdownMenuItem>
-            <DropdownMenuItem disabled={busy} onSelect={() => void createBranch()}>New branch{branch ? ` from ${branch}` : ""}</DropdownMenuItem>
-            <DropdownMenuItem disabled={!repo || busy || hasRemote} onSelect={() => setPublishOpen(true)}>Publish to GitHub</DropdownMenuItem>
+            <DropdownMenuSub>
+                <DropdownMenuSubTrigger>Commit</DropdownMenuSubTrigger>
+                <DropdownMenuSubContent className="min-w-44">
+                    <DropdownMenuItem disabled={busy || !lastMessage} onSelect={amend}>Amend last commit</DropdownMenuItem>
+                    <DropdownMenuItem
+                        disabled={busy || files.every((file) => !file.staged)}
+                        onSelect={() => {
+                            const staged = files.filter((file) => file.staged).map((file) => file.path);
+                            void commitPaths(staged, messageBody());
+                        }}
+                    >
+                        Commit staged
+                    </DropdownMenuItem>
+                </DropdownMenuSubContent>
+            </DropdownMenuSub>
+            <DropdownMenuSub>
+                <DropdownMenuSubTrigger>Changes</DropdownMenuSubTrigger>
+                <DropdownMenuSubContent className="min-w-44">
+                    <DropdownMenuItem disabled={files.length === 0 || busy} onSelect={() => void stageAll()}>Stage all</DropdownMenuItem>
+                    <DropdownMenuItem disabled={busy || !repo} onSelect={() => void runGit("Unstaged", () => commands.gitUnstageAll(repo!))}>Unstage all</DropdownMenuItem>
+                    <DropdownMenuItem disabled={files.length === 0 || busy} onSelect={() => void discardAll()}>Discard all changes</DropdownMenuItem>
+                </DropdownMenuSubContent>
+            </DropdownMenuSub>
+            <DropdownMenuSub>
+                <DropdownMenuSubTrigger>Remote</DropdownMenuSubTrigger>
+                <DropdownMenuSubContent className="min-w-44">
+                    <DropdownMenuItem disabled={!hasRemote || busy} onSelect={() => void runGit("Fetched", () => commands.gitFetch(repo!))}>Fetch</DropdownMenuItem>
+                    <DropdownMenuItem disabled={!hasRemote || busy} onSelect={() => void runGit("Pulled", () => commands.gitPull(repo!))}>Pull{behind > 0 ? ` (${behind})` : ""}</DropdownMenuItem>
+                    <DropdownMenuItem disabled={!hasRemote || busy} onSelect={() => void push()}>Push{ahead > 0 ? ` (${ahead})` : ""}</DropdownMenuItem>
+                    <DropdownMenuItem disabled={!hasRemote || busy} onSelect={() => void runGit("Synced", () => commands.gitSync(repo!))}>Sync</DropdownMenuItem>
+                </DropdownMenuSubContent>
+            </DropdownMenuSub>
+            <DropdownMenuSub>
+                <DropdownMenuSubTrigger>Stash</DropdownMenuSubTrigger>
+                <DropdownMenuSubContent className="min-w-44">
+                    <DropdownMenuItem disabled={files.length === 0 || busy} onSelect={() => void runGit("Stashed", () => commands.gitStashSave(repo!, title.trim() || "WIP", true))}>Stash changes</DropdownMenuItem>
+                    <DropdownMenuItem disabled={busy || !repo} onSelect={() => void runGit("Stash applied", () => commands.gitStashPop(repo!, 0))}>Pop stash</DropdownMenuItem>
+                </DropdownMenuSubContent>
+            </DropdownMenuSub>
+            <DropdownMenuSub>
+                <DropdownMenuSubTrigger>Branch</DropdownMenuSubTrigger>
+                <DropdownMenuSubContent className="min-w-44">
+                    <DropdownMenuItem disabled={busy} onSelect={() => void createBranch()}>New branch{branch ? ` from ${branch}` : ""}</DropdownMenuItem>
+                </DropdownMenuSubContent>
+            </DropdownMenuSub>
+            <DropdownMenuSub>
+                <DropdownMenuSubTrigger>GitHub</DropdownMenuSubTrigger>
+                <DropdownMenuSubContent className="min-w-48">
+                    <DropdownMenuItem disabled={!githubWeb} onSelect={() => openGithub()}>View repository</DropdownMenuItem>
+                    <DropdownMenuItem
+                        disabled={!githubWeb}
+                        onSelect={() => {
+                            const q = githubWeb?.replace("https://github.com/", "") ?? "";
+                            void commands.openUrlExternal(`https://github.com/search?q=repo:${encodeURIComponent(q)}`);
+                        }}
+                    >
+                        Search on GitHub
+                    </DropdownMenuItem>
+                    <DropdownMenuItem disabled={!githubWeb} onSelect={() => openGithub("/issues")}>Issues</DropdownMenuItem>
+                    <DropdownMenuItem
+                        disabled={!githubWeb}
+                        onSelect={() => {
+                            openGithub("/pulls");
+                            window.dispatchEvent(new CustomEvent("shape-set-active-tab", { detail: "prs" }));
+                        }}
+                    >
+                        Pull requests
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                        disabled={!remoteUrl}
+                        onSelect={() => {
+                            void navigator.clipboard.writeText(remoteUrl).then(
+                                () => notify.success("Git", "Remote URL copied."),
+                                () => notify.error("Git", "Could not copy the remote URL."),
+                            );
+                        }}
+                    >
+                        Copy remote URL
+                    </DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem disabled={!repo || busy || hasRemote} onSelect={() => setPublishOpen(true)}>Publish to GitHub</DropdownMenuItem>
+                </DropdownMenuSubContent>
+            </DropdownMenuSub>
         </DropdownMenuContent>
     );
 
     if (label && composing) {
         return (
             <>
-            <div className="flex min-w-0 w-full flex-1 items-center gap-1">
-                <input
-                    value={title}
-                    placeholder="Message"
-                    disabled={busy}
-                    onChange={(event) => setTitle(event.target.value)}
-                    onKeyDown={(event) => {
-                        if (event.key === "Enter") {
-                            event.preventDefault();
-                            commitAll();
-                        }
-                        if (event.key === "Escape") {
-                            setComposing(false);
-                            onComposingChange?.(false);
-                        }
+            <div className="flex h-10 min-w-0 w-full flex-1 items-center rounded-full border border-border/20 bg-surface-5 p-1">
+                <button
+                    type="button"
+                    aria-label="Cancel commit"
+                    className="flex size-8 shrink-0 items-center justify-center rounded-full text-text-muted hover:bg-white/10 hover:text-text-primary"
+                    onClick={() => {
+                        setComposing(false);
+                        onComposingChange?.(false);
                     }}
-                    className="h-9 min-w-0 flex-1 rounded-full bg-surface-5 px-3 text-sm text-text-primary outline-none placeholder:text-text-muted"
-                />
-                <GenerateStarButton
-                    placement="inline"
-                    loading={busy}
-                    disabled={files.length === 0}
-                    onClick={() => void suggest()}
-                />
+                >
+                    <Icon icon={Dismiss20Regular} className="icon-sm" />
+                </button>
+                <div className="relative min-w-0 flex-1">
+                    <input
+                        value={title}
+                        placeholder="Message"
+                        disabled={busy}
+                        onChange={(event) => setTitle(event.target.value)}
+                        onKeyDown={(event) => {
+                            if (event.key === "Enter") {
+                                event.preventDefault();
+                                commitAll();
+                            }
+                            if (event.key === "Escape") {
+                                setComposing(false);
+                                onComposingChange?.(false);
+                            }
+                        }}
+                        className="h-8 w-full bg-transparent px-2 pr-9 text-sm text-text-primary outline-none placeholder:text-text-muted"
+                    />
+                    <GenerateStarButton
+                        placement="inline"
+                        loading={busy}
+                        disabled={files.length === 0}
+                        onClick={() => void suggest()}
+                    />
+                </div>
                 <Button
-                    variant="default"
+                    variant="ghost"
                     size="sm"
-                    className="h-9 shrink-0 rounded-full px-3"
+                    className="h-8 shrink-0 rounded-full bg-white px-3 text-background"
                     disabled={busy || Boolean(repo && !title.trim())}
                     onClick={() => {
                         if (!repo) {

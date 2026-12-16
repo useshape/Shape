@@ -33,7 +33,7 @@ import {
 } from "@/features/editor/ui/tabs/workbench-tab-styles";
 import { cn } from "@/lib/utils";
 import type { TabKind, WorkspaceTab } from "./model";
-import { iconFor } from "./model";
+import { fileDisplayName, iconFor } from "./model";
 import { useProjectState } from "@/lib/backend";
 import {
     getPrMarks,
@@ -142,7 +142,7 @@ function SortableWorkspaceTab({
                             {tab.kind === "browser" && tab.url ? (
                                 <Favicon url={tab.url} src={tab.favicon} size={16} />
                             ) : tab.kind === "file" || tab.kind === "diff" ? (
-                                <FileIcon name={tab.title} className="size-4" />
+                                <FileIcon name={fileDisplayName(tab.path || tab.title)} className="size-4" />
                             ) : (
                                 <Icon icon={iconFor(tab.kind)} className="text-text-muted" />
                             )}
@@ -293,7 +293,7 @@ function DockTabs({
                                 )}
                             >
                                 {tab.kind === "file" || tab.kind === "diff" ? (
-                                    <FileIcon name={tab.path || tab.title} className="mr-1.5 size-4 shrink-0" />
+                                    <FileIcon name={fileDisplayName(tab.path || tab.title)} className="mr-1.5 size-4 shrink-0" />
                                 ) : null}
                                 <FadingLabel text={tab.title} fill />
                                 <button
