@@ -13,6 +13,13 @@ export function chatTabsStorageKey(projectPath: string | null | undefined) {
     return `shape-chat-open-tabs:${norm || "__none__"}`;
 }
 
+/** True when the user moved between two real folders. The first paint often has no path yet. */
+export function isChatStoreSwitch(previousKey: string | null, nextKey: string): boolean {
+    if (previousKey == null || previousKey === nextKey) return false;
+    if (previousKey.endsWith(":__none__")) return false;
+    return true;
+}
+
 export function readPersistedChatTabs(projectPath: string | null | undefined): {
     tabs: ChatTab[];
     activeId: string;

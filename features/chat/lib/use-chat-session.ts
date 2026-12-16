@@ -64,6 +64,7 @@ import type { ReasoningEffort } from "../ui/composer/reasoning-effort";
 import { sendChatMessage } from "./send-chat-message";
 import {
     chatTabsStorageKey,
+    isChatStoreSwitch,
     dropRetiredTabs,
     readPersistedChatTabs,
     writePersistedChatTabs,
@@ -223,7 +224,7 @@ export function useChatSession() {
     React.useEffect(() => {
         let cancelled = false;
         const key = chatTabsStorageKey(storePath);
-        const switching = seenStoreRef.current !== null && seenStoreRef.current !== key;
+        const switching = isChatStoreSwitch(seenStoreRef.current, key);
         // A second run for the same project must not replace the open strip
         // with the last disk snapshot. That drops tabs that were just opened
         // and leaves the active one on the empty draft.

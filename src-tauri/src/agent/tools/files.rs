@@ -418,6 +418,11 @@ pub fn read_file(path: &str, project_path: &str) -> Result<String, AppError> {
     read_file_range(path, 1, DEFAULT_READ_LINES, project_path)
 }
 
+fn is_not_a_project_path(path: &str) -> bool {
+    let t = path.trim();
+    t.is_empty() || t.contains('<') || t.contains('>') || t.eq_ignore_ascii_case("turn_context")
+}
+
 /// Read a range of lines from a file, validated against the project root.
 pub fn read_file_range(
     path: &str,
@@ -425,6 +430,11 @@ pub fn read_file_range(
     end_line: usize,
     project_path: &str,
 ) -> Result<String, AppError> {
+    if is_not_a_project_path(path) {
+        return Err(AppError::Message(
+            "That is not a project file. <turn_context> is already in the last user message.".into(),
+        ));
+    }
     let target = paths::validate_read_path(path, project_path)?;
 
     if !target.exists() {
@@ -615,6 +625,12 @@ mod tests {
         }
         assert!(small_project_snapshot(dir.to_str().unwrap()).is_none());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn turn_context_is_not_a_file() {
+        let err = read_file("<turn_context>", "/tmp").unwrap_err();
+        assert!(err.to_string().contains("not a project file"), "{err}");
     }
 
     #[test]

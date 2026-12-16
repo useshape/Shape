@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
     chatTabsStorageKey,
     dropRetiredTabs,
+    isChatStoreSwitch,
     priorityTierForCredits,
     readPersistedChatTabs,
     writePersistedChatTabs,
@@ -19,6 +20,10 @@ describe("chat session storage", () => {
     it("keys open tabs by the project path and drops the retired demo tab", () => {
         expect(chatTabsStorageKey("C:\\Work\\Shape")).toBe("shape-chat-open-tabs:c:/work/shape");
         expect(chatTabsStorageKey(null)).toBe("shape-chat-open-tabs:__none__");
+        expect(isChatStoreSwitch(null, chatTabsStorageKey("C:\\Work\\Shape"))).toBe(false);
+        expect(isChatStoreSwitch(chatTabsStorageKey(null), chatTabsStorageKey("C:\\Work\\Shape"))).toBe(false);
+        expect(isChatStoreSwitch(chatTabsStorageKey("C:\\A"), chatTabsStorageKey("C:\\B"))).toBe(true);
+        expect(isChatStoreSwitch(chatTabsStorageKey("C:\\A"), chatTabsStorageKey(null))).toBe(true);
         expect(
             dropRetiredTabs([
                 { id: "__demo_chat__", title: "Demo" },

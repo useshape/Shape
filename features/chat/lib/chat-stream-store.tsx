@@ -232,8 +232,12 @@ export function ChatStreamProvider({ children }: { children: React.ReactNode }) 
     const PENDING_KEY = "__pending__";
     const projectPath = useProjectState().project_path ?? "";
     const projectEpoch = React.useRef(projectPath);
-    if (projectEpoch.current !== projectPath) {
+    React.useEffect(() => {
+        const previous = projectEpoch.current;
+        if (previous === projectPath) return;
         projectEpoch.current = projectPath;
+        // The first paint often has no folder yet. That is not a project change.
+        if (!previous || !projectPath) return;
         for (const id of liveTurnsRef.current.keys()) ignoredIdsRef.current.add(id);
         liveTurnsRef.current.clear();
         snapshotsRef.current.clear();
@@ -246,7 +250,7 @@ export function ChatStreamProvider({ children }: { children: React.ReactNode }) 
         setTurnId(null);
         setActivityLabel(null);
         setTurnPhase("idle");
-    }
+    }, [projectPath]);
 
     const publishLive = React.useCallback(() => {
         replaceLiveSessionIds(liveTurnsRef.current.keys());
