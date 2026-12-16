@@ -14,6 +14,8 @@ import {
     DropdownMenu,
     DropdownMenuContent,
     DropdownMenuCheckboxItem,
+    DropdownMenuRadioGroup,
+    DropdownMenuRadioItem,
     DropdownMenuTrigger,
 } from "@/components/ui/dropdown";
 
@@ -201,15 +203,13 @@ export function SettingSelect<T extends string>({
                 </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start" className="min-w-[180px]">
-                {options.map((opt) => (
-                    <DropdownMenuCheckboxItem
-                        key={opt.value}
-                        checked={value === opt.value}
-                        onCheckedChange={() => onChange(opt.value)}
-                    >
-                        {opt.label}
-                    </DropdownMenuCheckboxItem>
-                ))}
+                <DropdownMenuRadioGroup value={value} onValueChange={(next) => onChange(next as T)}>
+                    {options.map((opt) => (
+                        <DropdownMenuRadioItem key={opt.value} value={opt.value}>
+                            {opt.label}
+                        </DropdownMenuRadioItem>
+                    ))}
+                </DropdownMenuRadioGroup>
             </DropdownMenuContent>
         </DropdownMenu>
     );
@@ -229,7 +229,7 @@ export function SettingSwitch({
             checked={checked}
             onCheckedChange={onChange}
             disabled={disabled}
-            className="data-[state=checked]:bg-success data-[state=unchecked]:bg-white/20 [[data-theme=light]_&]:data-[state=unchecked]:bg-black/15"
+            className="data-[state=checked]:bg-accent data-[state=unchecked]:bg-white/20 [[data-theme=light]_&]:data-[state=unchecked]:bg-black/15"
         />
     );
 }

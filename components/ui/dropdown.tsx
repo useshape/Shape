@@ -2,7 +2,6 @@
 
 import { Checkmark20Regular } from "@fluentui/react-icons/headless/svg/checkmark";
 import { ChevronRight20Regular } from "@fluentui/react-icons/headless/svg/chevron-right";
-import { Circle20Regular } from "@fluentui/react-icons/headless/svg/circle";
 
 
 import * as React from "react";
@@ -27,6 +26,10 @@ const shortcutClasses =
 /** Inset so rows and the panel sit off the edges. */
 const menuInsetClasses = "p-1.5";
 const menuCollisionPadding = 8;
+const MENU_MAX_H =
+    "max-h-[min(18rem,var(--radix-dropdown-menu-content-available-height,80vh))]";
+const SUBMENU_MAX_H =
+    "max-h-[min(18rem,var(--radix-dropdown-menu-sub-content-available-height,80vh))]";
 /** Hover growth stops here so a very long label cannot stretch the menu. */
 const MENU_HOVER_MAX = 440;
 const MENU_ITEM_SELECTOR = '[role="menuitem"],[role="menuitemcheckbox"],[role="menuitemradio"]';
@@ -135,7 +138,7 @@ function DropdownScrollArea({
     };
 
     return (
-        <div className="relative min-h-0">
+        <div className="relative min-h-0 max-h-[inherit]">
             <DropdownScrollScrim side="up" visible={canUp && !hasStickySearch} />
             <div
                 ref={ref}
@@ -154,7 +157,7 @@ function DropdownScrollArea({
                     if (!itemFromEvent(event.relatedTarget)) fitHoveredItem(null);
                 }}
                 className={cn(
-                    "overflow-y-auto no-scrollbar dropdown-menu-scroll",
+                    "max-h-[inherit] overflow-y-auto no-scrollbar dropdown-menu-scroll",
                     className,
                     menuInsetClasses,
                 )}
@@ -225,15 +228,13 @@ const DropdownMenuSubContent = React.forwardRef<
             collisionPadding={collisionPadding}
             className={cn(
                 containerClasses,
-                "min-w-32 max-h-[var(--radix-dropdown-menu-sub-content-available-height,_80vh)] p-0",
+                "min-w-32 p-0",
+                SUBMENU_MAX_H,
             )}
             {...props}
         >
             <DropdownScrollArea
-                className={cn(
-                    "max-h-[var(--radix-dropdown-menu-sub-content-available-height,_80vh)]",
-                    className,
-                )}
+                className={className}
             >
                 {children}
             </DropdownScrollArea>
@@ -258,15 +259,13 @@ const DropdownMenuContent = React.forwardRef<
             collisionPadding={collisionPadding}
             className={cn(
                 containerClasses,
-                "min-w-32 max-h-[var(--radix-dropdown-menu-content-available-height,_80vh)] p-0",
+                "min-w-32 p-0",
+                MENU_MAX_H,
             )}
             {...props}
         >
             <DropdownScrollArea
-                className={cn(
-                    "max-h-[var(--radix-dropdown-menu-content-available-height,_80vh)]",
-                    className,
-                )}
+                className={className}
             >
                 {children}
             </DropdownScrollArea>
@@ -317,19 +316,8 @@ const DropdownMenuCheckboxItem = React.forwardRef<
         {...props}
     >
         <span className="min-w-0 flex-1 truncate">{children}</span>
-        <span
-            aria-hidden
-            className={cn(
-                "ml-3 flex h-[18px] w-8 shrink-0 items-center rounded-full p-0.5",
-                checked ? "bg-accent" : "bg-white/16",
-            )}
-        >
-            <span
-                className={cn(
-                    "size-3.5 rounded-full bg-white shadow-sm transition-transform duration-150",
-                    checked ? "translate-x-3.5" : "translate-x-0",
-                )}
-            />
+        <span className="ml-auto flex size-4 shrink-0 items-center justify-center">
+            {checked ? <Icon icon={Checkmark20Regular} className="[--icon-size:14px] text-text-primary" /> : null}
         </span>
     </DropdownMenuPrimitive.CheckboxItem>
 ));
@@ -350,7 +338,7 @@ const DropdownMenuRadioItem = React.forwardRef<
     >
         <span className="flex w-4 shrink-0 items-center justify-center">
             <DropdownMenuPrimitive.ItemIndicator>
-                <Icon icon={Circle20Regular}  className="size-[8px]"  />
+                <Icon icon={Checkmark20Regular} className="[--icon-size:14px]" />
             </DropdownMenuPrimitive.ItemIndicator>
         </span>
         {children}
@@ -669,7 +657,7 @@ const MenubarRadioItem = React.forwardRef<
     >
         <span className="flex w-4 shrink-0 items-center justify-center">
             <MenubarPrimitive.ItemIndicator>
-                <Icon icon={Circle20Regular}  className="size-[8px]"  />
+                <Icon icon={Checkmark20Regular} className="[--icon-size:14px]" />
             </MenubarPrimitive.ItemIndicator>
         </span>
         {children}

@@ -183,6 +183,9 @@ function GitSettings({ settings }: { settings: ShapeSettings }) {
             <SettingRow title="Author avatars">
                 <SettingSwitch checked={g.graphAvatars} onChange={(v) => updateSettingSection("git", { graphAvatars: v })} />
             </SettingRow>
+            <SettingRow title="Inline blame">
+                <SettingSwitch checked={g.blame.enabled} onChange={(v) => updateSettingSection("git", { blame: { enabled: v } })} />
+            </SettingRow>
             </SettingCard>
         </SettingSection>
         </>

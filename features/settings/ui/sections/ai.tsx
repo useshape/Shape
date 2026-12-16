@@ -149,9 +149,12 @@ export function AiSettingsPanel({
         defaultIds,
     );
     const visibleModels = getVisibleModels(allModels, enabledModels);
+    const planModels = visibleModels.filter((m) => isCatalogModelAllowed(m.id) || isApiModel(m));
     const subagentModels = sanitizeSubagentModels(a.subagentModels, allModels);
     const subagentDefaultModel = resolveSubagentDefaultModel(a.subagentDefaultModel, subagentModels);
-    const visibleSubagentModels = allModels.filter((m) => isSubagentModelEnabled(m.id, subagentModels));
+    const visibleSubagentModels = allModels.filter(
+        (m) => isSubagentModelEnabled(m.id, subagentModels) && (isCatalogModelAllowed(m.id) || isApiModel(m)),
+    );
     const featuredIds = React.useMemo(() => {
         const ids: string[] = [];
         const seen = new Set<string>();
@@ -339,8 +342,8 @@ export function AiSettingsPanel({
             <SettingSection title="Default">
                 <SettingRow title="Default model" description="Used when a chat is set to a free model.">
                     <SettingSelect
-                        value={resolveDefaultModel(a.defaultModel, visibleModels)}
-                        options={visibleModels.map((m) => ({ value: m.id, label: m.name }))}
+                        value={resolveDefaultModel(a.defaultModel, planModels)}
+                        options={planModels.map((m) => ({ value: m.id, label: m.name }))}
                         onChange={(v) => updateSettingSection("ai", { defaultModel: v })}
                     />
                 </SettingRow>
@@ -440,6 +443,15 @@ export function AiSettingsPanel({
                         onChange={(on) => {
                             updateSettingSection("ai", { browseEnabled: on, autonomy: "custom" });
                             void commands.updateTurnPolicy({ browseEnabled: on });
+                        }}
+                    />
+                </SettingRow>
+                <SettingRow title="Web search" description="The agent can search the web for current information.">
+                    <SettingSwitch
+                        checked={a.webSearchEnabled}
+                        onChange={(on) => {
+                            updateSettingSection("ai", { webSearchEnabled: on, autonomy: "custom" });
+                            void commands.updateTurnPolicy({ webSearchEnabled: on });
                         }}
                     />
                 </SettingRow>

@@ -13,7 +13,6 @@ import { Skeleton } from "@/features/git/ui/shared/skeletons";
 import {
     logoutShape,
     openShapeBilling,
-    refreshShapeAuth,
     useShapeAuth,
 } from "@/lib/cloud/store";
 import { requestShapeLogin } from "@/features/agent/workbench/ui/login-prompt-dialog";
@@ -30,7 +29,7 @@ function AccountAvatar({ userId, name, email, offline }: { userId: string | null
     const [failed, setFailed] = useState(false);
     const src = userId && !offline && !failed ? `${SHAPE_API_BASE}/api/avatar/${userId}` : null;
     return (
-        <div className="relative flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-surface-3 text-sm font-medium text-text-primary">
+        <div className="relative flex size-10 shrink-0 items-center justify-center overflow-hidden squircle-lg bg-surface-3 text-sm font-medium text-text-primary">
             {letter}
             {src ? (
                 <img src={src} alt="" className="absolute inset-0 size-full object-cover" onError={() => setFailed(true)} />
@@ -213,10 +212,7 @@ export function AccountSettingsPanel() {
                             <AccountAvatar userId={auth.userId} name={auth.name} email={auth.email} offline={auth.offline} />
                             <div className="min-w-0">
                                 <div className="text-base font-medium text-text-primary">
-                                    {auth.name ?? tierLabel(auth.tier)}
-                                </div>
-                                <div className="mt-0.5 truncate text-sm text-text-muted">
-                                    {auth.email}
+                                    {tierLabel(auth.tier)}
                                 </div>
                             </div>
                         </div>
@@ -235,17 +231,6 @@ export function AccountSettingsPanel() {
             </SettingSection>
 
             <SettingSection title="Profile">
-                <SettingRow title="Email" description={auth.email ?? undefined}>
-                    <Button
-                        variant="ghost"
-                        size="sm"
-                        className={SETTING_CONTROL_BTN}
-                        onClick={() => void refreshShapeAuth()}
-                        disabled={auth.revalidating}
-                    >
-                        {auth.revalidating ? "Refreshing…" : "Refresh"}
-                    </Button>
-                </SettingRow>
                 <SettingRow title="Open dashboard">
                     <Button
                         variant="ghost"

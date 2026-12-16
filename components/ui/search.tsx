@@ -85,7 +85,7 @@ export const SearchInput = React.forwardRef<HTMLInputElement, SearchInputProps>(
             >
                 <Icon
                     icon={Search20Regular}
-                    className="pointer-events-none absolute top-1/2 left-2.5 z-10 -translate-y-1/2 pr-0.5 text-input-placeholder!"
+                    className="pointer-events-none absolute top-1/2 left-3 z-10 -translate-y-1/2 [--icon-size:14px] text-input-placeholder"
                 />
                 <input
                     {...props}
@@ -107,9 +107,9 @@ export const SearchInput = React.forwardRef<HTMLInputElement, SearchInputProps>(
                         "disabled:cursor-not-allowed disabled:opacity-50",
                         "[&::-webkit-search-cancel-button]:hidden [&::-webkit-search-decoration]:hidden [&::-webkit-search-results-button]:hidden",
                         borderless
-                            ? "h-11 rounded-none border-0 bg-transparent! py-0 pl-9 pr-8 leading-9 shadow-none focus-visible:ring-0"
+                            ? "h-11 rounded-none border-0 bg-transparent! py-0 pl-8 pr-8 leading-9 shadow-none focus-visible:ring-0"
                             : cn(
-                                  "h-full squircle-2xl border border-input-border bg-input-bg py-0 pl-9 pr-8",
+                                  "h-full squircle-2xl border border-input-border bg-input-bg py-0 pl-8 pr-8",
                                   "focus-visible:border-border-focus focus-visible:ring-1 focus-visible:ring-border-focus",
                               ),
                         className,

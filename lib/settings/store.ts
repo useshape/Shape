@@ -140,6 +140,8 @@ export interface ShapeSettings {
         chatMemoryEnabled: boolean;
         /** When false, browse tools stay unloaded and blocked. */
         browseEnabled: boolean;
+        /** When false, web_search and visit_url stay unloaded and blocked. */
+        webSearchEnabled: boolean;
         /** When false, binary inspection stays unloaded and blocked. */
         reverseEnabled: boolean;
         /** Shell programs that open the network. There is no unrestricted allow. */
@@ -327,6 +329,7 @@ export const DEFAULT_SETTINGS: ShapeSettings = {
         chatMemoryEnabled: false,
         autonomy: "balanced",
         browseEnabled: true,
+        webSearchEnabled: true,
         reverseEnabled: false,
         networkCommands: "ask",
         commandTimeoutSec: 600,

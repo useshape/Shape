@@ -157,7 +157,13 @@ export function HomeStarterCards({ onPick }: { onPick: (prompt: string) => void 
                     onClick={() => onPick("Refine this image ")}
                     className="absolute inset-0 text-left"
                 >
-                    <div className="absolute inset-x-0 top-0 flex items-center gap-2 p-4">
+                    <div
+                        className="absolute inset-x-0 top-0 flex items-center gap-2 overflow-hidden p-4"
+                        style={{
+                            maskImage: "linear-gradient(to right, transparent, black 20px, black calc(100% - 20px), transparent)",
+                            WebkitMaskImage: "linear-gradient(to right, transparent, black 20px, black calc(100% - 20px), transparent)",
+                        }}
+                    >
                         {plugins.map((plugin) => (
                             <PluginLogo
                                 key={plugin.toolkit}

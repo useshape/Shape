@@ -383,6 +383,10 @@ function PluginCarousel({
                 <div
                     ref={scrollerRef}
                     className="no-scrollbar flex gap-3 overflow-x-auto scroll-smooth px-1 pb-1"
+                    style={{
+                        maskImage: "linear-gradient(to right, transparent, black 36px, black calc(100% - 36px), transparent)",
+                        WebkitMaskImage: "linear-gradient(to right, transparent, black 36px, black calc(100% - 36px), transparent)",
+                    }}
                 >
                     {plugins.map((plugin) => (
                         <div key={plugin.id} className="w-72 shrink-0">
@@ -390,18 +394,6 @@ function PluginCarousel({
                         </div>
                     ))}
                 </div>
-                <div
-                    className={cn(
-                        "pointer-events-none absolute inset-y-0 left-0 w-14 bg-linear-to-r from-panel to-transparent transition-opacity",
-                        canPrev ? "opacity-100" : "opacity-0",
-                    )}
-                />
-                <div
-                    className={cn(
-                        "pointer-events-none absolute inset-y-0 right-0 w-14 bg-linear-to-l from-panel to-transparent transition-opacity",
-                        canNext ? "opacity-100" : "opacity-0",
-                    )}
-                />
                 <button
                     type="button"
                     aria-label={`Previous ${title}`}
@@ -744,8 +736,8 @@ export function PluginsSettingsView() {
                             <div
                                 className="pointer-events-none absolute inset-0 overflow-hidden"
                                 style={{
-                                    maskImage: "linear-gradient(to bottom, #000 55%, transparent)",
-                                    WebkitMaskImage: "linear-gradient(to bottom, #000 55%, transparent)",
+                                    maskImage: "radial-gradient(ellipse 92% 78% at 50% 38%, black 42%, transparent 78%)",
+                                    WebkitMaskImage: "radial-gradient(ellipse 92% 78% at 50% 38%, black 42%, transparent 78%)",
                                 }}
                             >
                                 <SphereOrbit
