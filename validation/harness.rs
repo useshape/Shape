@@ -1,7 +1,6 @@
 //! Sequential prompt runner. Same agent as the app. Logs are for us, not the model.
 
 use std::collections::{BTreeSet, HashMap};
-use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -18,7 +17,7 @@ use crate::commands::pty::PtyState;
 use crate::core::workspace_trust::WorkspaceTrustState;
 
 pub fn requested() -> bool {
-    std::env::args().any(|arg| arg == "--prompt")
+    std::env::args().any(|arg| arg == "--prompt" || arg == "--tool-harness")
         || env_nonempty("SHAPE_PROMPT_MANIFEST")
         || env_nonempty("SHAPE_PROMPT_FILE")
         || env_nonempty("SHAPE_PROMPT")
@@ -349,6 +348,27 @@ async fn send_one(
 }
 
 pub async fn run(app: AppHandle) -> i32 {
+    if std::env::args().any(|arg| arg == "--tool-harness") {
+        #[cfg(any(test, debug_assertions))]
+        {
+            return match crate::agent::tools::dispatch::run_tool_harness().await {
+                Ok(()) => {
+                    println!("tool harness ok");
+                    0
+                }
+                Err(e) => {
+                    eprintln!("{e}");
+                    1
+                }
+            };
+        }
+        #[cfg(not(any(test, debug_assertions)))]
+        {
+            eprintln!("--tool-harness is compiled into debug builds.");
+            return 2;
+        }
+    }
+
     let token = match access_token() {
         Ok(t) => t,
         Err(e) => {
@@ -383,8 +403,8 @@ pub async fn run(app: AppHandle) -> i32 {
                         }
                         g.text.push_str(chunk);
                     }
-                    print!("{chunk}");
-                    let _ = io::stdout().flush();
+                    // The transcript file keeps the full text. Printing every
+                    // token here is a file dump, not a log of what the agent did.
                 }
             }
         });

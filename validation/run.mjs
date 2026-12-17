@@ -345,8 +345,6 @@ console.error(`jobs: ${jobs.length} (sequential, one sandbox each)`);
 const code = await runCargo(
   {
     ...process.env,
-    CARGO_TARGET_DIR:
-      process.env.CARGO_TARGET_DIR || path.join(TAURI_DIR, "target-validate"),
     NEXT_PUBLIC_SHAPE_WEBSITE_URL: API_BASE,
     SHAPE_ACCESS_TOKEN: session.accessToken,
     SHAPE_CLOUD_BUILD_SECRET: secret,
