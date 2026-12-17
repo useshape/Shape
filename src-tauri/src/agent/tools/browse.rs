@@ -209,6 +209,9 @@ async fn browse_once(args: &Value, ctx: &ToolCtx<'_>, publish: bool) -> ToolOutc
     if ctx.cancel.is_cancelled() {
         return fail("Stopped.");
     }
+    let Some(app) = ctx.live_app() else {
+        return fail("Browser is not available.");
+    };
 
     let action = args
         .get("action")
@@ -220,7 +223,7 @@ async fn browse_once(args: &Value, ctx: &ToolCtx<'_>, publish: bool) -> ToolOutc
     if action == "stop" {
         stop_session();
         emit_browse(
-            ctx.app_handle,
+            app,
             json!({"id": "live", "status": "stopped"}),
         );
         return ok(
@@ -271,7 +274,7 @@ async fn browse_once(args: &Value, ctx: &ToolCtx<'_>, publish: bool) -> ToolOutc
             };
             STOP.store(false, Ordering::SeqCst);
             emit_browse(
-                ctx.app_handle,
+                app,
                 json!({
                     "id": "live",
                     "status": "loading",
@@ -290,7 +293,7 @@ async fn browse_once(args: &Value, ctx: &ToolCtx<'_>, publish: bool) -> ToolOutc
         }
         "click" => {
             emit_browse(
-                ctx.app_handle,
+                app,
                 json!({
                     "id": "live",
                     "status": "controlling",
@@ -314,7 +317,7 @@ async fn browse_once(args: &Value, ctx: &ToolCtx<'_>, publish: bool) -> ToolOutc
         }
         "scroll" => {
             emit_browse(
-                ctx.app_handle,
+                app,
                 json!({ "id": "live", "status": "controlling", "x": cursor_x, "y": cursor_y }),
             );
             let dy = args.get("dy").and_then(|v| v.as_f64()).unwrap_or(400.0);
@@ -343,7 +346,7 @@ async fn browse_once(args: &Value, ctx: &ToolCtx<'_>, publish: bool) -> ToolOutc
         }
         "devtools" | "shot" => Ok("Captured the page.".into()),
         "observe" => Ok("Listed the page.".into()),
-        "act" => act_on_target(&ctx.app_handle, &ws, args, &mut cursor_x, &mut cursor_y).await,
+        "act" => act_on_target(&app, &ws, args, &mut cursor_x, &mut cursor_y).await,
         other => Err(format!(
             "Unknown browse action '{other}'. Use open, observe, act, click, type, scroll, script, devtools, shot, or stop."
         )),
@@ -405,7 +408,7 @@ async fn browse_once(args: &Value, ctx: &ToolCtx<'_>, publish: bool) -> ToolOutc
     SHOW_FRAMES.store(true, Ordering::SeqCst);
     let ui = browse_tag("controlling", &href, &title);
     emit_browse(
-        ctx.app_handle,
+        app,
         json!({
             "id": "live",
             "status": "controlling",
@@ -415,7 +418,7 @@ async fn browse_once(args: &Value, ctx: &ToolCtx<'_>, publish: bool) -> ToolOutc
             "y": cursor_y,
         }),
     );
-    let app = ctx.app_handle.clone();
+    let app = app.clone();
     let shot_ws = ws.clone();
     SHOTS_IN_FLIGHT.fetch_add(1, Ordering::SeqCst);
     tauri::async_runtime::spawn(async move {
@@ -991,17 +994,19 @@ async fn drive(ws_url: &str, method: &str, params: Value) -> Result<Value, Strin
 
 fn page_error(ctx: &ToolCtx<'_>, url: &str, message: &str) -> ToolOutcome {
     SHOW_FRAMES.store(false, Ordering::SeqCst);
-    emit_browse(
-        ctx.app_handle,
-        json!({
-            "id": "live",
-            "status": "error",
-            "url": url,
-            "title": "This site can't be reached",
-            "error": message,
-            "image": ""
-        }),
-    );
+    if let Some(app) = ctx.live_app() {
+        emit_browse(
+            app,
+            json!({
+                "id": "live",
+                "status": "error",
+                "url": url,
+                "title": "This site can't be reached",
+                "error": message,
+                "image": ""
+            }),
+        );
+    }
     ok(
         &format!("{message} URL: {url}. Do not click this page. Try another URL or tell the user it failed to load."),
         browse_tag("error", url, "This site can't be reached"),

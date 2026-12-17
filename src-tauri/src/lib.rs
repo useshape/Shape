@@ -162,6 +162,11 @@ pub fn run() {
                         .build(),
                 );
             }
+            if std::env::args().any(|arg| arg == "--tool-harness") {
+                if let Some(window) = app.handle().get_webview_window("main") {
+                    let _ = window.hide();
+                }
+            }
             if agent::harness::requested() {
                 let handle = app.handle().clone();
                 tauri::async_runtime::spawn(async move {

@@ -56,6 +56,7 @@ pub(super) fn primary_edit_target(name: &str, arguments: &str) -> Option<String>
 
 pub(super) fn push_tool_result(api_messages: &mut Vec<Value>, id: &str, name: &str, content: &str) {
     ram_debug::tool(name, id, content.len(), &content.chars().take(80).collect::<String>());
+    crate::agent::commands::logging::tool_result(name, content);
     api_messages.push(json!({
         "role": "tool",
         "tool_call_id": id,
@@ -260,18 +261,5 @@ pub(super) fn extract_xml_attr(chunk: &str, attr: &str) -> Option<String> {
     let rest = &chunk[start..];
     let end = rest.find('"')?;
     Some(rest[..end].to_string())
-}
-
-
-pub(super) fn clip_text(text: &str, limit: usize) -> String {
-    if text.chars().count() <= limit {
-        return text.to_string();
-    }
-    let trimmed: String = text.chars().take(limit).collect();
-    format!(
-        "{}\n... [truncated, {} chars total]",
-        trimmed,
-        text.chars().count()
-    )
 }
 

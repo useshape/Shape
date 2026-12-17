@@ -471,6 +471,22 @@ pub async fn send_chat_message(
     );
     let _ = history::save_current_conversation(&state, &turn_store);
 
+    let opening_chat = state
+        .history
+        .lock()
+        .map(|hist| hist.iter().filter(|m| m.role == "user").count() <= 1)
+        .unwrap_or(false);
+    if opening_chat {
+        streaming::emit_chat_status(
+            &app_handle,
+            json!({
+                "phase": "tool",
+                "label": "Setting up",
+                "conversationId": &owned_conversation_id,
+            }),
+        );
+    }
+
     let owned_title = provisional_title.clone();
 
     // Placeholder is already on screen. Name the chat while the reply generates.
@@ -517,6 +533,16 @@ pub async fn send_chat_message(
     let (steer, skill_notes) = if talk {
         (schema::SteerPacks::talk(), String::new())
     } else {
+        if opening_chat {
+            streaming::emit_chat_status(
+                &app_handle,
+                json!({
+                    "phase": "tool",
+                    "label": "Loading skills",
+                    "conversationId": &owned_conversation_id,
+                }),
+            );
+        }
         let sticky = state
             .sticky_capability(&owned_conversation_id)
             .filter(|cap| matches!(cap, Capability::Code));
@@ -545,6 +571,16 @@ pub async fn send_chat_message(
             );
         let mut steer_hint = String::new();
         if !decision.confident {
+            if opening_chat {
+                streaming::emit_chat_status(
+                    &app_handle,
+                    json!({
+                        "phase": "tool",
+                        "label": "Choosing tools",
+                        "conversationId": &owned_conversation_id,
+                    }),
+                );
+            }
             let reply = if matches!(&llm_provider, streaming::LlmProvider::Shape) {
                 crate::agent::steer::fetch(
                     &auth_token,
@@ -602,6 +638,16 @@ pub async fn send_chat_message(
     context_opts.include_git_status = !talk && steer.git;
     // Chat can see the open project. It still cannot see another mode's transcript.
     context_opts.include_workspace = true;
+    if opening_chat && !talk {
+        streaming::emit_chat_status(
+            &app_handle,
+            json!({
+                "phase": "tool",
+                "label": "Reading the project",
+                "conversationId": &owned_conversation_id,
+            }),
+        );
+    }
     let ctx_res = build_context_with_options(&app_state, context_opts).await;
     let (context_string, _active_file, project_root) = ctx_res?;
     logging::debug(
@@ -769,6 +815,16 @@ pub async fn send_chat_message(
     turn_context.push_str(&context_string);
     if !talk {
         if let Some(root) = project_root.as_deref().filter(|path| !path.is_empty()) {
+            if opening_chat {
+                streaming::emit_chat_status(
+                    &app_handle,
+                    json!({
+                        "phase": "tool",
+                        "label": "Reading project files",
+                        "conversationId": &owned_conversation_id,
+                    }),
+                );
+            }
             if let Some(snapshot) = crate::agent::tools::files::small_project_snapshot(root) {
                 turn_context.push('\n');
                 turn_context.push_str(&snapshot);

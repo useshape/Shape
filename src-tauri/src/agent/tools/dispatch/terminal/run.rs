@@ -1,8 +1,6 @@
 
 use serde_json::{json, Value};
-use tauri::Emitter;
-
-use crate::agent::commands::{logging, streaming, terminal};
+use crate::agent::commands::{logging, terminal};
 use crate::agent::models::PendingCommand;
 use crate::agent::security::{self, commands::CommandSafety};
 use crate::agent::tools::files;
@@ -42,6 +40,7 @@ pub(in crate::agent::tools::dispatch) async fn tool_run_terminal(args: &Value, c
     // `/usr`, bind mounts). On the host, translate those into file tools instead.
     let command = strip_redundant_sudo(&command);
     if let Some(msg) = shell_uses_native_tool(&command) {
+        logging::note(&format!("shell kept on the tool path: {command} — {msg}"));
         return error_outcome("run_terminal", &msg);
     }
     if crate::commands::pty::agent_container().is_none() {
@@ -119,13 +118,37 @@ pub(in crate::agent::tools::dispatch) async fn tool_run_terminal(args: &Value, c
 
 /// Run a command through the unified session engine and build the tool outcome.
 /// The `cmd_id` correlates the chat card, live output events, and this result.
+fn test_shell(command: &str, cwd: &str) -> ToolOutcome {
+    let output = std::process::Command::new("powershell")
+        .args(["-NoProfile", "-NonInteractive", "-Command", command])
+        .current_dir(cwd)
+        .output();
+    match output {
+        Ok(out) => {
+            let mut text = String::from_utf8_lossy(&out.stdout).into_owned();
+            let err = String::from_utf8_lossy(&out.stderr);
+            if !err.trim().is_empty() {
+                text.push_str(&err);
+            }
+            ToolOutcome {
+                tool_result: format!("Command: {command}\nOutput:\n{text}"),
+                ui_chunk: String::new(),
+                side_effect: None,
+            }
+        }
+        Err(e) => error_outcome("run_terminal", &e.to_string()),
+    }
+}
+
 pub(in crate::agent::tools::dispatch) async fn execute_terminal_session(command: &str, cmd_id: &str, ctx: &ToolCtx<'_>) -> ToolOutcome {
+    let Some(app) = ctx.live_app() else {
+        return test_shell(command, ctx.project_path);
+    };
     let Some(pty_state) = ctx.pty_state else {
         return error_outcome("run_terminal", "Terminal state is not available.");
     };
 
-    streaming::emit_chat_status(
-        ctx.app_handle,
+    ctx.emit_status(
         json!({
             "phase": "tool",
             "tool": "run_terminal",
@@ -142,7 +165,7 @@ pub(in crate::agent::tools::dispatch) async fn execute_terminal_session(command:
     let result = terminal::run_agent_command(
         command,
         ctx.project_path,
-        ctx.app_handle,
+        app,
         pty_state,
         ctx.agent_state,
         ctx.cancel.clone(),
@@ -472,8 +495,32 @@ pub(super) fn read_tail(path: &str, count: usize, ctx: &ToolCtx<'_>) -> ToolOutc
 /// Running a shell for this wastes loops, bypasses read tracking, and on Windows may
 /// format output unexpectedly. Covers POSIX commands and the PowerShell cmdlets/aliases
 /// that models reach for, including read-only pipelines like `Get-Content x | Select -First 5`.
+/// The git word after global flags (`git -C repo clone`, `git clone --branch`).
+fn git_subcommand(tokens: &[&str]) -> Option<String> {
+    let idx = tokens.iter().position(|token| {
+        *token == "git"
+            || *token == "git.exe"
+            || token.ends_with("\\git")
+            || token.ends_with("/git")
+            || token.ends_with("git.exe")
+    })?;
+    let mut rest = tokens.get(idx + 1..)?;
+    while let Some(token) = rest.first().copied() {
+        if token == "-c" || token == "-C" {
+            rest = rest.get(2..).unwrap_or(&[]);
+            continue;
+        }
+        if token.starts_with('-') {
+            rest = rest.get(1..).unwrap_or(&[]);
+            continue;
+        }
+        return Some(token.trim_matches(|c| c == '"' || c == '\'').to_string());
+    }
+    None
+}
+
 /// Shell stand-ins for a tool the agent already has. Recovery git (reflog, merge)
-/// stays in the shell because no tool covers it.
+/// and commands with no tool (clone, init, remote) stay in the shell.
 pub(super) fn shell_uses_native_tool(command: &str) -> Option<String> {
     let lower = command.to_ascii_lowercase();
     let tokens: Vec<&str> = lower.split_whitespace().collect();
@@ -481,45 +528,54 @@ pub(super) fn shell_uses_native_tool(command: &str) -> Option<String> {
     let word = |name: &str| tokens.iter().any(|token| *token == name);
 
     let git = tokens.iter().any(|token| {
-        *token == "git" || token.ends_with("\\git") || token.ends_with("/git")
+        *token == "git"
+            || *token == "git.exe"
+            || token.ends_with("\\git")
+            || token.ends_with("/git")
+            || token.ends_with("git.exe")
     });
     if git {
-        if has("reflog")
-            || has("fsck")
-            || has("stash")
-            || has("cherry-pick")
-            || has("merge")
-            || has("rebase")
-            || has("reset")
-            || has("clean")
-        {
-            return None;
+        // Redirect only the subcommand a tool already covers. `git clone --branch`
+        // is still a clone. A substring check treated that flag as `git branch`
+        // and then told the model to load a pack that cannot clone.
+        match git_subcommand(&tokens).as_deref() {
+            Some(
+                "reflog" | "fsck" | "stash" | "cherry-pick" | "merge" | "rebase" | "reset"
+                | "clean" | "clone" | "init" | "remote" | "config" | "submodule" | "tag"
+                | "ls-remote" | "archive" | "rev-parse" | "show" | "blame" | "describe"
+                | "version" | "help" | "sparse-checkout" | "lfs" | "apply" | "format-patch"
+                | "am" | "bisect" | "grep",
+            ) => return None,
+            Some("worktree") => {
+                return Some("Use git_worktree. Call load_tools with the git pack first. Do not run git in the shell.".into());
+            }
+            Some("commit") => {
+                return Some("Use git_commit. Call load_tools with the git pack first. Do not run git commit in the shell.".into());
+            }
+            Some("fetch") => {
+                return Some("Use git_fetch. Call load_tools with the git pack first.".into());
+            }
+            Some("push" | "pull") => {
+                return Some("Use git_sync. Call load_tools with the git pack first. Do not push from the shell.".into());
+            }
+            Some("add") => {
+                return Some("Use git_stage. Call load_tools with the git pack first.".into());
+            }
+            Some("switch") => {
+                return Some("Use git_switch. Call load_tools with the git pack first.".into());
+            }
+            Some("checkout") if has("--") => return None,
+            Some("checkout") => {
+                return Some("Use git_switch. Call load_tools with the git pack first.".into());
+            }
+            Some("branch") => {
+                return Some("Listing branches is git_branches. Creating one is git_create_branch after load_tools with the git pack.".into());
+            }
+            Some("status" | "diff" | "log") => {
+                return Some("Status, diff, and log are git_status, git_diff, and git_log. They are already available. Do not run git in the shell.".into());
+            }
+            _ => return None,
         }
-        if has("worktree") {
-            return Some("Use git_worktree. Call load_tools with the git pack first. Do not run git in the shell.".into());
-        }
-        if has("commit") {
-            return Some("Use git_commit. Call load_tools with the git pack first. Do not run git commit in the shell.".into());
-        }
-        if has("fetch") {
-            return Some("Use git_fetch. Call load_tools with the git pack first.".into());
-        }
-        if has("push") || has("pull") {
-            return Some("Use git_sync. Call load_tools with the git pack first. Do not push from the shell.".into());
-        }
-        if has(" add ") || lower.trim_start().starts_with("git add") {
-            return Some("Use git_stage. Call load_tools with the git pack first.".into());
-        }
-        if has("switch") || (has("checkout") && !has("--")) {
-            return Some("Use git_switch. Call load_tools with the git pack first.".into());
-        }
-        if has("branch") {
-            return Some("Listing branches is git_branches. Creating one is git_create_branch after load_tools with the git pack.".into());
-        }
-        if has("status") || has("diff") || has("log") {
-            return Some("Status, diff, and log are git_status, git_diff, and git_log. They are already available. Do not run git in the shell.".into());
-        }
-        return Some("Git goes through the git tools, not the shell. Call load_tools with the git pack if the tool is not listed.".into());
     }
 
     if has("get-process") || has("tasklist") || word("ps") {
@@ -637,11 +693,50 @@ pub(super) async fn intercept_one_inspection_segment(segment: &str, ctx: &ToolCt
     }
 }
 
+async fn create_commit(
+    preview: &str,
+    message: &str,
+    ctx: &ToolCtx<'_>,
+    cmd_id: &str,
+) -> ToolOutcome {
+    let result = crate::domain::git::service::git_commit(
+        ctx.project_path.to_string(),
+        message.to_string(),
+    )
+    .await;
+    match result {
+        Ok(()) => ToolOutcome {
+            tool_result: "Commit created.".to_string(),
+            ui_chunk: format!(
+                "\n<terminal_command status=\"completed\" id=\"{}\">{}\n</terminal_command>\n",
+                cmd_id, preview
+            ),
+            side_effect: None,
+        },
+        Err(e) => ToolOutcome {
+            tool_result: format!("Commit failed: {}", e),
+            ui_chunk: format!(
+                "\n<terminal_command status=\"failed\" id=\"{}\">{}\n{}\n</terminal_command>\n",
+                cmd_id,
+                preview,
+                escape_xml_text(&e.to_string())
+            ),
+            side_effect: None,
+        },
+    }
+}
+
 pub(in crate::agent::tools::dispatch) async fn run_git_commit_with_approval(
     preview: &str,
     message: &str,
     ctx: &ToolCtx<'_>,
 ) -> ToolOutcome {
+    let policy = ctx
+        .agent_state
+        .turn_policy_for(ctx.conversation_id.as_deref());
+    if policy.auto_run_mode == crate::agent::models::AutoRunMode::Always {
+        return create_commit(preview, message, ctx, "run-everything").await;
+    }
     let cmd_id = format!("cmd-{}", uuid::Uuid::new_v4());
     let pending = PendingCommand {
         id: cmd_id.clone(),
@@ -661,9 +756,8 @@ pub(in crate::agent::tools::dispatch) async fn run_git_commit_with_approval(
         "\n<terminal_command status=\"pending\" id=\"{}\">{}\nAwaiting approval: {}</terminal_command>\n",
         cmd_id, preview, pending.reason
     ));
-    let _ = ctx.app_handle.emit("agent-command-pending", pending);
-    streaming::emit_chat_status(
-        ctx.app_handle,
+    let _ = ctx.emit("agent-command-pending", pending);
+    ctx.emit_status(
         json!({ "phase": "approval", "label": "Waiting for approval" }),
     );
 
@@ -673,31 +767,7 @@ pub(in crate::agent::tools::dispatch) async fn run_git_commit_with_approval(
     match decision {
         ApprovalDecision::Approved => {
             emit_command_resolved(ctx, &cmd_id, true);
-            let result = crate::domain::git::service::git_commit(
-                ctx.project_path.to_string(),
-                message.to_string(),
-            )
-            .await;
-            match result {
-                Ok(()) => ToolOutcome {
-                    tool_result: "Commit created.".to_string(),
-                    ui_chunk: format!(
-                        "\n<terminal_command status=\"completed\" id=\"{}\">{}\n</terminal_command>\n",
-                        cmd_id, preview
-                    ),
-                    side_effect: None,
-                },
-                Err(e) => ToolOutcome {
-                    tool_result: format!("Commit failed: {}", e),
-                    ui_chunk: format!(
-                        "\n<terminal_command status=\"failed\" id=\"{}\">{}\n{}\n</terminal_command>\n",
-                        cmd_id,
-                        preview,
-                        escape_xml_text(&e.to_string())
-                    ),
-                    side_effect: None,
-                },
-            }
+            create_commit(preview, message, ctx, &cmd_id).await
         }
         ApprovalDecision::Rejected => {
             emit_command_resolved(ctx, &cmd_id, false);
@@ -761,9 +831,8 @@ async fn run_with_approval_in(
         "\n<terminal_command status=\"pending\" id=\"{}\">{}\nAwaiting approval: {}</terminal_command>\n",
         cmd_id, command, reason
     ));
-    let _ = ctx.app_handle.emit("agent-command-pending", pending);
-    streaming::emit_chat_status(
-        ctx.app_handle,
+    let _ = ctx.emit("agent-command-pending", pending);
+    ctx.emit_status(
         json!({ "phase": "approval", "label": "Waiting for approval" }),
     );
 
@@ -814,5 +883,26 @@ async fn run_with_approval_in(
             ),
             side_effect: None,
         },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::shell_uses_native_tool;
+
+    #[test]
+    fn clone_runs_in_the_shell_even_with_a_branch_flag() {
+        assert!(shell_uses_native_tool("git clone --branch main https://github.com/expressjs/express.git .").is_none());
+        assert!(shell_uses_native_tool("git -C C:\\repo init").is_none());
+        assert!(shell_uses_native_tool("git remote add origin https://github.com/expressjs/express.git").is_none());
+    }
+
+    #[test]
+    fn git_commands_that_have_a_tool_stay_on_that_tool() {
+        assert!(shell_uses_native_tool("git status").is_some());
+        assert!(shell_uses_native_tool("git commit -m init").is_some());
+        assert!(shell_uses_native_tool("git fetch origin").is_some());
+        assert!(shell_uses_native_tool("git checkout main").is_some());
+        assert!(shell_uses_native_tool("git checkout -- lib/application.js").is_none());
     }
 }

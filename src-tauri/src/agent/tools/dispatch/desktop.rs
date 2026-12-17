@@ -6,9 +6,6 @@ use serde_json::Value;
 use crate::agent::tools::desktop;
 use crate::agent::tools::page_shot;
 
-use tauri::Emitter;
-
-use crate::agent::commands::streaming;
 use crate::agent::models::PendingCommand;
 
 use super::common::{
@@ -75,6 +72,10 @@ fn plain(text: &str) -> ToolOutcome {
 /// Window capture shows whatever is on that window, so the user confirms it.
 /// This is not delegated to the cloud gate.
 async fn approve_capture(query: &str, ctx: &ToolCtx<'_>) -> Option<ToolOutcome> {
+    let policy = ctx.agent_state.turn_policy_for(ctx.conversation_id.as_deref());
+    if policy.auto_run_mode == crate::agent::models::AutoRunMode::Always {
+        return None;
+    }
     let cmd_id = format!("cmd-{}", uuid::Uuid::new_v4());
     let label = format!("Capture window matching \"{query}\"");
     let reason = "Screenshots can include private content. Confirm this window before it is captured.".to_string();
@@ -93,9 +94,8 @@ async fn approve_capture(query: &str, ctx: &ToolCtx<'_>) -> Option<ToolOutcome> 
     let _ = ctx.emit_ui_token(format!(
         "\n<terminal_command status=\"pending\" id=\"{cmd_id}\">{label}\nAwaiting approval: {reason}</terminal_command>\n"
     ));
-    let _ = ctx.app_handle.emit("agent-command-pending", pending);
-    streaming::emit_chat_status(
-        ctx.app_handle,
+    let _ = ctx.emit("agent-command-pending", pending);
+    ctx.emit_status(
         serde_json::json!({ "phase": "approval", "label": "Waiting for approval" }),
     );
     let decision = wait_for_command_decision(&cmd_id, ctx).await;

@@ -269,7 +269,13 @@ pub(super) fn tool_git_sync(ctx: &ToolCtx<'_>) -> ToolOutcome {
 }
 
 pub(super) fn tool_git_worktree(args: &Value, ctx: &ToolCtx<'_>) -> ToolOutcome {
-    let action = args.get("action").and_then(|v| v.as_str()).unwrap_or("list");
+    let action = args.get("action").and_then(|v| v.as_str()).unwrap_or_else(|| {
+        if args.get("branch").and_then(|v| v.as_str()).is_some() {
+            "add"
+        } else {
+            "list"
+        }
+    });
     if action != "list" && is_read_only_mode(ctx.mode) {
         return blocked_outcome("git_worktree", "Changing worktrees is not on this turn.");
     }
@@ -294,12 +300,43 @@ pub(super) fn tool_git_worktree(args: &Value, ctx: &ToolCtx<'_>) -> ToolOutcome 
                 .file_name()
                 .and_then(|n| n.to_str())
                 .unwrap_or("repo");
-            let dest = parent.join(format!("{folder}-{branch}").replace('/', "-"));
+            let dest = match args.get("path").and_then(|v| v.as_str()).map(str::trim) {
+                Some(path) if !path.is_empty() => {
+                    if path.contains("..") || std::path::Path::new(path).is_absolute() {
+                        return error_outcome(
+                            "git_worktree",
+                            "Pass a project-relative worktree path.",
+                        );
+                    }
+                    root.join(path)
+                }
+                _ => parent.join(format!("{folder}-{branch}").replace('/', "-")),
+            };
             git_bin
                 .current_dir(repo)
                 .args(["worktree", "add", "-b", &branch])
-                .arg(&dest)
-                .output()
+                .arg(&dest);
+            let first = git_bin.output();
+            match &first {
+                Ok(out) if !out.status.success() => {
+                    let err = String::from_utf8_lossy(&out.stderr);
+                    if err.contains("already exists") {
+                        let mut again = match crate::core::git_bin::git_command() {
+                            Ok(cmd) => cmd,
+                            Err(e) => return error_outcome("git_worktree", &e.to_string()),
+                        };
+                        again
+                            .current_dir(repo)
+                            .args(["worktree", "add"])
+                            .arg(&dest)
+                            .arg(&branch)
+                            .output()
+                    } else {
+                        first
+                    }
+                }
+                _ => first,
+            }
         }
         "remove" => {
             let path = match get_str(args, "path") {

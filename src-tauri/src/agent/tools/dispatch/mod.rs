@@ -15,13 +15,11 @@ mod terminal;
 
 use futures::FutureExt;
 use reqwest::Client;
-use serde_json::Value;
+use serde_json::{json, Value};
 use tauri::{Emitter, Manager};
 
 use crate::agent::models::AgentState;
 use crate::commands::pty::PtyState;
-use crate::core::workspace_trust::WorkspaceTrustState;
-
 use common::{blocked_outcome, error_outcome, is_read_only_mode, record_tool_event};
 use meta::design_gate_blocks_tool;
 
@@ -60,11 +58,18 @@ const WORKSPACE_UNTRUSTED_MSG: &str =
 /// turn loop knows nothing was actually executed.
 pub const REDIRECTED_TOOL_PREFIX: &str = "[Ran as the `";
 
+/// Where tool events go. Tests use `Silent` so a tool can run without a window.
+pub enum ToolUi<'a> {
+    Live(&'a tauri::AppHandle),
+    #[cfg(any(test, debug_assertions))]
+    Silent,
+}
+
 /// Per-call execution context. Immutable; turn-level state belongs to the chat loop.
 pub struct ToolCtx<'a> {
     pub project_path: &'a str,
     pub mode: &'a str,
-    pub app_handle: &'a tauri::AppHandle,
+    pub ui: ToolUi<'a>,
     pub agent_state: &'a AgentState,
     pub client: &'a Client,
     pub api_key: &'a str,
@@ -82,12 +87,41 @@ pub struct ToolCtx<'a> {
 }
 
 impl<'a> ToolCtx<'a> {
+    pub fn live_app(&self) -> Option<&'a tauri::AppHandle> {
+        match self.ui {
+            ToolUi::Live(app) => Some(app),
+            #[cfg(any(test, debug_assertions))]
+            ToolUi::Silent => None,
+        }
+    }
+
+    pub fn emit(&self, event: &str, payload: impl serde::Serialize + Clone) {
+        if let Some(app) = self.live_app() {
+            let _ = app.emit(event, payload);
+        }
+    }
+
+    pub fn emit_status(&self, payload: serde_json::Value) {
+        if let Some(app) = self.live_app() {
+            crate::agent::commands::streaming::emit_chat_status(app, payload);
+        }
+    }
+
+    pub fn workspace_trusted(&self) -> bool {
+        match self.live_app() {
+            Some(app) => app
+                .state::<crate::core::workspace_trust::WorkspaceTrustState>()
+                .is_trusted(self.project_path),
+            None => true,
+        }
+    }
+
     pub fn emit_ui_token(&self, chunk: impl Into<String>) {
         let chunk = crate::agent::tools::browse::strip_data_urls(&chunk.into());
         if chunk.is_empty() {
             return;
         }
-        let _ = self.app_handle.emit(
+        self.emit(
             "chat_token",
             serde_json::json!({
                 "chunk": chunk,
@@ -95,6 +129,23 @@ impl<'a> ToolCtx<'a> {
                 "conversationId": self.conversation_id,
             }),
         );
+    }
+
+    pub async fn write_resolved(
+        &self,
+        path: &str,
+        resolved: &crate::agent::editing::ResolvedEdit,
+    ) -> Result<(), crate::core::error::AppError> {
+        if let Some(app) = self.live_app() {
+            return crate::agent::editing::write_resolved_edit(app, path, resolved).await;
+        }
+        let content = resolved.merged_content.clone();
+        if let Some(parent) = std::path::Path::new(path).parent() {
+            let _ = tokio::fs::create_dir_all(parent).await;
+        }
+        tokio::fs::write(path, content)
+            .await
+            .map_err(|e| crate::core::error::AppError::Message(e.to_string()))
     }
 }
 
@@ -157,13 +208,13 @@ pub async fn execute_tool(name: &str, args_json: &str, ctx: &ToolCtx<'_>) -> Too
     let talk_store = ctx.project_path.is_empty() || ctx.project_path == "__shape_talk__";
     let chat_scratch = crate::agent::commands::history::is_chat_work_dir(ctx.project_path);
     if !talk_store && !chat_scratch && (TRUST_GATED_TOOLS.contains(&name) || name.starts_with("mcp_")) {
-        let trust = ctx.app_handle.state::<WorkspaceTrustState>();
-        if !trust.is_trusted(ctx.project_path) {
+        if !ctx.workspace_trusted() {
             return blocked_outcome(name, WORKSPACE_UNTRUSTED_MSG);
         }
     }
 
-    let args: Value = match serde_json::from_str(args_json) {
+    let coerced = coerce_tool_arguments(name, args_json);
+    let args: Value = match serde_json::from_str(&coerced) {
         Ok(v) => v,
         Err(e) => {
             let cut_off = args_look_cut_off(args_json);
@@ -261,6 +312,7 @@ pub async fn execute_tool(name: &str, args_json: &str, ctx: &ToolCtx<'_>) -> Too
         "save_plan" => meta::tool_save_plan(&args, ctx),
         "spawn_subagent" => subagent::tool_spawn_subagent(&args, ctx).await,
         "message_subagent" => subagent::tool_message_subagent(&args, ctx),
+        "stop_subagent" => subagent::tool_stop_subagent(&args, ctx),
         "update_todos" => meta::tool_update_todos(&args, ctx),
         "screenshot_page" => meta::tool_screenshot_page(&args, ctx).await,
         "browse" => crate::agent::tools::browse::tool_browse(&args, ctx).await,
@@ -520,6 +572,83 @@ fn tool_load_skill(args: &Value, ctx: &ToolCtx<'_>) -> ToolOutcome {
     )
 }
 
+/// GPT-family models often send the patch as raw text, or under `patch` / `diff`
+/// instead of `input`. That used to fail as "Argument 'input' is required" and
+/// the model would repeat the empty call until the turn stopped.
+fn coerce_tool_arguments(name: &str, args_json: &str) -> String {
+    if name != "apply_patch" {
+        return args_json.to_string();
+    }
+    let Some(input) = extract_patch_input(args_json) else {
+        return args_json.to_string();
+    };
+    if let Ok(existing) = serde_json::from_str::<Value>(args_json.trim()) {
+        if existing
+            .get("input")
+            .and_then(|v| v.as_str())
+            .is_some_and(|s| !s.trim().is_empty())
+        {
+            return args_json.to_string();
+        }
+    }
+    serde_json::to_string(&json!({ "input": input })).unwrap_or_else(|_| args_json.to_string())
+}
+
+fn looks_like_patch(text: &str) -> bool {
+    let t = text.trim();
+    t.contains("*** Begin Patch")
+        || t.contains("*** Update File:")
+        || t.contains("*** Add File:")
+        || t.contains("*** Delete File:")
+}
+
+fn extract_patch_input(args_json: &str) -> Option<String> {
+    let trimmed = args_json.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    if let Ok(value) = serde_json::from_str::<Value>(trimmed) {
+        return patch_string_in(&value);
+    }
+    if looks_like_patch(trimmed) {
+        return Some(trimmed.to_string());
+    }
+    None
+}
+
+fn patch_string_in(value: &Value) -> Option<String> {
+    match value {
+        Value::String(text) => {
+            let text = text.trim();
+            if text.is_empty() {
+                None
+            } else if looks_like_patch(text) || text.contains("***") {
+                Some(text.to_string())
+            } else {
+                None
+            }
+        }
+        Value::Object(map) => {
+            for key in ["input", "patch", "diff", "content", "code_edit", "code"] {
+                if let Some(found) = map.get(key).and_then(patch_string_in) {
+                    return Some(found);
+                }
+            }
+            map.values().find_map(patch_string_in)
+        }
+        Value::Array(items) => items.iter().find_map(patch_string_in),
+        _ => None,
+    }
+}
+
+#[cfg(any(test, debug_assertions))]
+mod harness_tests;
+
+#[cfg(any(test, debug_assertions))]
+pub async fn run_tool_harness() -> Result<(), String> {
+    harness_tests::run().await
+}
+
 fn args_look_cut_off(args_json: &str) -> bool {
     let t = args_json.trim_end();
     !t.ends_with('}') && !t.ends_with(']')
@@ -527,12 +656,28 @@ fn args_look_cut_off(args_json: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::args_look_cut_off;
+    use super::{args_look_cut_off, coerce_tool_arguments};
 
     #[test]
     fn truncated_tool_json_looks_cut_off() {
         assert!(args_look_cut_off(r#"{"target_file":"/app/filter.py","code_edit":"BLOCKED_CSS_IMPORT"#));
         assert!(!args_look_cut_off(r#"{"target_file":"/app/filter.py"}"#));
         assert!(!args_look_cut_off(r#"["a","b"]"#));
+    }
+
+    #[test]
+    fn apply_patch_accepts_the_patch_under_other_names() {
+        let raw = "*** Begin Patch\n*** Update File: src/app.ts\n@@\n-a\n+b\n*** End Patch";
+        let from_patch = coerce_tool_arguments("apply_patch", &format!(r#"{{"patch":{}}}"#, serde_json::to_string(raw).unwrap()));
+        let parsed: serde_json::Value = serde_json::from_str(&from_patch).unwrap();
+        assert_eq!(parsed["input"].as_str(), Some(raw));
+
+        let bare = coerce_tool_arguments("apply_patch", raw);
+        let parsed: serde_json::Value = serde_json::from_str(&bare).unwrap();
+        assert_eq!(parsed["input"].as_str(), Some(raw));
+
+        let already = coerce_tool_arguments("apply_patch", &format!(r#"{{"input":{}}}"#, serde_json::to_string(raw).unwrap()));
+        assert!(already.contains("\"input\""));
+        assert!(!already.contains("\"patch\""));
     }
 }

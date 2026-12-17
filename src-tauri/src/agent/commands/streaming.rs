@@ -226,26 +226,67 @@ pub(crate) fn emit_stream_token(
     );
 }
 
-/// Mid-tool prose that is worth showing as a break in the thread.
-/// One-liners ("Now let me…") stay inside Working; long essays stay suppressed.
-pub(crate) fn is_brief_checkpoint(text: &str) -> bool {
-    let trimmed = text.trim();
-    if trimmed.is_empty() {
+/// Text the user should see. Thinking markup and a status line that only
+/// introduces a tool call are not a message.
+pub(crate) fn visible_reply(text: &str) -> String {
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some(start) = rest.find("<think>") {
+        out.push_str(&rest[..start]);
+        rest = &rest[start + "<think>".len()..];
+        if let Some(end) = rest.find("</think>") {
+            rest = &rest[end + "</think>".len()..];
+        } else {
+            rest = "";
+        }
+    }
+    out.push_str(rest);
+    out.trim().to_string()
+}
+
+/// What the chat shows for one model response. Tool calls and status lines
+/// stay in the transcript the model sees, not in the user's message.
+pub(crate) fn chat_text_for_response(content: &str, has_tools: bool) -> String {
+    if has_tools {
+        return String::new();
+    }
+    let reply = visible_reply(content);
+    if reply.is_empty() || is_status_narration(&reply) {
+        String::new()
+    } else {
+        reply
+    }
+}
+
+/// A short "Let me check…" line is the model talking about the next tool.
+/// It is not the answer.
+pub(crate) fn is_status_narration(text: &str) -> bool {
+    let t = text.trim().to_ascii_lowercase();
+    if t.starts_with("let me know") {
         return false;
     }
-    // Tool/XML markup belongs in structured chunks, not prose.
-    if trimmed.contains('<') && trimmed.contains('>') {
+    let lines = t.lines().count();
+    if lines > 4 || t.chars().count() > 320 {
         return false;
     }
-    let len = trimmed.chars().count();
-    if len < 160 || len > 900 {
-        return false;
-    }
-    let lines = trimmed.lines().filter(|l| !l.trim().is_empty()).count();
-    if lines > 8 {
-        return false;
-    }
-    true
+    t.starts_with("let me")
+        || t.starts_with("now let me")
+        || t.starts_with("now i'll")
+        || t.starts_with("now i will")
+        || t.starts_with("i'll check")
+        || t.starts_with("i'll look")
+        || t.starts_with("i'll read")
+        || t.starts_with("i'll search")
+        || t.starts_with("i'll also")
+        || t.starts_with("i will check")
+        || t.starts_with("i will look")
+        || t.starts_with("let's check")
+        || t.starts_with("let's look")
+        || t.starts_with("let's read")
+        || t.starts_with("next,")
+        || t.starts_with("next i")
+        || t.starts_with("checking ")
+        || t.starts_with("looking ")
 }
 
 pub(crate) fn shape_proxy_request(
@@ -552,6 +593,7 @@ pub async fn stream_chat(
     // agent turn buffered the final answer until SSE ended — text popped in at once.
     let mut defer_content_emit = false;
     let mut deferred_content = String::new();
+    let mut held_reply = String::new();
 
     // Tool calls are streamed as deltas keyed by `index`. We accumulate by index.
     let mut tool_call_buf: Vec<ToolCallAccumulator> = Vec::new();
@@ -712,10 +754,12 @@ pub async fn stream_chat(
                         leaked_calls.append(&mut parsed);
                         if !clean.is_empty() {
                             content.push_str(&clean);
+                            // Reply text stays off the chat until the stream ends with no
+                            // tool call. A "Let me check…" line before a tool is not a message.
                             if defer_content_emit {
                                 deferred_content.push_str(&clean);
                             } else {
-                                token_buffer.push_str(&clean);
+                                held_reply.push_str(&clean);
                             }
                             token_count += 1;
                         }
@@ -774,14 +818,12 @@ pub async fn stream_chat(
                         leaked_calls.append(&mut parsed);
                         if !tail.is_empty() {
                             content.push_str(&tail);
-                            token_buffer.push_str(&tail);
+                            held_reply.push_str(&tail);
                         }
                         leak_parser = LeakedToolCallParser::new();
-                        if !token_buffer.is_empty() {
-                            emit_stream_token(app_handle, proxy_ctx, token_buffer.clone());
-                            token_buffer.clear();
-                            last_emit = Instant::now();
-                        }
+                        // The sentence before the tool call is not a user-visible message.
+                        held_reply.clear();
+                        deferred_content.clear();
                         defer_content_emit = true;
                     }
                 }
@@ -876,7 +918,6 @@ pub async fn stream_chat(
     if !token_buffer.is_empty() {
         emit_stream_token(app_handle, proxy_ctx, token_buffer);
     }
-
     let (final_clean, mut final_leaked) = leak_parser.finalize();
     leaked_calls.append(&mut final_leaked);
     if !final_clean.is_empty() {
@@ -884,7 +925,7 @@ pub async fn stream_chat(
         if defer_content_emit {
             deferred_content.push_str(&final_clean);
         } else {
-            emit_stream_token(app_handle, proxy_ctx, final_clean);
+            held_reply.push_str(&final_clean);
         }
     }
 
@@ -912,15 +953,17 @@ pub async fn stream_chat(
             .collect()
     };
 
-    // Flush deferred reply text for final answers, or brief mid-tool checkpoints.
-    if defer_content_emit && !deferred_content.is_empty() && tool_calls.is_empty() {
-        emit_stream_token(app_handle, proxy_ctx, deferred_content);
-    } else if defer_content_emit && !tool_calls.is_empty() && !deferred_content.is_empty() {
+    // A tool call means the prose in this response was a status line. Keep it
+    // for the model transcript (`content`) and out of the chat.
+    let reply = chat_text_for_response(&held_reply, !tool_calls.is_empty());
+    if !reply.is_empty() {
+        emit_stream_token(app_handle, proxy_ctx, reply);
+    } else if !held_reply.is_empty() || !deferred_content.is_empty() {
         logging::debug(
             "stream",
             &format!(
                 "Suppressed {} chars of mid-tool narration from reply UI",
-                deferred_content.len()
+                held_reply.len() + deferred_content.len()
             ),
         );
     }
@@ -1369,12 +1412,13 @@ fn reasoning_config_for_model(model: &str, user_effort: Option<&str>) -> Option<
         Some(json!({ "effort": effort }))
     } else if m.contains("o1") || m.contains("o3") || m.contains("o4") {
         Some(json!({ "effort": effort }))
+    } else if m.contains("flash") || m.contains("z-ai/") || m.contains("nano") {
+        // Includes deepseek-v4-flash. effort:low still spent the whole
+        // completion on reasoning and returned finish=length with no tool call.
+        // Cap think tokens so a tool call still fits.
+        Some(json!({ "max_tokens": 3072 }))
     } else if m.contains("deepseek") || m.contains("r1") {
         Some(json!({ "effort": if effort == "low" { "low" } else { "high" } }))
-    } else if m.contains("flash") || m.contains("z-ai/") || m.contains("nano") {
-        // xhigh + max_tokens=12k lets flash models spend the whole budget thinking
-        // and call zero tools. Cap think tokens so a tool call still fits.
-        Some(json!({ "max_tokens": 3072 }))
     } else {
         // Still request reasoning when user picks high/ultra on other models.
         if matches!(effort, "high" | "xhigh") {
@@ -1417,5 +1461,35 @@ mod tests {
         let cfg = reasoning_config_for_model("z-ai/glm-5.3-flash", Some("max")).unwrap();
         assert_eq!(cfg.get("max_tokens").and_then(|v| v.as_u64()), Some(3072));
         assert!(cfg.get("effort").is_none());
+        let deepseek = reasoning_config_for_model("deepseek/deepseek-v4-flash", None).unwrap();
+        assert_eq!(deepseek.get("max_tokens").and_then(|v| v.as_u64()), Some(3072));
+        assert!(deepseek.get("effort").is_none());
+    }
+
+    #[test]
+    fn narration_beside_a_tool_call_is_not_the_chat_message() {
+        let status = "Let me also check the editor store.";
+        assert_eq!(chat_text_for_response(status, true), "");
+        assert_eq!(chat_text_for_response(status, false), "");
+        assert_eq!(
+            chat_text_for_response("Now let me verify the diff.", false),
+            ""
+        );
+        assert_eq!(
+            chat_text_for_response(
+                "<think>looking at the store</think>\nThe store writes through one path.",
+                false
+            ),
+            "The store writes through one path."
+        );
+        assert_eq!(
+            chat_text_for_response("The store writes through one path.", true),
+            ""
+        );
+        assert_eq!(chat_text_for_response("<think>unclosed", false), "");
+        assert_eq!(
+            chat_text_for_response("Let me know if you want this changed.", false),
+            "Let me know if you want this changed."
+        );
     }
 }

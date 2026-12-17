@@ -1,7 +1,5 @@
 
 use serde_json::Value;
-use tauri::Emitter;
-
 use crate::agent::tools::files;
 
 use super::super::common::{
@@ -79,7 +77,7 @@ pub(in crate::agent::tools::dispatch) async fn tool_save_media(args: &Value, ctx
 
     match files::write_bytes(&path, &bytes, ctx.project_path) {
         Ok(msg) => {
-            let _ = ctx.app_handle.emit("shape-file-edited", &path);
+            let _ = ctx.emit("shape-file-edited", &path);
             record_checkpoint(ctx, &path, None);
             ToolOutcome {
                 tool_result: msg,

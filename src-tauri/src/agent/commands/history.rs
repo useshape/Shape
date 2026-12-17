@@ -108,10 +108,37 @@ pub fn save_conversations_checkpoint(proj_path: &str, convs: &[Conversation]) {
     save_conversations_inner(proj_path, convs, &[], false);
 }
 
-/// Write the project chat file, merging with whatever another window already saved.
-/// `removed` ids are deleted even if they still exist on disk.
-pub fn save_conversations_removing(proj_path: &str, convs: &[Conversation], removed: &str) {
-    save_conversations_inner(proj_path, convs, &[removed], true);
+/// Remove one chat from every history file. Path spelling differs between
+/// saves, so deleting only the "current" file leaves the row on screen.
+pub fn forget_conversation_on_disk(id: &str) {
+    let mut root = dirs::data_local_dir().unwrap_or_else(|| std::path::PathBuf::from("."));
+    root.push("Shape");
+    root.push("chat_history");
+    let Ok(entries) = std::fs::read_dir(&root) else {
+        return;
+    };
+    let _guard = history_write_lock()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    for entry in entries.flatten() {
+        if entry.path().extension().and_then(|s| s.to_str()) != Some("json") {
+            continue;
+        }
+        let Ok(content) = std::fs::read_to_string(entry.path()) else {
+            continue;
+        };
+        let Ok(mut list) = serde_json::from_str::<Vec<Conversation>>(&content) else {
+            continue;
+        };
+        let before = list.len();
+        list.retain(|conv| conv.id != id);
+        if list.len() == before {
+            continue;
+        }
+        if let Ok(next) = serde_json::to_string(&list) {
+            let _ = std::fs::write(entry.path(), next);
+        }
+    }
 }
 
 fn history_write_lock() -> &'static std::sync::Mutex<()> {
@@ -645,6 +672,34 @@ mod tests {
             feedback: None,
             hidden: false,
         }
+    }
+
+    #[test]
+    fn deleting_removes_the_chat_from_every_project_file() {
+        let id = format!("shape-del-{}", uuid::Uuid::new_v4());
+        let a = format!("shape-del-a-{}", uuid::Uuid::new_v4());
+        let b = format!("shape-del-b-{}", uuid::Uuid::new_v4());
+        let chat = Conversation {
+            id: id.clone(),
+            title: "gone".into(),
+            history: vec![msg("user", "hello")],
+            project_path: a.clone(),
+            timestamp: 1.0,
+            title_locked: false,
+            title_anchor_turns: 1,
+            archived: false,
+            kind: "chat".into(),
+            parent_id: None,
+        };
+        save_conversations(&a, &[chat.clone()]);
+        let mut other = chat;
+        other.project_path = b.clone();
+        save_conversations(&b, &[other]);
+        forget_conversation_on_disk(&id);
+        assert!(load_conversations(&a).iter().all(|c| c.id != id));
+        assert!(load_conversations(&b).iter().all(|c| c.id != id));
+        let _ = std::fs::remove_file(get_chat_history_path(&a));
+        let _ = std::fs::remove_file(get_chat_history_path(&b));
     }
 
     #[test]

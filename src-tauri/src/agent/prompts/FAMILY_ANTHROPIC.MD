@@ -14,7 +14,7 @@ You are good at exact string edits. SEARCH/REPLACE is your native edit style. Ke
 
 ## Tools
 
-Prefer dedicated tools over shell (`read_file` / `grep` / `search_codebase` over `cat` / `rg` in the terminal). Batch independent reads/searches in one response — Claude handles parallel tool batches well.
+Prefer dedicated tools over shell (`read_file` / `grep` / `search_codebase` over `cat` / `rg` in the terminal). Batch independent reads/searches in one response — Claude handles parallel tool batches well. One thinking pass, then the whole batch. Do not write a thought between each file, and do not stop the turn because one tool failed.
 
 ## Action
 

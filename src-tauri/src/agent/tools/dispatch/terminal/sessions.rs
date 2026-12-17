@@ -1,7 +1,5 @@
 
 use serde_json::{json, Value};
-use tauri::Emitter;
-
 use crate::agent::commands::terminal;
 use crate::agent::security::{self};
 use crate::commands::pty::SessionKind;
@@ -254,7 +252,7 @@ pub(in crate::agent::tools::dispatch) fn tool_write_to_terminal(args: &Value, ct
     if let Err(e) = pty_state.claim_agent_control(session_id, &requester) {
         return error_outcome("write_to_terminal", &e.to_string());
     }
-    let _ = ctx.app_handle.emit(
+    let _ = ctx.emit(
         "agent-terminal-control",
         json!({
             "sessionId": session_id,
@@ -310,7 +308,7 @@ pub(in crate::agent::tools::dispatch) fn share_shell_command(
     };
     match pty_state.write_to_session(session_id, &line) {
         Ok(()) => {
-            let _ = ctx.app_handle.emit(
+            let _ = ctx.emit(
                 "agent-terminal-control",
                 json!({
                     "sessionId": session_id,

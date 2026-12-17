@@ -351,6 +351,15 @@ pub struct VisitUrlResult {
 }
 
 pub async fn execute_visit_url(url: &str, access_token: &str) -> Result<VisitUrlResult, String> {
+    if let Ok(parsed) = url::Url::parse(url) {
+        let host = parsed.host_str().unwrap_or("").to_ascii_lowercase();
+        if matches!(host.as_str(), "localhost" | "127.0.0.1" | "::1" | "0.0.0.0" | "[::1]") {
+            return Err(
+                "That address is on this machine. Use http_request for it. visit_url only fetches public pages."
+                    .into(),
+            );
+        }
+    }
     let base = crate::core::website_url::shape_website_base();
     let endpoint = format!("{}/api/tools/visit-url", base.trim_end_matches('/'));
 
@@ -369,6 +378,14 @@ pub async fn execute_visit_url(url: &str, access_token: &str) -> Result<VisitUrl
     }
     if !resp.status().is_success() {
         let text = resp.text().await.unwrap_or_default();
+        if text.to_ascii_lowercase().contains("fetch failed") {
+            crate::agent::commands::logging::note(&format!(
+                "visit proxy failed; reading {url} directly"
+            ));
+            if let Some(local) = visit_url_directly(url).await {
+                return Ok(local);
+            }
+        }
         return Err(format!(
             "Visit URL error: {}",
             text.chars().take(400).collect::<String>()
@@ -381,6 +398,14 @@ pub async fn execute_visit_url(url: &str, access_token: &str) -> Result<VisitUrl
         .map_err(|e| format!("Failed to parse visit URL response: {}", e))?;
 
     if let Some(err) = data.get("error").and_then(|v| v.as_str()) {
+        if err.to_ascii_lowercase().contains("fetch failed") {
+            crate::agent::commands::logging::note(&format!(
+                "visit proxy failed ({err}); reading {url} directly"
+            ));
+            if let Some(local) = visit_url_directly(url).await {
+                return Ok(local);
+            }
+        }
         return Err(err.to_string());
     }
 
@@ -411,4 +436,93 @@ pub async fn execute_visit_url(url: &str, access_token: &str) -> Result<VisitUrl
         url: final_url,
         host,
     })
+}
+
+async fn visit_url_directly(url: &str) -> Option<VisitUrlResult> {
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(20))
+        .build()
+        .ok()?;
+    let resp = client.get(url).send().await.ok()?;
+    if !resp.status().is_success() {
+        return None;
+    }
+    let final_url = resp.url().to_string();
+    let host = resp.url().host_str().unwrap_or("").to_string();
+    let body = resp.text().await.ok()?;
+    let title = html_title(&body);
+    let text = html_to_text(&body);
+    let formatted = format!(
+        "{title}\n{final_url}\n\n{}",
+        text.chars().take(6000).collect::<String>()
+    );
+    Some(VisitUrlResult {
+        formatted,
+        title,
+        url: final_url,
+        host,
+    })
+}
+
+fn html_title(body: &str) -> String {
+    let lower = body.to_ascii_lowercase();
+    let Some(start_rel) = lower.find("<title>") else {
+        return String::new();
+    };
+    let start = start_rel + "<title>".len();
+    let Some(end_rel) = lower[start..].find("</title>") else {
+        return String::new();
+    };
+    html_to_text(&body[start..start + end_rel]).trim().to_string()
+}
+
+fn html_to_text(body: &str) -> String {
+    let mut out = String::new();
+    let mut in_tag = false;
+    let mut skip = false;
+    let chars: Vec<char> = body.chars().collect();
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        if !in_tag && c == '<' {
+            let rest: String = chars[i..].iter().take(12).collect::<String>().to_ascii_lowercase();
+            if rest.starts_with("<script") || rest.starts_with("<style") {
+                skip = true;
+            }
+            if rest.starts_with("</script") || rest.starts_with("</style") {
+                skip = false;
+            }
+            in_tag = true;
+            i += 1;
+            continue;
+        }
+        if in_tag {
+            if c == '>' {
+                in_tag = false;
+                if !out.ends_with(' ') {
+                    out.push(' ');
+                }
+            }
+            i += 1;
+            continue;
+        }
+        if !skip {
+            out.push(c);
+        }
+        i += 1;
+    }
+    let mut collapsed = String::new();
+    let mut space = false;
+    for c in out.chars() {
+        if c.is_whitespace() {
+            if !space && !collapsed.is_empty() {
+                collapsed.push(' ');
+                space = true;
+            }
+        } else {
+            collapsed.push(c);
+            space = false;
+        }
+    }
+    collapsed
 }

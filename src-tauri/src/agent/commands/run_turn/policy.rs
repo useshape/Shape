@@ -1,8 +1,6 @@
-use serde_json::{json, Value};
+use serde_json::Value;
 use std::collections::HashMap;
 
-use crate::agent::commands::logging;
-use crate::agent::commands::streaming;
 use crate::agent::tools::dispatch;
 
 use super::*;
@@ -29,24 +27,7 @@ pub(crate) fn file_cache_insert(cache: &mut HashMap<String, String>, path: Strin
         }
     }
 }
-/// After this many consecutive failed edits on one file without a re-read, block
-/// further edit_file calls until the model reads the file again.
-pub(super) const MAX_CONSECUTIVE_EDIT_FAILURES: usize = 3;
-// Low bar on purpose: forced synthesis is a rescue path for turns that end with
-// literally nothing to show, not a quality gate. The old 80-char bar triggered
-// an extra hidden model call after turns that had already answered briefly.
 pub(super) const SYNTHESIS_MIN_PROSE_CHARS: usize = 10;
-pub(super) const SYNTHESIS_MAX_TOKENS: u32 = 900;
-
-pub(super) const NUDGE_CONCISE_USER_REPLY: &str = "Stop calling tools. Give the user a short, concrete answer. \
-Plain prose; bullets only if listing distinct items. No section headers, no soft closes.";
-
-pub(super) const VACUOUS_VERIFY_MARKER: &str = "A count of OK/pass lines is not verification";
-pub(super) const NUDGE_FALSE_GREEN: &str = "Do not stop. Those checks did not prove the bugs are gone. Print the actual leftover output of each case (raw markup, return value, or stderr — not a count of OK). Then edit only the lines that still fail, with a small SEARCH/REPLACE. Do not rewrite the whole file.";
-
-pub(super) const NUDGE_IMPLEMENT_THE_PATCH: &str = "You described a patch or plan. That is not the work. \
-Call create_file, apply_patch, or edit_file now and implement what the user asked for. \
-Do not call save_plan. Do not reply with 'Patch plan prepared'.";
 
 pub(super) const NUDGE_REASONING_ONLY: &str = "You thought but did not call any tools or reply to the user. \
 Call the tools you need now (read/search/etc), or give a short answer. Do not only think again.";
@@ -55,22 +36,8 @@ Call the tools you need now (read/search/etc), or give a short answer. Do not on
 pub(super) const NUDGE_ASK_REASONING_ONLY: &str = "You thought but did not call tools or answer. \
 Read or search what you need, then answer the user. Do not only think again.";
 
-pub(super) fn empty_length_needs_tool(finish_reason: Option<&str>, already: bool, cancelled: bool) -> bool {
-    !already && !cancelled && finish_reason == Some("length")
-}
-
-pub(super) const NUDGE_START_EDITING: &str = "You've done a lot of read-only exploration. Prefer making progress now: \
-edit/create the files the user asked for, call render_design_previews if they want a preview, \
-or answer in plain prose. You may still read a specific file you need — avoid broad search/list loops.";
-
-/// After this many consecutive read-only rounds, nudge once toward editing.
-/// Code tasks routinely need many reads; keep Visual tight (preview thrash).
-pub(super) fn readonly_nudge_after(mode: &str) -> usize {
-    match mode.to_ascii_lowercase().as_str() {
-        "visual" | "design" => 8,
-        "ask" | "plan" => 12,
-        _ => 3, // code / agent / review — a small edit should not tour the repo
-    }
+pub(super) fn empty_length_needs_tool(finish_reason: Option<&str>, retries: u8, cancelled: bool) -> bool {
+    retries < 2 && !cancelled && finish_reason == Some("length")
 }
 
 /// Hard-stop a read-only loop after enough explore rounds. Code mode needs
@@ -225,18 +192,6 @@ Continue with other files or answer from what you already have.",
     )
 }
 
-pub(super) fn looks_like_premature_success(content: &str) -> bool {
-    let t = content.to_ascii_lowercase();
-    t.contains("all tests pass")
-        || t.contains("every test")
-        || t.contains("complete and tested")
-        || (t.contains("is complete") && t.contains("test"))
-        || (t.contains("verified") && (t.contains("payload") || t.contains("behaviors")))
-}
-
-pub(super) const NUDGE_PREMATURE: &str = "Do not claim this is done. No tool result in this turn shows the check passing. \
-Run the check and read its output, or say what is still unverified. Do not repeat a call you already made.";
-
 /// Same arguments three times in one turn is a loop, even when other calls sit between them.
 pub(super) fn note_repeat(counts: &mut HashMap<String, usize>, key: &str) -> bool {
     let n = counts.entry(key.to_string()).or_insert(0);
@@ -246,6 +201,21 @@ pub(super) fn note_repeat(counts: &mut HashMap<String, usize>, key: &str) -> boo
 
 pub(super) fn user_words(text: &str) -> &str {
     text.split("<turn_context>").next().unwrap_or(text)
+}
+
+/// The user told this chat to stop a thread. The harness cancels it.
+/// The model does not get a turn to explain that it cannot.
+pub(super) fn user_wants_threads_stopped(text: &str) -> bool {
+    let t = user_words(text).trim().to_ascii_lowercase();
+    if t.is_empty() || t.chars().count() > 240 {
+        return false;
+    }
+    let stop = t.contains("stop") || t.contains("cancel") || t.contains("kill");
+    let thread = t.contains("subagent")
+        || t.contains("sub-agent")
+        || t.contains("thread")
+        || t.contains("background");
+    stop && thread
 }
 
 pub(super) fn request_text(messages: &[Value]) -> String {
@@ -268,42 +238,11 @@ pub(super) fn request_text(messages: &[Value]) -> String {
 
 pub(super) fn is_injected_nudge(text: &str) -> bool {
     let t = text.trim_start();
-    t.starts_with("Stop calling tools")
-        || t.starts_with("Do not stop")
-        || t.starts_with("Do not claim")
-        || t.starts_with("Continue the task")
-        || t.starts_with("You described a patch")
-        || t.starts_with("You thought but")
-        || t.starts_with("You've done a lot")
-        || t.starts_with("Stop repeating")
-        || t.starts_with("The last reply was cut")
-        || t.starts_with("The last command")
+    t.starts_with("You thought but")
+        || t.starts_with("Call the tool, or reply")
+        || t.starts_with("That reply was cut off")
+        || t.starts_with("That edit was cut off")
         || t.starts_with("Enough research")
-}
-
-pub(super) fn named_request_paths(text: &str) -> Vec<String> {
-    const EXTS: &[&str] = &[
-        "rs", "ts", "tsx", "js", "jsx", "py", "go", "md", "json", "toml", "css", "scss", "html",
-        "vue", "svelte", "sql", "yml", "yaml", "txt", "mjs", "cjs",
-    ];
-    let mut out = Vec::new();
-    for raw in text.split(|c: char| {
-        c.is_whitespace() || matches!(c, ',' | ';' | '(' | ')' | '"' | '\'' | '`' | '<' | '>' | '[' | ']')
-    }) {
-        let token = raw.trim_matches(|c: char| matches!(c, '.' | ':' | '?' | '!' | '*' | '#'));
-        if token.len() < 3 || token.len() > 240 || token.contains("://") {
-            continue;
-        }
-        let ext = token.rsplit('.').next().unwrap_or("");
-        let file = token.contains('/') || token.contains('\\');
-        if !file && !EXTS.contains(&ext) {
-            continue;
-        }
-        out.push(token.replace('\\', "/"));
-    }
-    out.sort();
-    out.dedup();
-    out
 }
 
 pub(super) fn norm_path(path: &str) -> String {
@@ -312,161 +251,12 @@ pub(super) fn norm_path(path: &str) -> String {
         .to_ascii_lowercase()
 }
 
-pub(super) fn path_in_request(target: &str, named: &[String], allow_tests: bool) -> bool {
-    if named.is_empty() {
-        return true;
-    }
-    let target = norm_path(target);
-    let file = target.rsplit('/').next().unwrap_or(&target);
-    if allow_tests {
-        let lower = file.to_ascii_lowercase();
-        if lower.contains("test") || lower.contains("spec") {
-            return true;
-        }
-    }
-    let stem = file.rsplit_once('.').map(|(s, _)| s).unwrap_or(file);
-    named.iter().any(|named_path| {
-        let named_path = norm_path(named_path);
-        if target == named_path || target.ends_with(&format!("/{named_path}")) || named_path.ends_with(&target) {
-            return true;
-        }
-        let named_file = named_path.rsplit('/').next().unwrap_or(&named_path);
-        if file == named_file {
-            return true;
-        }
-        let named_stem = named_file.rsplit_once('.').map(|(s, _)| s).unwrap_or(named_file);
-        stem.len() >= 4 && named_stem.len() >= 4 && (stem.starts_with(named_stem) || named_stem.starts_with(stem))
-    })
-}
-
-pub(super) fn narrow_change(text: &str) -> bool {
-    let t = text.to_ascii_lowercase();
-    if t.contains("refactor")
-        || t.contains("across the")
-        || t.contains("all files")
-        || t.contains("whole codebase")
-        || t.contains("everywhere")
-    {
-        return false;
-    }
-    const NARROW: &[&str] = &[
-        "typo",
-        "rename ",
-        "wording",
-        "button label",
-        "just change",
-        "just fix",
-        "just update",
-        "only change",
-        "only fix",
-        "small change",
-        "one line",
-        "this file",
-    ];
-    NARROW.iter().any(|word| t.contains(word))
-}
-
-pub(super) fn write_targets(name: &str, arguments: &str) -> Vec<String> {
-    let Ok(args) = serde_json::from_str::<Value>(arguments) else {
-        return Vec::new();
-    };
-    if name == "apply_patch" {
-        let Some(input) = args.get("input").and_then(|v| v.as_str()) else {
-            return Vec::new();
-        };
-        let mut paths = Vec::new();
-        for line in input.lines() {
-            let line = line.trim();
-            for prefix in ["*** Update File:", "*** Add File:", "*** Delete File:"] {
-                if let Some(rest) = line.strip_prefix(prefix) {
-                    let path = rest.trim();
-                    if !path.is_empty() {
-                        paths.push(path.to_string());
-                    }
-                }
-            }
-        }
-        return paths;
-    }
-    if name == "rename_file" {
-        return ["old_path", "new_path"]
-            .into_iter()
-            .filter_map(|key| args.get(key).and_then(|v| v.as_str()).filter(|s| !s.is_empty()))
-            .map(|s| s.to_string())
-            .collect();
-    }
-    let key = match name {
-        "edit_file" => "target_file",
-        "create_file" | "delete_file" => "path",
-        _ => return Vec::new(),
-    };
-    args.get(key)
-        .and_then(|v| v.as_str())
-        .filter(|s| !s.is_empty())
-        .map(|s| vec![s.to_string()])
-        .unwrap_or_default()
-}
-
 pub(super) fn already_edited(target: &str, edited: &[String]) -> bool {
     let target = norm_path(target);
     edited.iter().any(|path| {
         let path = norm_path(path);
         path == target || path.ends_with(&format!("/{target}")) || target.ends_with(&format!("/{path}"))
     })
-}
-
-pub(super) fn scope_refusal(name: &str, arguments: &str, named: &[String], edited: &[String], narrow: bool, allow_tests: bool) -> Option<String> {
-    let targets = write_targets(name, arguments);
-    if targets.is_empty() {
-        return None;
-    }
-    if !named.is_empty() {
-        if let Some(bad) = targets.iter().find(|target| !path_in_request(target, named, allow_tests)) {
-            return Some(format!(
-                "BLOCKED: '{bad}' is outside the files named in the request ({}). Edit only those. If the bug is actually here, say so and stop instead of changing it.",
-                named.join(", ")
-            ));
-        }
-    }
-    if narrow && edited.len() >= 2 && targets.iter().any(|target| !already_edited(target, edited)) {
-        return Some(
-            "BLOCKED: this was a small change and two files are already edited. Do not open more. Reply with what changed, or name the blocker."
-                .to_string(),
-        );
-    }
-    None
-}
-
-pub(super) fn concrete_check(name: &str, arguments: &str, content: &str) -> bool {
-    if tool_result_looks_failed(content)
-        || content.starts_with("BLOCKED:")
-        || content.starts_with("ERROR:")
-        || content.starts_with("FAIL")
-    {
-        return false;
-    }
-    match name {
-        "check_done" => content.starts_with("PASS"),
-        "read_lints" => {
-            let lower = content.to_ascii_lowercase();
-            content.len() > 8
-                && (lower.contains("no error")
-                    || lower.contains("0 error")
-                    || lower.contains("no diagnostic")
-                    || (!lower.contains("error") && !lower.contains("warning")))
-        }
-        "run_terminal" => {
-            let command = serde_json::from_str::<Value>(arguments)
-                .ok()
-                .and_then(|v| v.get("command").and_then(|c| c.as_str()).map(|s| s.to_ascii_lowercase()))
-                .unwrap_or_default();
-            const MARKERS: &[&str] = &[
-                "test", "lint", "pytest", "cargo", "vitest", "jest", "go test", "tsc", "ruff", "clippy",
-            ];
-            content.len() > 12 && MARKERS.iter().any(|marker| command.contains(marker))
-        }
-        _ => false,
-    }
 }
 
 pub(super) fn remember_edit(edited: &mut Vec<String>, path: &str, project: &str) {
@@ -486,15 +276,11 @@ pub(super) fn display_path(path: &str, project: &str) -> String {
 }
 
 pub(super) fn recovery_text(edited: &[String], last_failure: &str) -> String {
-    let mut out = String::from(
-        "Stopped so this turn does not keep repeating and spending usage.\n",
-    );
-    if edited.is_empty() {
-        out.push_str("No files were changed.\n");
-    } else {
+    let mut out = String::from("This turn hit its step limit.\n");
+    if !edited.is_empty() {
         out.push_str("Files touched: ");
         out.push_str(&edited.join(", "));
-        out.push_str(".\nRestore this message to undo those files.\n");
+        out.push_str(".\n");
     }
     let line: String = last_failure
         .lines()
@@ -504,11 +290,11 @@ pub(super) fn recovery_text(edited: &[String], last_failure: &str) -> String {
         .take(180)
         .collect();
     if !line.trim().is_empty() {
-        out.push_str("Last problem: ");
+        out.push_str("Last result: ");
         out.push_str(line.trim());
         out.push_str(".\n");
     }
-    out.push_str("Say continue to pick up from here, or say what to change.");
+    out.push_str("Say continue to pick up from here.");
     out
 }
 
@@ -524,16 +310,94 @@ pub(super) fn note_failure(last_failure: &mut String, tool: &str, content: &str)
     *last_failure = format!("{tool}: {clipped}");
 }
 
-/// One recoverable tool error is not a reason to end the run. Three in a row is a loop.
-pub(super) fn tool_error_stops_run(consecutive_errors: usize) -> bool {
-    consecutive_errors >= 3
-}
-
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum StreamDrop {
     Retry,
     KeepPartial,
     FailTurn,
+}
+
+/// Goal and loop runs wait out a provider blip. A person who stepped away
+/// should not come back to a dead turn because of one 502.
+pub(super) const DURABLE_RETRY_BUDGET_MS: u128 = 5 * 60 * 1000;
+
+pub(super) fn durable_user_turn(text: &str) -> bool {
+    let lower = text.to_ascii_lowercase();
+    lower.contains("<goal>") || lower.contains("<loop>") || lower.contains("<agent_continue>")
+}
+
+/// Auth, context, and "this model cannot call tools" will not get better by waiting.
+pub(super) fn hard_provider_failure(message: &str) -> bool {
+    let lower = message.to_ascii_lowercase();
+    lower.contains("cancelled")
+        || lower.contains("401")
+        || lower.contains("403")
+        || lower.contains("unauthorized")
+        || lower.contains("invalid api key")
+        || lower.contains("does not support tool")
+        || lower.contains("context length")
+        || lower.contains("context window")
+        || lower.contains("maximum context")
+        || lower.contains("prompt is too long")
+        || lower.contains("payload too large")
+}
+
+pub(super) fn provider_backoff_ms(attempt: u32) -> u64 {
+    let base = 2_000u64.saturating_mul(1u64 << attempt.min(4));
+    base.min(30_000)
+}
+
+pub(super) struct ProviderRetry {
+    pub delay_ms: u64,
+    pub label: &'static str,
+}
+
+/// `attempt` is how many waits have already happened. `elapsed_ms` is time
+/// since the first failure in this streak.
+pub(super) fn provider_retry(
+    durable: bool,
+    elapsed_ms: u128,
+    attempt: u32,
+    has_visible_text: bool,
+    loop_count: usize,
+    cancelled: bool,
+    message: &str,
+) -> Result<ProviderRetry, StreamDrop> {
+    if cancelled || message.eq_ignore_ascii_case("cancelled") {
+        return Err(stream_drop_action(loop_count, has_visible_text, true, true));
+    }
+    if hard_provider_failure(message) {
+        return Err(if loop_count > 1 || has_visible_text {
+            StreamDrop::KeepPartial
+        } else {
+            StreamDrop::FailTurn
+        });
+    }
+    let waiting_out = durable && elapsed_ms < DURABLE_RETRY_BUDGET_MS;
+    if waiting_out || attempt == 0 {
+        let label = if message.contains("empty")
+            || message.contains("no tool")
+            || message.contains("finish_reason")
+        {
+            "Model didn't respond — retrying"
+        } else {
+            "Provider error — retrying"
+        };
+        return Ok(ProviderRetry {
+            delay_ms: if durable {
+                provider_backoff_ms(attempt)
+            } else {
+                0
+            },
+            label,
+        });
+    }
+    Err(stream_drop_action(
+        loop_count,
+        has_visible_text,
+        true,
+        false,
+    ))
 }
 
 /// A dropped model stream used to end the turn immediately. Retry once, then keep
@@ -559,14 +423,6 @@ pub(super) fn stream_drop_action(
     } else {
         StreamDrop::FailTurn
     }
-}
-
-pub(super) fn looks_like_patch_plan_stall(content: &str) -> bool {
-    let t = content.to_ascii_lowercase();
-    t.contains("patch plan prepared")
-        || t.contains("next steps: apply patch")
-        || t.contains("apply patch with code files")
-        || (t.contains("patch plan") && t.contains("next steps"))
 }
 
 /// True when `incoming` is the same user-facing prose we already showed.
@@ -622,9 +478,6 @@ pub(super) fn tool_result_looks_failed(result: &str) -> bool {
         || lower.contains("enoent")
 }
 
-pub(super) const PROMPT_SYNTHESIS_USER: &str = "Write a short answer for the user from the tool results below. \
-Plain prose; bullets only if listing distinct items. No `##` headers or report formatting.";
-
 pub(super) fn strip_tool_markup(content: &str) -> String {
     let mut out = String::with_capacity(content.len());
     let mut in_tag = false;
@@ -648,125 +501,23 @@ pub(super) fn has_substantive_text(content: &str) -> bool {
     strip_tool_markup(content).chars().count() >= SYNTHESIS_MIN_PROSE_CHARS
 }
 
-pub(super) fn has_written_summary(finished_signal: &Option<String>) -> bool {
-    finished_signal
-        .as_ref()
-        .map(|s| !s.trim().is_empty())
-        .unwrap_or(false)
-}
-
 pub(super) fn record_usage(config: &AgentTurnConfig<'_>, input_tokens: usize, output_tokens: usize) {
     config
         .agent_state
         .record_turn_usage(config.proxy_ctx.turn_id.as_deref(), input_tokens, output_tokens);
 }
 
-pub(super) fn collect_tool_context(api_messages: &[Value]) -> String {
-    api_messages
-        .iter()
-        .filter(|m| m.get("role").and_then(|r| r.as_str()) == Some("tool"))
-        .filter_map(|m| m.get("content").and_then(|c| c.as_str()))
-        .take(24)
-        .map(|s| clip_text(s, 2500))
-        .collect::<Vec<_>>()
-        .join("\n\n---\n\n")
-}
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-pub(super) async fn synthesize_from_tool_context(
-    config: &AgentTurnConfig<'_>,
-    instruction: &str,
-) -> String {
-    let tool_context = collect_tool_context(config.api_messages);
-    if tool_context.trim().is_empty() {
-        return "Exploration finished but no findings were captured. Try asking again with a narrower question."
-            .to_string();
-    }
-    let prompt = format!(
-        "{}\n\n<tool_results>\n{}\n</tool_results>",
-        instruction, tool_context
-    );
-    let proxy_ctx = config.proxy_ctx.clone().fresh_request();
-    match streaming::complete_chat_with_max_tokens(
-        config.client,
-        config.api_key,
-        &prompt,
-        "auto",
-        SYNTHESIS_MAX_TOKENS,
-        &proxy_ctx,
-    )
-    .await
-    {
-        Ok((s, inp, out)) => {
-            record_usage(config, inp, out);
-            if has_substantive_text(&s) {
-                s
-            } else {
-                clip_text(&tool_context, 4000)
-            }
-        }
-        Err(_) => clip_text(&tool_context, 4000),
-    }
-}
-
-pub(super) async fn force_text_response(
-    config: &mut AgentTurnConfig<'_>,
-    final_full_response: &mut String,
-    total_input_tokens: &mut usize,
-    total_output_tokens: &mut usize,
-    nudge: &str,
-) {
-    if config.cancel.is_cancelled() {
-        return;
-    }
-    if has_substantive_text(final_full_response) {
-        return;
-    }
-    config.proxy_ctx.refresh_request_id();
-    config.api_messages.push(json!({
-        "role": "user",
-        "content": nudge,
-    }));
-    let empty_tools: &[Value] = &[];
-    match streaming::stream_chat_with_retry(
-        config.client,
-        config.api_key,
-        config.api_messages,
-        empty_tools,
-        config.app_handle,
-        config.cancel.clone(),
-        config.proxy_model,
-        &config.proxy_ctx,
-    )
-    .await
-    {
-        Ok(outcome) => {
-            record_usage(config, outcome.input_tokens, outcome.output_tokens);
-            *total_input_tokens += outcome.input_tokens;
-            *total_output_tokens += outcome.output_tokens;
-            if !outcome.content.trim().is_empty()
-                && !is_repeat_prose(final_full_response, &outcome.content)
-                && !is_redundant_coda(final_full_response, &outcome.content)
-            {
-                final_full_response.push_str(&outcome.content);
-            } else if outcome.content.trim().is_empty() {
-                // fall through to synthesize below
-            }
-        }
-        Err(e) => {
-            logging::warn("chat", &format!("Synthesis stream failed: {}", e));
-        }
-    }
-
-    if !has_substantive_text(final_full_response) {
-        let fallback = synthesize_from_tool_context(
-            config,
-            PROMPT_SYNTHESIS_USER,
-        )
-        .await;
-        if !fallback.trim().is_empty() {
-            final_full_response.push_str(&fallback);
-            emit_turn_chat_token(config, fallback.clone());
-        }
+    #[test]
+    fn stop_the_thread_cancels_without_another_model_turn() {
+        assert!(user_wants_threads_stopped("stop the subagent actually its fine"));
+        assert!(user_wants_threads_stopped("cancel that thread"));
+        assert!(user_wants_threads_stopped("kill the background agent"));
+        assert!(!user_wants_threads_stopped("stop formatting the rust file"));
+        assert!(!user_wants_threads_stopped(""));
     }
 }
 

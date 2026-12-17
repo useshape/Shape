@@ -1,7 +1,6 @@
 //! Plan, todos, finish, design, and MCP tools.
 
 use serde_json::{json, Value};
-use tauri::Emitter;
 use base64::Engine;
 
 use crate::agent::commands::streaming;
@@ -67,7 +66,10 @@ pub(super) async fn tool_adversarial_review(args: &Value, ctx: &ToolCtx<'_>) -> 
         &implementer,
         ctx.project_path,
         &proxy,
-        ctx.app_handle,
+        match ctx.live_app() {
+            Some(app) => app,
+            None => return error_outcome("adversarial_review", "No application handle."),
+        },
         &ctx.cancel,
     )
     .await
@@ -197,7 +199,7 @@ pub(super) fn tool_save_plan(args: &Value, ctx: &ToolCtx<'_>) -> ToolOutcome {
         return error_outcome("save_plan", &format!("Failed to write plan file: {}", e));
     }
     let stored = abs_path.to_string_lossy().replace('\\', "/");
-    let _ = ctx.app_handle.emit("shape-plan-saved", serde_json::json!({
+    let _ = ctx.emit("shape-plan-saved", serde_json::json!({
         "path": stored,
         "title": title,
         "absolutePath": stored,
@@ -547,8 +549,7 @@ pub(super) async fn tool_render_design_previews(args: &Value, ctx: &ToolCtx<'_>)
 
     let pick_id = format!("dp-{}", uuid::Uuid::new_v4());
 
-    streaming::emit_chat_status(
-        ctx.app_handle,
+    ctx.emit_status(
         json!({
             "phase": "tool",
             "tool": "render_design_previews",
@@ -656,11 +657,10 @@ pub(super) async fn tool_render_design_previews(args: &Value, ctx: &ToolCtx<'_>)
 
     let pending_ui = design_previews_ui(&pick_id, "pending", "", &inner);
     ctx.emit_ui_token(&pending_ui);
-    streaming::emit_chat_status(
-        ctx.app_handle,
+    ctx.emit_status(
         json!({ "phase": "approval", "label": "Waiting for you to pick a design" }),
     );
-    let _ = ctx.app_handle.emit("agent-design-pick-pending", json!({ "id": pick_id }));
+    let _ = ctx.emit("agent-design-pick-pending", json!({ "id": pick_id }));
 
     let answer = wait_for_design_pick(&pick_id, ctx).await;
     cleanup_pending_design_pick(&pick_id, ctx);
@@ -744,8 +744,29 @@ pub(super) async fn tool_screenshot_page(args: &Value, ctx: &ToolCtx<'_>) -> Too
         Err(e) => return error_outcome("screenshot_page", &e),
     };
 
+    if crate::core::log_mode::agent_trace() {
+        return match crate::browser::capture_url_jpeg(&resolved).await {
+            Ok((bytes, width, height)) => page_shot_outcome(
+                &bytes,
+                "image/jpeg",
+                "page.jpg",
+                &resolved,
+                width,
+                height,
+                ctx,
+            ),
+            Err(e) => error_outcome(
+                "screenshot_page",
+                &format!("Could not capture {resolved}: {e}. Skip screenshots if the page is not a website or is not running."),
+            ),
+        };
+    }
+
     let captured = preview_render::capture_page_preview(
-        ctx.app_handle.clone(),
+        match ctx.live_app().cloned() {
+            Some(app) => app,
+            None => return error_outcome("screenshot_page", "No application handle."),
+        },
         resolved.clone(),
         Some(1280),
         Some(720),
@@ -771,35 +792,7 @@ pub(super) async fn tool_screenshot_page(args: &Value, ctx: &ToolCtx<'_>) -> Too
             } else {
                 ("image/png", "page.png")
             };
-            let data_url = format!(
-                "data:{mime};base64,{}",
-                base64::engine::general_purpose::STANDARD.encode(&bytes)
-            );
-            let tag = page_shot::attached_image_tag(name, mime, &data_url);
-            let (card, media_id) = page_shot::share_image_card(
-                &bytes,
-                mime,
-                ctx.conversation_id.as_deref(),
-                &resolved,
-                name,
-            );
-            let id_note = if media_id.is_empty() {
-                String::new()
-            } else {
-                format!(" media_id={media_id}.")
-            };
-            ToolOutcome {
-                tool_result: format!(
-                    "Captured {resolved} ({mime}, {}x{}).{id_note} The chat shows this image as a card the user can open or download. Do not paste the image or only describe it. Do not take another shot this turn unless you changed a different route. Build Error overlays, blank/white pages, or broken layout mean the work is not done.",
-                    shot.width, shot.height
-                ),
-                ui_chunk: if card.is_empty() {
-                    format!("\nCaptured {resolved}. The image could not be saved as a card.\n")
-                } else {
-                    card
-                },
-                side_effect: Some(SideEffect::PageScreenshot { tag }),
-            }
+            page_shot_outcome(&bytes, mime, name, &resolved, shot.width, shot.height, ctx)
         }
         Err(e) => error_outcome(
             "screenshot_page",
@@ -807,6 +800,45 @@ pub(super) async fn tool_screenshot_page(args: &Value, ctx: &ToolCtx<'_>) -> Too
                 "Could not capture {resolved}: {e}. Skip screenshots if the preview is not a website or is not running."
             ),
         ),
+    }
+}
+
+fn page_shot_outcome(
+    bytes: &[u8],
+    mime: &str,
+    name: &str,
+    resolved: &str,
+    width: u32,
+    height: u32,
+    ctx: &ToolCtx<'_>,
+) -> ToolOutcome {
+    let data_url = format!(
+        "data:{mime};base64,{}",
+        base64::engine::general_purpose::STANDARD.encode(bytes)
+    );
+    let tag = page_shot::attached_image_tag(name, mime, &data_url);
+    let (card, media_id) = page_shot::share_image_card(
+        bytes,
+        mime,
+        ctx.conversation_id.as_deref(),
+        resolved,
+        name,
+    );
+    let id_note = if media_id.is_empty() {
+        String::new()
+    } else {
+        format!(" media_id={media_id}.")
+    };
+    ToolOutcome {
+        tool_result: format!(
+            "Captured {resolved} ({mime}, {width}x{height}).{id_note} The chat shows this image as a card the user can open or download. Do not paste the image or only describe it. Do not take another shot this turn unless you changed a different route. Build Error overlays, blank/white pages, or broken layout mean the work is not done."
+        ),
+        ui_chunk: if card.is_empty() {
+            format!("\nCaptured {resolved}. The image could not be saved as a card.\n")
+        } else {
+            card
+        },
+        side_effect: Some(SideEffect::PageScreenshot { tag }),
     }
 }
 
@@ -870,7 +902,7 @@ pub(super) fn tool_schedule_followup(args: &Value, ctx: &ToolCtx<'_>) -> ToolOut
         .unwrap_or("Follow up on the earlier request.")
         .trim()
         .to_string();
-    let _ = ctx.app_handle.emit(
+    let _ = ctx.emit(
         "chat_followup",
         json!({
             "conversationId": ctx.conversation_id,

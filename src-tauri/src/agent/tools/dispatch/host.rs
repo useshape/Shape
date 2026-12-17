@@ -2,9 +2,6 @@
 
 use base64::Engine;
 use serde_json::Value;
-use tauri::Emitter;
-
-use crate::agent::commands::streaming;
 use crate::agent::models::PendingCommand;
 use crate::agent::tools::host;
 use crate::agent::tools::host_shot;
@@ -248,6 +245,10 @@ fn captured(shot: crate::agent::tools::desktop::WindowShot, conversation_id: Opt
 }
 
 async fn approve(ctx: &ToolCtx<'_>, tool: &str, label: &str) -> Option<ToolOutcome> {
+    let policy = ctx.agent_state.turn_policy_for(ctx.conversation_id.as_deref());
+    if policy.auto_run_mode == crate::agent::models::AutoRunMode::Always {
+        return None;
+    }
     let cmd_id = format!("cmd-{}", uuid::Uuid::new_v4());
     let reason = "Screenshots can include private content. Confirm before it is captured.".to_string();
     let pending = PendingCommand {
@@ -265,9 +266,8 @@ async fn approve(ctx: &ToolCtx<'_>, tool: &str, label: &str) -> Option<ToolOutco
     let _ = ctx.emit_ui_token(format!(
         "\n<terminal_command status=\"pending\" id=\"{cmd_id}\">{label}\nAwaiting approval: {reason}</terminal_command>\n"
     ));
-    let _ = ctx.app_handle.emit("agent-command-pending", pending);
-    streaming::emit_chat_status(
-        ctx.app_handle,
+    let _ = ctx.emit("agent-command-pending", pending);
+    ctx.emit_status(
         serde_json::json!({ "phase": "approval", "label": "Waiting for approval" }),
     );
     let decision = wait_for_command_decision(&cmd_id, ctx).await;

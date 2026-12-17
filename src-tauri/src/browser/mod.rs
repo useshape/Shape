@@ -364,6 +364,27 @@ pub async fn close_isolated_page(page: &IsolatedPage) {
     }
 }
 
+/// Capture a page without the desktop webview. Headless runs have nobody
+/// listening for `design-preview-capture`, so that path always times out.
+pub async fn capture_url_jpeg(url: &str) -> Result<(Vec<u8>, u32, u32), String> {
+    let page = open_isolated_page(url).await?;
+    let deadline = Instant::now() + Duration::from_secs(15);
+    while Instant::now() < deadline {
+        match cdp::eval(&page.ws, "document.readyState").await {
+            Ok(state) if state.contains("complete") || state.contains("interactive") => break,
+            _ => tokio::time::sleep(Duration::from_millis(200)).await,
+        }
+    }
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let shot = cdp::screenshot_jpeg(&page.ws, 80, 1.0).await;
+    close_isolated_page(&page).await;
+    let bytes = base64_decode(&shot?)?;
+    if bytes.len() < 32 {
+        return Err("Screenshot was empty.".into());
+    }
+    Ok((bytes, VIEW_W, VIEW_H))
+}
+
 // ---------------------------------------------------------------------------
 // Page state
 

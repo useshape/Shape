@@ -373,7 +373,7 @@ pub fn init() {
 }
 
 fn write_line(line: &str) {
-    if cfg!(debug_assertions) {
+    if cfg!(debug_assertions) && !crate::core::log_mode::agent_trace() {
         eprintln!("{line}");
     }
     if let Ok(mut guard) = FILE.lock() {

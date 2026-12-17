@@ -83,7 +83,7 @@ pub fn resolve_page_url(url: Option<&str>, path: Option<&str>) -> Result<String,
     if let Some(raw) = url.map(str::trim).filter(|s| !s.is_empty()) {
         let parsed = Url::parse(raw).map_err(|e| format!("Invalid url: {e}"))?;
         if !is_loopback(&parsed) {
-            return Err("screenshot_page only captures local preview URLs (localhost).".into());
+            return crate::agent::security::urls::validate_outbound_url(&parsed.to_string());
         }
         return Ok(rewrite_loopback_to_preview(&parsed.to_string()));
     }

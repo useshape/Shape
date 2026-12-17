@@ -6,6 +6,55 @@ pub fn capture_screen() -> Result<WindowShot, String> {
     capture(None)
 }
 
+pub fn list_window_titles(query: &str) -> Result<String, String> {
+    #[cfg(windows)]
+    {
+        list_window_titles_win(query)
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = query;
+        Err("Window listing is only available on Windows in this build.".into())
+    }
+}
+
+#[cfg(windows)]
+fn list_window_titles_win(query: &str) -> Result<String, String> {
+    use windows_sys::Win32::Foundation::LPARAM;
+    use windows_sys::Win32::UI::WindowsAndMessaging::EnumWindows;
+
+    let mut found: Vec<(isize, String, bool)> = Vec::new();
+    unsafe {
+        EnumWindows(Some(enum_titles), &mut found as *mut _ as LPARAM);
+    }
+    let needle = query.trim().to_ascii_lowercase();
+    let titles: Vec<String> = found
+        .into_iter()
+        .filter_map(|(_, title, iconic)| {
+            if crate::agent::tools::host::sensitive_title(&title) {
+                return None;
+            }
+            if !needle.is_empty() && !title.to_ascii_lowercase().contains(&needle) {
+                return None;
+            }
+            Some(if iconic {
+                format!("{title} (minimized)")
+            } else {
+                title
+            })
+        })
+        .take(40)
+        .collect();
+    if titles.is_empty() {
+        return Err(if needle.is_empty() {
+            "No visible windows.".into()
+        } else {
+            format!("No window title contains \"{query}\".")
+        });
+    }
+    Ok(titles.join("\n"))
+}
+
 pub fn capture_named_window(query: &str) -> Result<WindowShot, String> {
     let query = query.trim();
     if query.is_empty() {

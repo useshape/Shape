@@ -414,13 +414,13 @@ pub(super) fn git_sync() -> Value {
 pub(super) fn git_worktree() -> Value {
     tool(
         "git_worktree",
-        "List, add, or remove a git worktree so parallel work does not share one checkout. add creates a sibling directory and a new branch. Never merge that branch into the user's current branch unless they explicitly asked.",
+        "List, add, or remove a git worktree so parallel work does not share one checkout. add creates a new branch. Pass path for a project-relative checkout; otherwise a sibling directory is used. If that branch already exists, add checks it out instead of failing. Never merge that branch into the user's current branch unless they explicitly asked.",
         json!({
             "type": "object",
             "properties": {
                 "action": {"type": "string", "description": "list, add, or remove."},
                 "branch": {"type": "string", "description": "Branch name when action is add."},
-                "path": {"type": "string", "description": "Worktree path when action is remove."}
+                "path": {"type": "string", "description": "Project-relative checkout for add, or the worktree path for remove."}
             },
             "required": ["action"],
             "additionalProperties": false
@@ -595,6 +595,20 @@ pub(super) fn message_subagent() -> Value {
                 "text": {"type": "string", "description": "Instruction or question for that thread."}
             },
             "required": ["id", "text"],
+            "additionalProperties": false
+        }),
+    )
+}
+
+pub(super) fn stop_subagent() -> Value {
+    tool(
+        "stop_subagent",
+        "Stop a thread you started. Call this when the user says to stop, cancel, or kill that thread. Omit id to stop every thread under this chat. Do not explain that you cannot stop it.",
+        json!({
+            "type": "object",
+            "properties": {
+                "id": {"type": "string", "description": "Thread id from spawn_subagent. Omit to stop every thread in this chat."}
+            },
             "additionalProperties": false
         }),
     )
@@ -1004,7 +1018,7 @@ pub(super) fn screenshot_page() -> Value {
         "screenshot_page",
         "Capture a screenshot of a page and show that image in your chat reply. A public page is fine when they asked for a picture of it. \
 If the user asked you to screenshot the app or a page, you must call this. Do not answer with a file tree or a route list instead. \
-Pass url as the full local address you are serving (http://localhost:PORT/login). Call it once per page they asked to see. \
+Pass url as the full address: a public https page when they asked for a picture of that site, or http://localhost:PORT/login for the app you are serving. Call it once per page they asked to see. \
 Without an explicit request, call it only after a new page first comes up or a large layout change, not for copy or spacing tweaks. \
 Never use it for CLIs, APIs, or tests. If nothing is being served, start the dev server first, then capture.",
         json!({

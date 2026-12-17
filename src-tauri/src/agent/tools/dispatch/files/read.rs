@@ -1,8 +1,5 @@
 
 use serde_json::{json, Value};
-use tauri::Emitter;
-
-use crate::agent::commands::streaming;
 use crate::agent::security;
 use crate::agent::tools::files;
 
@@ -134,7 +131,7 @@ pub(in crate::agent::tools::dispatch) fn tool_create_directory(args: &Value, ctx
     };
     match files::create_dir(&path, ctx.project_path) {
         Ok(out) => {
-            let _ = ctx.app_handle.emit("shape-file-edited", &path);
+            let _ = ctx.emit("shape-file-edited", &path);
             ToolOutcome {
                 tool_result: out,
                 ui_chunk: format!("\n<mkdir>{}</mkdir>\n", path),
@@ -206,7 +203,7 @@ pub(in crate::agent::tools::dispatch) async fn tool_create_file(args: &Value, ct
 
     match files::create_file(&path, &content, ctx.project_path) {
         Ok(_) => {
-            let _ = ctx.app_handle.emit("shape-file-edited", &path);
+            let _ = ctx.emit("shape-file-edited", &path);
             record_checkpoint(ctx, &path, None);
             let mut tool_result = format!("Created file {} ({} chars)", path, content.len());
             if looks_like_vacuous_assert(&content) {
@@ -353,13 +350,12 @@ pub(in crate::agent::tools::dispatch) async fn tool_request_access(args: &Value,
         escape_xml_text(&reason),
     );
     ctx.emit_ui_token(&ui);
-    streaming::emit_chat_status(
-        ctx.app_handle,
+    ctx.emit_status(
         json!({ "phase": "approval", "label": format!("Waiting for {label}") }),
     );
 
     let decision = wait_for_access(&id, ctx).await;
-    let _ = ctx.app_handle.emit(
+    let _ = ctx.emit(
         "agent-access-resolved",
         json!({
             "id": id,

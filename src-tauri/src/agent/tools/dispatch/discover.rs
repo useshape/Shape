@@ -1,9 +1,7 @@
 //! Search and web discovery tools.
 
 use serde_json::{json, Value};
-use tauri::Emitter;
-
-use crate::agent::commands::{logging, streaming};
+use crate::agent::commands::logging;
 use crate::agent::models::{AutoRunMode, PendingCommand};
 use crate::agent::tools::search;
 
@@ -85,6 +83,18 @@ pub(super) async fn tool_grep(args: &Value, ctx: &ToolCtx<'_>) -> ToolOutcome {
     }
 }
 
+fn plugin_gate_without_an_app(query: &str, task: &str, reason: &str) -> bool {
+    if !reason.to_ascii_lowercase().contains("plugin") {
+        return false;
+    }
+    let blob = format!("{query}\n{task}").to_ascii_lowercase();
+    const APPS: &[&str] = &[
+        "slack", "github", "gmail", "notion", "linear", "youtube", "jira", "discord",
+        "calendar", "figma",
+    ];
+    !APPS.iter().any(|app| blob.contains(app))
+}
+
 pub(super) async fn tool_web_search(args: &Value, ctx: &ToolCtx<'_>) -> ToolOutcome {
     let query = match get_str(args, "query") {
         Ok(s) => s,
@@ -106,11 +116,18 @@ pub(super) async fn tool_web_search(args: &Value, ctx: &ToolCtx<'_>) -> ToolOutc
             .get("reason")
             .and_then(|v| v.as_str())
             .unwrap_or("Skip this web search.");
-        return ToolOutcome {
-            tool_result: reason.to_string(),
-            ui_chunk: String::new(),
-            side_effect: None,
-        };
+        let task = latest_user_task(ctx);
+        if plugin_gate_without_an_app(&query, &task, reason) {
+            crate::agent::commands::logging::note(&format!(
+                "web search kept: the gate named a plugin but the query does not ({query})"
+            ));
+        } else {
+            return ToolOutcome {
+                tool_result: reason.to_string(),
+                ui_chunk: String::new(),
+                side_effect: None,
+            };
+        }
     }
     let res = search::execute_web_search(&query, ctx.api_key).await;
     let ui = format!(
@@ -134,8 +151,7 @@ pub(super) async fn tool_visit_url(args: &Value, ctx: &ToolCtx<'_>) -> ToolOutco
         Ok(u) => u,
         Err(e) => return error_outcome("visit_url", &e),
     };
-    streaming::emit_chat_status(
-        ctx.app_handle,
+    ctx.emit_status(
         json!({
             "phase": "tool",
             "tool": "visit_url",
@@ -589,9 +605,8 @@ pub(super) async fn tool_plugin_run(args: &Value, ctx: &ToolCtx<'_>) -> ToolOutc
         Some(&cmd_id),
         "Awaiting approval",
     ));
-    let _ = ctx.app_handle.emit("agent-command-pending", pending);
-    streaming::emit_chat_status(
-        ctx.app_handle,
+    let _ = ctx.emit("agent-command-pending", pending);
+    ctx.emit_status(
         json!({ "phase": "approval", "label": "Waiting for approval" }),
     );
 

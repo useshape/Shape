@@ -621,7 +621,7 @@ pub fn spawn(
                 "\n\nThis thread failed. Call spawn_subagent once more for the same task with a different allowed model. If that attempt fails too, do the task in this chat and say what went wrong.",
             );
         }
-        let clipped: String = update.chars().take(6000).collect();
+        let clipped: String = update.chars().take(1500).collect();
         if let Some(parent) = parent_for_task.as_deref() {
             history::patch_subagent_ref_status(
                 &agent_state,

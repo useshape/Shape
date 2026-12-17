@@ -5,7 +5,7 @@ use serde_json::{json, Value};
 use crate::agent::model_router::ModelFamily;
 
 mod defs;
-use defs::{tool, read_file, list_dir, search_files, search_codebase, codebase_overview, map_module, grep, show_images, web_search, create_directory, create_file, edit_file, apply_patch, read_lints, delete_file, rename_file, run_terminal, git_status, git_fetch, git_log, git_stage, git_commit, git_diff, git_branches, git_create_branch, git_switch, git_sync, git_worktree, decide, check_done, list_terminals, read_terminal, schedule_followup, wait, write_to_terminal, save_plan, spawn_subagent, update_todos, finish, list_chats, read_chat, render_design_previews, plugin_list, plugin_search, plugin_tools, plugin_run, plugin_connect, generate_svg, generate_image, generate_audio, edit_image, send_file, show_files, request_access, show_map, save_media, browse, screenshot_page, inspect_runtime, mcp_search, mcp_call, adversarial_review, screenshot_desktop, system_diagnostics, profile_processes, inspect_ports, inspect_sqlite, http_request, analyze_trace, inspect_archive, inspect_font, inspect_computer, visit_url, plan_tests, message_subagent};
+use defs::{tool, read_file, list_dir, search_files, search_codebase, codebase_overview, map_module, grep, show_images, web_search, create_directory, create_file, edit_file, apply_patch, read_lints, delete_file, rename_file, run_terminal, git_status, git_fetch, git_log, git_stage, git_commit, git_diff, git_branches, git_create_branch, git_switch, git_sync, git_worktree, decide, check_done, list_terminals, read_terminal, schedule_followup, wait, write_to_terminal, save_plan, spawn_subagent, update_todos, finish, list_chats, read_chat, render_design_previews, plugin_list, plugin_search, plugin_tools, plugin_run, plugin_connect, generate_svg, generate_image, generate_audio, edit_image, send_file, show_files, request_access, show_map, save_media, browse, screenshot_page, inspect_runtime, mcp_search, mcp_call, adversarial_review, screenshot_desktop, system_diagnostics, profile_processes, inspect_ports, inspect_sqlite, http_request, analyze_trace, inspect_archive, inspect_font, inspect_computer, visit_url, plan_tests, message_subagent, stop_subagent};
 
 /// Return the full tool set as a JSON array ready to drop into a chat completion request.
 #[allow(dead_code)]
@@ -74,6 +74,7 @@ pub fn all_tools_for_family(family: ModelFamily) -> Vec<Value> {
         plan_tests(),
         spawn_subagent(),
         message_subagent(),
+        stop_subagent(),
         update_todos(),
         browse(),
         screenshot_page(),
@@ -286,8 +287,9 @@ fn steer_pack_for(name: &str) -> Option<&'static str> {
         "create_directory" | "create_file" | "apply_patch" | "edit_file" | "delete_file"
         | "rename_file" | "read_lints" => Some("workspace"),
         "codebase_overview" | "map_module" | "search_codebase" | "schedule_followup"
-        | "adversarial_review" | "send_file" | "spawn_subagent" | "update_todos" | "check_done"
-        | "decide" | "show_map" | "http_request" | "analyze_trace" => Some("explore"),
+        | "adversarial_review" | "send_file" | "spawn_subagent" | "message_subagent"
+        | "stop_subagent" | "update_todos" | "check_done" | "decide" | "show_map"
+        | "http_request" | "analyze_trace" => Some("explore"),
         "plugin_list" | "plugin_tools" | "plugin_search" | "plugin_run" | "plugin_connect"
         | "mcp_search" | "mcp_call" => Some("plugins"),
         "web_search" | "visit_url" => Some("web"),
@@ -430,6 +432,8 @@ pub fn apply_talk_tools(tools: Vec<Value>) -> Vec<Value> {
         "load_skill",
         "install_skill",
         "spawn_subagent",
+        "message_subagent",
+        "stop_subagent",
         "update_todos",
         "check_done",
         "wait",
@@ -533,7 +537,7 @@ pub fn include_adversarial_review(tools: &mut Vec<Value>) {
 /// The router does not.
 pub fn deferred_pack_guide() -> &'static str {
     "Tools for the common case are already listed. If the request needs something that is not listed, call load_tools with that pack before you say you cannot do it. Do not substitute the shell, search_files, or read_file for a tool named here.\n\
-explore: a project overview is codebase_overview. The shape of one source file is map_module. Where something lives is search_codebase. A checklist is update_todos. A later reminder is schedule_followup. Asking the user to pick is decide. Checking a claim against tool output is check_done. A place on a map is show_map. Handing them a file is send_file. A local HTTP API is http_request. A crash or traceback is analyze_trace. A helper thread is spawn_subagent, and a follow-up to that same helper is message_subagent.\n\
+explore: a project overview is codebase_overview. The shape of one source file is map_module. Where something lives is search_codebase. A checklist is update_todos. A later reminder is schedule_followup. Asking the user to pick is decide. Checking a claim against tool output is check_done. A place on a map is show_map. Handing them a file is send_file. A local HTTP API is http_request. A crash or traceback is analyze_trace. A helper thread is spawn_subagent, a follow-up to that same helper is message_subagent, and stopping it is stop_subagent.\n\
 browse: open a site, click through it, screenshot that page, or read its console and network. visit_url only fetches text and is not a browser. A picture of the page is screenshot_page.\n\
 media: a picture or photo is generate_image. An icon or chart is generate_svg. Spoken audio is generate_audio. Changing a picture is edit_image. Saving that result into the project is save_media. A photo of a place or thing is show_images. A desktop screenshot is screenshot_desktop. Memory and disks are system_diagnostics. Busy programs are profile_processes. Listening ports are inspect_ports. This computer's OS is inspect_computer. A sqlite file is inspect_sqlite. A zip or tar is inspect_archive. A font file is inspect_font.\n\
 plugins: which apps are connected is plugin_list. What one app can do is plugin_tools. Finding an action is plugin_search. Running it is plugin_run. Connecting an app is plugin_connect. A tool server is mcp_search, then mcp_call.\n\
@@ -842,6 +846,8 @@ mod tests {
             "mod_scan",
             "check_done",
             "spawn_subagent",
+            "message_subagent",
+            "stop_subagent",
             "http_request",
             "update_todos",
             "show_map",

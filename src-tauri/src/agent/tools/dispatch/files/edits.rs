@@ -1,8 +1,8 @@
 
 use serde_json::{json, Value};
-use tauri::{Emitter, Manager};
+use tauri::Manager;
 
-use crate::agent::commands::{checkpoints, logging, streaming};
+use crate::agent::commands::{checkpoints, logging};
 use crate::agent::models::PendingEdit;
 use crate::agent::security;
 use crate::agent::tools::files;
@@ -110,9 +110,8 @@ pub(in crate::agent::tools::dispatch) async fn gate_edit_approval(
         &resolved.original_content,
         &resolved.merged_content,
     ));
-    let _ = ctx.app_handle.emit("agent-edit-pending", &pending);
-    streaming::emit_chat_status(
-        ctx.app_handle,
+    let _ = ctx.emit("agent-edit-pending", &pending);
+    ctx.emit_status(
         json!({ "phase": "approval", "label": "Waiting for edit approval" }),
     );
 
@@ -124,14 +123,14 @@ pub(in crate::agent::tools::dispatch) async fn gate_edit_approval(
     // through the live-only token channel above.
     match decision {
         ApprovalDecision::Approved => {
-            let _ = ctx.app_handle.emit(
+            let _ = ctx.emit(
                 "agent-edit-resolved",
                 json!({ "id": edit_id, "approved": true }),
             );
             Ok(edit_id)
         }
         ApprovalDecision::Rejected => {
-            let _ = ctx.app_handle.emit(
+            let _ = ctx.emit(
                 "agent-edit-resolved",
                 json!({ "id": edit_id, "approved": false }),
             );
@@ -151,7 +150,7 @@ pub(in crate::agent::tools::dispatch) async fn gate_edit_approval(
             })
         }
         ApprovalDecision::TimedOut => {
-            let _ = ctx.app_handle.emit(
+            let _ = ctx.emit(
                 "agent-edit-resolved",
                 json!({ "id": edit_id, "approved": false }),
             );
@@ -250,13 +249,13 @@ pub(in crate::agent::tools::dispatch) async fn tool_edit_file(args: &Value, ctx:
     }
 
     if let Err(e) =
-        crate::agent::editing::write_resolved_edit(ctx.app_handle, &abs_path, &resolved).await
+        ctx.write_resolved(&abs_path, &resolved).await
     {
         logging::error("dispatch", &format!("edit_file write failed for {}: {}", target, e));
         return error_outcome("edit_file", &e.to_string());
     }
 
-    let _ = ctx.app_handle.emit("shape-file-edited", &abs_path);
+    let _ = ctx.emit("shape-file-edited", &abs_path);
     record_checkpoint(
         ctx,
         &target,
@@ -314,7 +313,10 @@ pub(in crate::agent::tools::dispatch) async fn tool_edit_file(args: &Value, ctx:
 }
 
 pub(in crate::agent::tools::dispatch) fn append_lint_feedback(ctx: &ToolCtx<'_>, path: &str, tool_result: &mut String) {
-    let Some(app_state) = ctx.app_handle.try_state::<crate::app_state::AppState>() else {
+    let Some(app) = ctx.live_app() else {
+        return;
+    };
+    let Some(app_state) = app.try_state::<crate::app_state::AppState>() else {
         return;
     };
     let Ok(state) = app_state.0.lock() else {
@@ -361,7 +363,10 @@ pub(in crate::agent::tools::dispatch) fn tool_read_lints(args: &Value, ctx: &Too
         })
         .unwrap_or_default();
 
-    let Some(app_state) = ctx.app_handle.try_state::<crate::app_state::AppState>() else {
+    let Some(app) = ctx.live_app() else {
+        return error_outcome("read_lints", "App state unavailable.");
+    };
+    let Some(app_state) = app.try_state::<crate::app_state::AppState>() else {
         return error_outcome("read_lints", "App state unavailable.");
     };
     let Ok(state) = app_state.0.lock() else {
@@ -419,11 +424,13 @@ pub(in crate::agent::tools::dispatch) async fn tool_apply_patch(args: &Value, ct
     }
     let input = match get_str(args, "input") {
         Ok(s) => s,
-        Err(e) => return error_outcome("apply_patch", &e),
+        Err(_) => {
+            return error_outcome(
+                "apply_patch",
+                "Pass the full patch as the string argument `input`, including *** Begin Patch and *** End Patch. An empty call or a different field name does not apply anything. Fix the call and continue.",
+            );
+        }
     };
-    if input.trim().is_empty() {
-        return error_outcome("apply_patch", "`input` is required and must not be empty.");
-    }
     if ctx.project_path.is_empty() {
         return error_outcome("apply_patch", "No project open.");
     }
@@ -458,7 +465,7 @@ pub(in crate::agent::tools::dispatch) async fn tool_apply_patch(args: &Value, ct
             let original = change.original.clone().unwrap_or_default();
             match files::delete_file(&change.path, ctx.project_path) {
                 Ok(_) => {
-                    let _ = ctx.app_handle.emit("shape-file-edited", &change.path);
+                    let _ = ctx.emit("shape-file-edited", &change.path);
                     record_checkpoint(ctx, &change.path, Some(original));
                     summaries.push(format!("Deleted {}", change.path));
                     ui_chunks.push_str(&format!("\n<delete_file>{}</delete_file>\n", change.path));
@@ -500,12 +507,12 @@ pub(in crate::agent::tools::dispatch) async fn tool_apply_patch(args: &Value, ct
                 return error_outcome("apply_patch", &e.to_string());
             }
         } else if let Err(e) =
-            crate::agent::editing::write_resolved_edit(ctx.app_handle, &abs_path, &resolved).await
+            ctx.write_resolved(&abs_path, &resolved).await
         {
             return error_outcome("apply_patch", &e.to_string());
         }
 
-        let _ = ctx.app_handle.emit("shape-file-edited", &change.path);
+        let _ = ctx.emit("shape-file-edited", &change.path);
         record_checkpoint(
             ctx,
             &change.path,
@@ -583,7 +590,7 @@ pub(in crate::agent::tools::dispatch) fn tool_delete_file(args: &Value, ctx: &To
         .and_then(|p| std::fs::read_to_string(p).ok());
     match files::delete_file(&path, ctx.project_path) {
         Ok(out) => {
-            let _ = ctx.app_handle.emit("shape-file-edited", &path);
+            let _ = ctx.emit("shape-file-edited", &path);
             record_checkpoint(ctx, &path, original_content);
             ToolOutcome {
                 tool_result: out,
@@ -609,8 +616,8 @@ pub(in crate::agent::tools::dispatch) fn tool_rename_file(args: &Value, ctx: &To
     };
     match files::rename_file(&old_path, &new_path, ctx.project_path) {
         Ok(out) => {
-            let _ = ctx.app_handle.emit("shape-file-edited", &old_path);
-            let _ = ctx.app_handle.emit("shape-file-edited", &new_path);
+            let _ = ctx.emit("shape-file-edited", &old_path);
+            let _ = ctx.emit("shape-file-edited", &new_path);
             ToolOutcome {
                 tool_result: out,
                 ui_chunk: format!("\n<rename_file>{} -> {}</rename_file>\n", old_path, new_path),

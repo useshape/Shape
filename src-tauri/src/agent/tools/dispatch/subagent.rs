@@ -5,9 +5,6 @@ use serde_json::Value;
 use crate::agent::checkout::Isolation;
 use crate::agent::commands::history;
 use crate::agent::subagents;
-use crate::core::workspace_trust::WorkspaceTrustState;
-use tauri::{Emitter, Manager};
-
 use super::common::{error_outcome, escape_xml_attr, get_str};
 use super::{ToolCtx, ToolOutcome};
 
@@ -42,8 +39,7 @@ pub(super) async fn tool_spawn_subagent(args: &Value, ctx: &ToolCtx<'_>) -> Tool
         isolation
     };
     if isolation == Isolation::Worktree {
-        let trust = ctx.app_handle.state::<WorkspaceTrustState>();
-        if !trust.is_trusted(ctx.project_path) {
+        if !ctx.workspace_trusted() {
             return error_outcome(
                 "spawn_subagent",
                 "Workspace is not trusted. Trust this folder before using worktree isolation.",
@@ -89,8 +85,12 @@ pub(super) async fn tool_spawn_subagent(args: &Value, ctx: &ToolCtx<'_>) -> Tool
         ctx.project_path.to_string()
     };
 
+    let Some(app) = ctx.live_app().cloned() else {
+        subagents::release_turn_spawn(&turn_key);
+        return error_outcome("spawn_subagent", "No application handle.");
+    };
     let spawned = match subagents::spawn(
-        ctx.app_handle.clone(),
+        app,
         ctx.project_path.to_string(),
         ctx.sealed_project.map(|path| path.to_string()),
         ctx.api_key.to_string(),
@@ -129,6 +129,42 @@ pub(super) async fn tool_spawn_subagent(args: &Value, ctx: &ToolCtx<'_>) -> Tool
     }
 }
 
+pub(super) fn tool_stop_subagent(args: &Value, ctx: &ToolCtx<'_>) -> ToolOutcome {
+    let raw = args.get("id").and_then(|v| v.as_str()).unwrap_or("").trim();
+    if raw.is_empty() {
+        let Some(parent) = ctx.conversation_id.as_deref().filter(|s| !s.is_empty()) else {
+            return error_outcome("stop_subagent", "No chat to stop threads in.");
+        };
+        if !crate::agent::subagents::has_children(parent) {
+            return error_outcome("stop_subagent", "No running thread to stop.");
+        }
+        let ids = crate::agent::subagents::cancel_children(parent);
+        for child in &ids {
+            if let Some(token) = ctx.agent_state.conversation_cancel_token(child) {
+                token.cancel();
+            }
+        }
+        return ToolOutcome {
+            tool_result: format!("Stopped {} thread(s).", ids.len()),
+            ui_chunk: String::new(),
+            side_effect: None,
+        };
+    }
+    let id = crate::agent::subagents::followup_thread_id(raw);
+    if !crate::agent::subagents::is_thread_id(&id) {
+        return error_outcome("stop_subagent", "id must be a thread id from spawn_subagent.");
+    }
+    crate::agent::subagents::cancel_thread(&id);
+    if let Some(token) = ctx.agent_state.conversation_cancel_token(&id) {
+        token.cancel();
+    }
+    ToolOutcome {
+        tool_result: format!("Stopped `{id}`."),
+        ui_chunk: String::new(),
+        side_effect: None,
+    }
+}
+
 pub(super) fn tool_message_subagent(args: &Value, ctx: &ToolCtx<'_>) -> ToolOutcome {
     let id = match get_str(args, "id") {
         Ok(s) => s,
@@ -163,8 +199,11 @@ pub(super) fn tool_message_subagent(args: &Value, ctx: &ToolCtx<'_>) -> ToolOutc
     if !was_live {
         let _ = crate::agent::subagents::take_mail(&id);
         let path = ctx.sealed_project.or(Some(ctx.project_path)).unwrap_or("");
+        let Some(app) = ctx.live_app().cloned() else {
+            return error_outcome("message_subagent", "No application handle.");
+        };
         if let Err(err) = crate::agent::subagents::resume_finished_thread(
-            ctx.app_handle.clone(),
+            app,
             &id,
             path,
             ctx.api_key,
@@ -173,7 +212,7 @@ pub(super) fn tool_message_subagent(args: &Value, ctx: &ToolCtx<'_>) -> ToolOutc
         }
     }
     let live = was_live || crate::agent::subagents::thread_is_live(&id);
-    let _ = ctx.app_handle.emit(
+    let _ = ctx.emit(
         "agent-subagent",
         serde_json::json!({
             "id": id,

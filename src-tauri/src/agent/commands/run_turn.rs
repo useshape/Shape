@@ -14,8 +14,8 @@ use crate::core::ram_debug;
 
 mod policy;
 mod markup;
-use policy::{file_cache_insert, MAX_CONSECUTIVE_EDIT_FAILURES, NUDGE_CONCISE_USER_REPLY, VACUOUS_VERIFY_MARKER, NUDGE_FALSE_GREEN, NUDGE_IMPLEMENT_THE_PATCH, NUDGE_REASONING_ONLY, NUDGE_ASK_REASONING_ONLY, empty_length_needs_tool, NUDGE_START_EDITING, readonly_nudge_after, readonly_hard_stop_after, DEDUPED_READONLY_TOOLS, tool_invalidates_reads, MAX_WAIT_CALLS_PER_TURN, duplicate_call_key, read_file_range_args, parse_read_result_range, duplicate_call_message, read_file_path_arg, is_access_denied_result, denied_path_retry_message, looks_like_premature_success, NUDGE_PREMATURE, note_repeat, request_text, named_request_paths, narrow_change, scope_refusal, concrete_check, remember_edit, recovery_text, note_failure, tool_error_stops_run, StreamDrop, stream_drop_action, looks_like_patch_plan_stall, is_repeat_prose, is_redundant_coda, tool_result_looks_failed, has_substantive_text, has_written_summary, record_usage, force_text_response};
-use markup::{is_web_lookup, prune_turn_api_history, primary_edit_target, push_tool_result, drop_prior_page_shots, inject_page_screenshot, append_persisted_think, track_stream_chunk, resolve_abs, upsert_terminal_ui_chunk, clip_text};
+use policy::{file_cache_insert, NUDGE_REASONING_ONLY, NUDGE_ASK_REASONING_ONLY, empty_length_needs_tool, readonly_hard_stop_after, DEDUPED_READONLY_TOOLS, tool_invalidates_reads, MAX_WAIT_CALLS_PER_TURN, duplicate_call_key, read_file_range_args, parse_read_result_range, duplicate_call_message, read_file_path_arg, is_access_denied_result, denied_path_retry_message, note_repeat, request_text, remember_edit, recovery_text, note_failure, StreamDrop, provider_retry, durable_user_turn, is_repeat_prose, is_redundant_coda, tool_result_looks_failed, record_usage};
+use markup::{is_web_lookup, prune_turn_api_history, primary_edit_target, push_tool_result, drop_prior_page_shots, inject_page_screenshot, append_persisted_think, track_stream_chunk, resolve_abs, upsert_terminal_ui_chunk};
 
 
 pub const MAX_TOOL_LOOPS: usize = 50;
@@ -84,10 +84,49 @@ fn emit_turn_chat_token(config: &AgentTurnConfig<'_>, chunk: impl Into<String>) 
     );
 }
 
+/// Wait out a provider blip. `Ok` means the caller should run the request again.
+async fn hold_provider_retry(
+    config: &mut AgentTurnConfig<'_>,
+    durable: bool,
+    started: &mut Option<std::time::Instant>,
+    attempts: &mut u32,
+    has_visible_text: bool,
+    loop_count: usize,
+    message: &str,
+) -> Result<(), StreamDrop> {
+    let elapsed = started.map(|t| t.elapsed().as_millis()).unwrap_or(0);
+    let wait = provider_retry(
+        durable,
+        elapsed,
+        *attempts,
+        has_visible_text,
+        loop_count,
+        config.cancel.is_cancelled(),
+        message,
+    )?;
+    if started.is_none() {
+        *started = Some(std::time::Instant::now());
+    }
+    *attempts += 1;
+    let conversation_id = config.proxy_ctx.conversation_id.clone();
+    streaming::emit_chat_status(
+        config.app_handle,
+        json!({
+            "phase": "model",
+            "label": wait.label,
+            "conversationId": conversation_id,
+        }),
+    );
+    tokio::select! {
+        _ = config.cancel.cancelled() => return Err(StreamDrop::FailTurn),
+        _ = tokio::time::sleep(std::time::Duration::from_millis(wait.delay_ms)) => {}
+    }
+    config.proxy_ctx.refresh_request_id();
+    Ok(())
+}
+
 pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurnOutcome, AppError> {
     let mut loop_count = 0usize;
-    let mut total_input_tokens = 0usize;
-    let mut total_output_tokens = 0usize;
     let mut read_paths: HashSet<String> = HashSet::new();
     let mut edit_fail_counts: HashMap<String, usize> = HashMap::new();
     let mut needs_reread: HashSet<String> = HashSet::new();
@@ -101,43 +140,23 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
     let mut web_lookups = 0usize;
     let mut final_full_response = String::new();
     let mut finished_signal: Option<String> = None;
-    let mut ended_with_text_completion = false;
     let mut interrupt_error: Option<String> = None;
     let mut wrote_files = false;
-    let mut empty_response_retried = false;
-    let mut stream_drop_retried = false;
-    let mut incomplete_text_nudged = false;
-    let mut false_green_nudged = false;
-    let mut saw_vacuous_verification = false;
     let mut reasoning_only_nudged = false;
     let mut consecutive_readonly_rounds = 0usize;
-    let mut explore_nudge_sent = false;
-    let mut length_retried = false;
-    let mut any_tool = false;
-    let mut only_shallow = true;
-    let mut shallow_nudge_sent = false;
-    let mut finish_nudge_sent = false;
-    let mut repeat_key = String::new();
-    let mut repeat_n = 0usize;
-    let mut error_key = String::new();
-    let mut error_n = 0usize;
+    let mut length_retries: u8 = 0;
     let mut shell_fail_n = 0usize;
-    let mut stuck = false;
-    let mut last_round_failed = false;
+    let mut mutation_epoch: u64 = 0;
     let mut truncated_retries = 0usize;
     let mut denied_paths: HashSet<String> = HashSet::new();
     let mut call_counts: HashMap<String, usize> = HashMap::new();
-    let mut premature_nudged = false;
-    let mut plan_nudged = false;
-    let mut saved_plan = false;
-    let mut saw_concrete_check = false;
-    let mut scope_blocks = 0usize;
+    let mut status_narration_nudged = false;
     let mut edited_files: Vec<String> = Vec::new();
     let mut last_failure = String::new();
     let request = request_text(config.api_messages);
-    let named_paths = named_request_paths(&request);
-    let narrow = narrow_change(&request);
-    let allow_test_files = request.to_ascii_lowercase().contains("test");
+    let durable = durable_user_turn(&request);
+    let mut provider_retry_started: Option<std::time::Instant> = None;
+    let mut provider_retry_attempts: u32 = 0;
 
     let turn_id = config.proxy_ctx.turn_id.clone();
     let conversation_id = config.proxy_ctx.conversation_id.clone();
@@ -190,6 +209,24 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
     let mut pack_sig = String::new();
 
     'outer: loop {
+        if loop_count == 0 {
+            if let Some(id) = conversation_id.as_deref() {
+                if policy::user_wants_threads_stopped(&request)
+                    && crate::agent::subagents::has_children(id)
+                {
+                    let ids = crate::agent::subagents::cancel_children(id);
+                    for child in &ids {
+                        if let Some(token) = config.agent_state.conversation_cancel_token(child) {
+                            token.cancel();
+                        }
+                    }
+                    let note = "Stopped.".to_string();
+                    final_full_response.push_str(&note);
+                    emit_turn_chat_token(&config, note);
+                    break;
+                }
+            }
+        }
         if config.cancel.is_cancelled() {
             logging::info("chat", "Cancelled by user");
             break;
@@ -199,6 +236,7 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
                 "chat",
                 &format!("Hit max tool-loop iterations ({}), pausing", config.max_loops),
             );
+            logging::note(&format!("stop: step limit {}", config.max_loops));
             let note = format!("\n\n{}\n", recovery_text(&edited_files, &last_failure));
             final_full_response.push_str(&note);
             emit_turn_chat_token(&config, note.clone());
@@ -296,6 +334,16 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
             crate::agent::tools::schema::strip_spawn_subagent(&mut live_tools);
         }
         let allowed_tool_names = crate::agent::tools::schema::listed_tool_names(&live_tools);
+        if crate::core::log_mode::agent_trace() {
+            let schema_chars = serde_json::to_string(&live_tools)
+                .map(|s| s.chars().count())
+                .unwrap_or(0);
+            logging::note(&format!(
+                "loop {loop_count} listed_tools={} schema_chars={schema_chars} messages={}",
+                live_tools.len(),
+                config.api_messages.len()
+            ));
+        }
 
         let outcome = match streaming::stream_chat_with_retry(
             config.client,
@@ -309,31 +357,60 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
         )
         .await
         {
-            Ok(o) => o,
+            Ok(o) => {
+                let pairs: Vec<(&str, &str)> = o
+                    .tool_calls
+                    .iter()
+                    .map(|call| (call.name.as_str(), call.arguments.as_str()))
+                    .collect();
+                logging::model_step(
+                    loop_count,
+                    o.finish_reason.as_deref(),
+                    &pairs,
+                    o.input_tokens,
+                    o.output_tokens,
+                );
+                if pairs.is_empty() {
+                    let reply = streaming::visible_reply(&o.content);
+                    if !reply.is_empty() {
+                        logging::note(&format!("reply: {}", reply.chars().take(500).collect::<String>()));
+                    }
+                }
+                o
+            },
             Err(e) => {
                 logging::warn(
                     "chat",
                     &format!("Stream failed on loop {}: {}", loop_count, e),
                 );
-                match stream_drop_action(
-                    loop_count,
+                match hold_provider_retry(
+                    &mut config,
+                    durable,
+                    &mut provider_retry_started,
+                    &mut provider_retry_attempts,
                     !final_full_response.trim().is_empty(),
-                    stream_drop_retried,
-                    config.cancel.is_cancelled(),
-                ) {
-                    StreamDrop::Retry => {
-                        stream_drop_retried = true;
+                    loop_count,
+                    &e.to_string(),
+                )
+                .await
+                {
+                    Ok(()) => {
                         loop_count = loop_count.saturating_sub(1);
-                        logging::warn("chat", "Dropped model stream — retrying the turn once");
+                        logging::warn("chat", "Dropped model stream — retrying the turn");
                         continue;
                     }
-                    StreamDrop::KeepPartial => {
+                    Err(StreamDrop::Retry) => {
+                        loop_count = loop_count.saturating_sub(1);
+                        continue;
+                    }
+                    Err(StreamDrop::KeepPartial) => {
                         // Keep the tool transcript for the user, but mark the turn as
                         // failed so the UI shows an error card (tool_result tags are hidden).
                         interrupt_error = Some(e.to_string());
                         break 'outer;
                     }
-                    StreamDrop::FailTurn => return Err(e),
+                    Err(StreamDrop::FailTurn) if config.cancel.is_cancelled() => break 'outer,
+                    Err(StreamDrop::FailTurn) => return Err(e),
                 }
             }
         };
@@ -345,8 +422,6 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
             );
         }
         record_usage(&config, outcome.input_tokens, outcome.output_tokens);
-        total_input_tokens += outcome.input_tokens;
-        total_output_tokens += outcome.output_tokens;
         append_persisted_think(&mut final_full_response, outcome.reasoning.as_deref());
 
         if config.cancel.is_cancelled() {
@@ -358,41 +433,44 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
         // through to a tool-less synthesis that invents design concepts as prose.
         let finish_failed = outcome.finish_reason.as_deref() == Some("error");
         if finish_failed && outcome.tool_calls.is_empty() {
-            if !empty_response_retried {
-                empty_response_retried = true;
-                loop_count = loop_count.saturating_sub(1);
-                logging::warn(
-                    "chat",
-                    "Provider finish_reason=error with no tool calls — retrying once with tools",
-                );
-                streaming::emit_chat_status(
-                    &config.app_handle,
-                    json!({ "phase": "model", "label": "Retrying after model error", "conversationId": conversation_id }),
-                );
-                continue;
+            match hold_provider_retry(
+                &mut config,
+                durable,
+                &mut provider_retry_started,
+                &mut provider_retry_attempts,
+                !final_full_response.trim().is_empty(),
+                loop_count,
+                "finish_reason=error",
+            )
+            .await
+            {
+                Ok(()) => {
+                    loop_count = loop_count.saturating_sub(1);
+                    logging::warn("chat", "Provider finish_reason=error with no tool calls — retrying");
+                    continue;
+                }
+                Err(StreamDrop::Retry) => {
+                    loop_count = loop_count.saturating_sub(1);
+                    continue;
+                }
+                Err(_) if config.cancel.is_cancelled() => break 'outer,
+                Err(_) => {
+                    interrupt_error = Some(format!(
+                        "The model ({}) failed while preparing tools. Try again or pick a different model.",
+                        config.model
+                    ));
+                    break 'outer;
+                }
             }
-            interrupt_error = Some(format!(
-                "The model ({}) failed while preparing tools. Try again or pick a different model.",
-                config.model
-            ));
-            break 'outer;
         }
 
-        if !outcome.content.is_empty() {
-            // Final answers always land in the reply. Brief mid-tool checkpoints
-            // (Cursor-style sanity notes) also surface; long essays stay API-only.
-            if outcome.tool_calls.is_empty() || streaming::is_brief_checkpoint(&outcome.content) {
-                if !is_repeat_prose(&final_full_response, &outcome.content)
-                    && !is_redundant_coda(&final_full_response, &outcome.content)
-                {
-                    if !outcome.tool_calls.is_empty() && !final_full_response.ends_with('\n') {
-                        final_full_response.push('\n');
-                    }
-                    final_full_response.push_str(&outcome.content);
-                    if !outcome.tool_calls.is_empty() {
-                        final_full_response.push_str("\n\n");
-                    }
-                }
+        if outcome.tool_calls.is_empty() && !outcome.content.is_empty() {
+            let reply = streaming::chat_text_for_response(&outcome.content, false);
+            if !reply.is_empty()
+                && !is_repeat_prose(&final_full_response, &reply)
+                && !is_redundant_coda(&final_full_response, &reply)
+            {
+                final_full_response.push_str(&reply);
             }
         }
 
@@ -401,13 +479,26 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
             && !outcome.had_reasoning
             && outcome.output_tokens == 0
         {
-            if loop_count == 1 && config.emit_complete && !empty_response_retried {
-                // Providers occasionally return a blank first completion; retry once
-                // before surfacing an error to the user.
-                empty_response_retried = true;
-                loop_count = 0;
-                logging::warn("chat", "Empty model response on first loop — retrying once");
-                continue;
+            if loop_count == 1 && config.emit_complete {
+                match hold_provider_retry(
+                    &mut config,
+                    durable,
+                    &mut provider_retry_started,
+                    &mut provider_retry_attempts,
+                    false,
+                    loop_count,
+                    "empty response, no tool call",
+                )
+                .await
+                {
+                    Ok(()) | Err(StreamDrop::Retry) => {
+                        loop_count = 0;
+                        logging::warn("chat", "Empty model response — retrying");
+                        continue;
+                    }
+                    Err(_) if config.cancel.is_cancelled() => break 'outer,
+                    Err(_) => {}
+                }
             }
             if loop_count <= 1 && config.emit_complete {
                 // `send_chat_message` emits chat_complete (with the error) for us.
@@ -424,10 +515,11 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
         if outcome.content.trim().is_empty() && outcome.tool_calls.is_empty() {
             if empty_length_needs_tool(
                 outcome.finish_reason.as_deref(),
-                length_retried,
+                length_retries,
                 config.cancel.is_cancelled(),
             ) {
-                length_retried = true;
+                length_retries = length_retries.saturating_add(1);
+                logging::note("continue: output limit was spent on thinking and no tool was called");
                 logging::info("chat", "Length limit with no tool call — dropping the dump and requiring a tool");
                 config.api_messages.push(json!({
                     "role": "user",
@@ -470,18 +562,20 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
             break;
         }
 
+        provider_retry_started = None;
+        provider_retry_attempts = 0;
+
         // OpenCode/Claude send tool_calls with empty content. Storing a Flash plan
         // essay here re-bills tens of thousands of tokens on every later loop.
-        let stored_content = if !outcome.tool_calls.is_empty() {
-            if streaming::is_brief_checkpoint(&outcome.content) {
-                Value::String(outcome.content.clone())
-            } else {
-                Value::Null
-            }
-        } else if outcome.content.is_empty() {
+        let stored_content = if !outcome.tool_calls.is_empty() || outcome.content.is_empty() {
             Value::Null
         } else {
-            Value::String(outcome.content.clone())
+            let reply = streaming::chat_text_for_response(&outcome.content, false);
+            if reply.is_empty() {
+                Value::Null
+            } else {
+                Value::String(reply)
+            }
         };
         let mut assistant_msg = json!({
             "role": "assistant",
@@ -511,131 +605,43 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
         // reasoning from prior turns forces a full re-bill of ~20k input tokens.
         config.api_messages.push(assistant_msg);
 
-        if !outcome.tool_calls.is_empty() {
-            any_tool = true;
-            for call in &outcome.tool_calls {
-                if !matches!(call.name.as_str(), "read_file" | "list_dir" | "search_files") {
-                    only_shallow = false;
-                }
-            }
-        }
-
         if outcome.tool_calls.is_empty() {
-            if any_tool && only_shallow && !shallow_nudge_sent && !config.cancel.is_cancelled() {
-                shallow_nudge_sent = true;
-                config.api_messages.push(json!({
-                    "role": "user",
-                    "content": "You only looked at files. If this request is an overview, where something lives, the shape of a file, a checklist, a choice for the user, a check that the answer is backed by evidence, a crash, a plan, or which tests cover a file, call load_tools for that pack if needed and then that tool. Do not answer from the file read alone.",
-                }));
-                continue;
-            }
-            if !any_tool
-                && !finish_nudge_sent
-                && !outcome.content.trim().is_empty()
+            let reply = streaming::visible_reply(&outcome.content);
+            // A status line is not a final answer. One short continuation, then
+            // whatever the model returns next is the turn.
+            if streaming::is_status_narration(&reply)
+                && !status_narration_nudged
                 && !config.cancel.is_cancelled()
             {
-                finish_nudge_sent = true;
+                status_narration_nudged = true;
+                logging::note("continue: the reply was a status line, not the work");
                 config.api_messages.push(json!({
                     "role": "user",
-                    "content": "Call finish with the reply the user should see.",
+                    "content": "Call the tool, or reply with the result. Do not describe what you are about to do.",
                 }));
                 continue;
             }
             if outcome.finish_reason.as_deref() == Some("length")
-                && !length_retried
+                && length_retries == 0
                 && !config.cancel.is_cancelled()
             {
-                length_retried = true;
-                // A cut-off essay is not progress. Drop it so the next call is a tool call.
+                length_retries = length_retries.saturating_add(1);
+                logging::note("continue: the reply hit the output limit before a tool call");
                 config.api_messages.pop();
                 config.api_messages.push(json!({
                     "role": "user",
-                    "content": "The last reply was cut off before it did anything. Do not continue it. Call one tool now.",
+                    "content": "That reply was cut off. Continue the work with one tool call.",
                 }));
                 continue;
             }
-            let content = outcome.content.trim();
-            // A reply with text and no tool call is the end of the turn.
-            // OpenAI's runner, Claude Code, and OpenCode all stop on that
-            // structure: no tool call means the model handed the turn back.
-            // Claude looks at the content blocks, not stop_reason. OpenCode
-            // keeps going only when the message still has tool parts, even if
-            // the provider said "stop". None of them read the sentence.
-            // A failed tool and a cut-off reply are handled above from the
-            // tool result and finish_reason, not from the prose.
-            if saw_vacuous_verification
-                && !false_green_nudged
-                && !config.cancel.is_cancelled()
-            {
-                false_green_nudged = true;
-                logging::info("chat", "Victory lap after vacuous tests — demanding real output");
-                config.api_messages.push(json!({
-                    "role": "user",
-                    "content": NUDGE_FALSE_GREEN,
-                }));
-                continue;
-            }
-            if last_round_failed
-                && !incomplete_text_nudged
-                && !config.cancel.is_cancelled()
-            {
-                incomplete_text_nudged = true;
-                logging::info("chat", "Text-only reply after a failed tool — nudging to recover");
-                config.api_messages.push(json!({
-                    "role": "user",
-                    "content": "The last command or edit failed. Do not stop and do not rewrite the whole file. Fix the lines that failed, or explain the blocker.",
-                }));
-                continue;
-            }
-            if !incomplete_text_nudged
-                && !config.cancel.is_cancelled()
-                && !wrote_files
-                && looks_like_patch_plan_stall(content)
-            {
-                incomplete_text_nudged = true;
-                logging::info("chat", "Patch plan was not applied — asking for the edit");
-                config.api_messages.push(json!({
-                    "role": "user",
-                    "content": NUDGE_IMPLEMENT_THE_PATCH,
-                }));
-                continue;
-            }
-            if !premature_nudged
-                && !saw_concrete_check
-                && looks_like_premature_success(content)
-                && !config.cancel.is_cancelled()
-            {
-                premature_nudged = true;
-                logging::info("chat", "Done claim without a passing check — asking for evidence");
-                config.api_messages.push(json!({
-                    "role": "user",
-                    "content": NUDGE_PREMATURE,
-                }));
-                continue;
-            }
-            if !saved_plan
-                && !plan_nudged
-                && crate::agent::decide::wants_plan_document(&request)
-                && !config.cancel.is_cancelled()
-            {
-                plan_nudged = true;
-                logging::info("chat", "Plan was written as chat — requiring save_plan");
-                config.api_messages.push(json!({
-                    "role": "user",
-                    "content": "That prose is not the plan. Call save_plan now with the full plan. Do not create a markdown file. Do not stop until save_plan has run.",
-                }));
-                continue;
-            }
-            ended_with_text_completion = !content.is_empty();
+            // No tool call means the model handed the turn back. The reply
+            // already in the transcript is the answer. Do not append another
+            // user message to second-guess it.
+            logging::note("stop: model returned text and no tool call");
             break;
         }
 
-        if outcome.tool_calls.iter().any(|call| call.name == "save_plan") {
-            saved_plan = true;
-        }
-
         let tool_calls = outcome.tool_calls;
-        let mut round_failed = false;
 
         // OpenCode: a length-capped step must not run truncated tool JSON.
         if outcome.finish_reason.as_deref() == Some("length") {
@@ -644,7 +650,9 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
             });
             if any_truncated {
                 truncated_retries += 1;
-                logging::info("chat", "Output limit cut off a tool call — not executing truncated arguments");
+                logging::note(&format!(
+                    "continue: tool arguments were cut off (retry {truncated_retries}). Not executing them."
+                ));
                 for call in &tool_calls {
                     let truncated = serde_json::from_str::<Value>(&call.arguments).is_err();
                     let msg = if truncated {
@@ -654,14 +662,12 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
                     };
                     push_tool_result(config.api_messages, &call.id, &call.name, msg);
                 }
-                last_round_failed = true;
                 // OpenCode caps truncated-arg recovery; a fourth giant rewrite is a doom loop.
-                if truncated_retries >= 4 {
+                if truncated_retries == 4 {
                     config.api_messages.push(json!({
                         "role": "user",
-                        "content": "Stop repeating that call. Reply with what you have, or name the blocker.",
+                        "content": "That edit was cut off again. Send a smaller patch for only the broken lines and continue the task. Do not stop to report the error.",
                     }));
-                    break 'outer;
                 }
                 continue;
             }
@@ -729,7 +735,7 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
                 .map(|_| ToolCtx {
                     project_path: config.project_path,
                     mode: config.mode,
-                    app_handle: config.app_handle,
+                    ui: crate::agent::tools::dispatch::ToolUi::Live(config.app_handle),
                     agent_state: config.agent_state,
                     client: config.client,
                     api_key: config.api_key,
@@ -791,12 +797,6 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
                 } else {
                     round_had_real_explore = true;
                 }
-                if tool_result_looks_failed(&tool_outcome.tool_result) {
-                    round_failed = true;
-                }
-                if concrete_check(&call.name, &call.arguments, &tool_outcome.tool_result) {
-                    saw_concrete_check = true;
-                }
                 note_failure(&mut last_failure, &call.name, &tool_outcome.tool_result);
                 if let Some(SideEffect::FileRead { path, content }) = &tool_outcome.side_effect {
                     let abs = resolve_abs(path, config.project_path);
@@ -826,40 +826,16 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
 
             // Skip explore counting when every call was a duplicate or denied retry.
             if !round_had_real_explore {
-                last_round_failed = round_failed;
                 continue;
             }
             consecutive_readonly_rounds += 1;
             let hard_stop = readonly_hard_stop_after(config.mode);
             if consecutive_readonly_rounds >= hard_stop {
-                logging::warn(
-                    "chat",
-                    &format!(
-                        "Read-only thrash after {} rounds — synthesizing reply",
-                        consecutive_readonly_rounds
-                    ),
-                );
-                if !has_substantive_text(&final_full_response) {
-                    force_text_response(
-                        &mut config,
-                        &mut final_full_response,
-                        &mut total_input_tokens,
-                        &mut total_output_tokens,
-                        NUDGE_CONCISE_USER_REPLY,
-                    )
-                    .await;
-                }
+                logging::note(&format!(
+                    "stop: {consecutive_readonly_rounds} read-only rounds in a row"
+                ));
                 break 'outer;
             }
-            if consecutive_readonly_rounds >= readonly_nudge_after(config.mode) && !explore_nudge_sent {
-                explore_nudge_sent = true;
-                logging::info("chat", "Read-only thrash — nudging model toward editing");
-                config.api_messages.push(json!({
-                    "role": "user",
-                    "content": NUDGE_START_EDITING,
-                }));
-            }
-            last_round_failed = round_failed;
             continue;
         }
 
@@ -975,20 +951,16 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
                 }
             }
 
-            if let Some(msg) = scope_refusal(
-                &call.name,
-                &call.arguments,
-                &named_paths,
-                &edited_files,
-                narrow,
-                allow_test_files,
-            ) {
-                push_tool_result(config.api_messages, &call.id, &call.name, &msg);
-                note_failure(&mut last_failure, &call.name, &msg);
-                scope_blocks += 1;
-                if scope_blocks >= 2 {
-                    stuck = true;
-                }
+            let call_key = format!(
+                "{mutation_epoch}\u{1}{}",
+                duplicate_call_key(&call.name, &call.arguments)
+            );
+            let seen = call_counts.get(&call_key).copied().unwrap_or(0);
+            if seen >= 2 {
+                let msg = "This exact call already ran and nothing has changed since. It was not run again. Use the earlier result, or change the arguments. A later edit or command makes this call valid again.";
+                push_tool_result(config.api_messages, &call.id, &call.name, msg);
+                note_failure(&mut last_failure, &call.name, msg);
+                call_counts.insert(call_key.clone(), seen + 1);
                 continue;
             }
 
@@ -1011,9 +983,6 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
                         let abs = resolve_abs(&target, config.project_path);
                         if needs_reread.contains(&abs) {
                             let fails = edit_fail_counts.get(&abs).copied().unwrap_or(0);
-                            if fails >= MAX_CONSECUTIVE_EDIT_FAILURES {
-                                stuck = true;
-                            }
                             let hint_msg = format!(
                                 "BLOCKED: edit_file on '{}' failed {} time(s) this turn. \
                                  Call read_file on it now (required), then retry with a unique SEARCH block from the latest content.",
@@ -1075,7 +1044,7 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
             let ctx = ToolCtx {
                 project_path: config.project_path,
                 mode: config.mode,
-                app_handle: config.app_handle,
+                ui: crate::agent::tools::dispatch::ToolUi::Live(config.app_handle),
                 agent_state: config.agent_state,
                 client: config.client,
                 api_key: config.api_key,
@@ -1097,6 +1066,9 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
                 executed_readonly_calls.clear();
                 read_coverage.clear();
                 round_had_write = true;
+                if !tool_outcome.tool_result.starts_with("ERROR:") {
+                    mutation_epoch = mutation_epoch.saturating_add(1);
+                }
             }
 
             if call.name == "read_file" {
@@ -1118,12 +1090,6 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
             let mut content = tool_outcome.tool_result.clone();
             if let Some(hint) = tool_hint {
                 content = format!("{}\n\n{}", hint, content);
-            }
-            if content.contains(VACUOUS_VERIFY_MARKER) {
-                saw_vacuous_verification = true;
-            }
-            if concrete_check(&call.name, &call.arguments, &content) {
-                saw_concrete_check = true;
             }
             note_failure(&mut last_failure, &call.name, &content);
             if call.name == "run_terminal" && tool_result_looks_failed(&content) {
@@ -1147,31 +1113,8 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
                 round_had_real_explore = true;
             }
 
-            if tool_result_looks_failed(&content) {
-                round_failed = true;
-            }
-            let call_key = format!("{}\u{1}{}", call.name, call.arguments.trim());
-            if call_key == repeat_key {
-                repeat_n += 1;
-            } else {
-                repeat_key = call_key.clone();
-                repeat_n = 1;
-            }
             let raw = tool_outcome.tool_result.as_str();
-            if raw.starts_with("ERROR:") || raw.starts_with("BLOCKED:") {
-                let sig: String = raw.chars().take(160).collect();
-                if sig == error_key {
-                    error_n += 1;
-                } else {
-                    error_key = sig;
-                    error_n = 1;
-                }
-            } else {
-                error_n = 0;
-            }
-            if repeat_n >= 3 || note_repeat(&mut call_counts, &call_key) || tool_error_stops_run(error_n) || shell_fail_n >= 8 {
-                stuck = true;
-            }
+            let _ = note_repeat(&mut call_counts, &call_key);
 
             // Track failed edits so we force a re-read before the next attempt.
             if (call.name == "edit_file" || call.name == "apply_patch")
@@ -1183,9 +1126,6 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
                     *fails += 1;
                     file_cache.remove(&abs);
                     needs_reread.insert(abs);
-                    if *fails >= MAX_CONSECUTIVE_EDIT_FAILURES {
-                        stuck = true;
-                    }
                 }
             }
 
@@ -1238,65 +1178,7 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
             }
         }
 
-        last_round_failed = round_failed;
-
-        if stuck && !config.cancel.is_cancelled() {
-            let note = format!("\n\n{}\n", recovery_text(&edited_files, &last_failure));
-            if !final_full_response.contains("Stopped so this turn does not keep repeating") {
-                final_full_response.push_str(&note);
-                emit_turn_chat_token(&config, note);
-            }
-            break;
-        }
-
         if finished_signal.is_some() {
-            let stall = finished_signal
-                .as_deref()
-                .is_some_and(looks_like_patch_plan_stall);
-            if saw_vacuous_verification && !false_green_nudged && !config.cancel.is_cancelled() {
-                false_green_nudged = true;
-                finished_signal = None;
-                logging::info("chat", "finish after vacuous tests — demanding real output");
-                config.api_messages.push(json!({
-                    "role": "user",
-                    "content": NUDGE_FALSE_GREEN,
-                }));
-                continue;
-            }
-            if last_round_failed && !incomplete_text_nudged && !config.cancel.is_cancelled() {
-                incomplete_text_nudged = true;
-                finished_signal = None;
-                logging::info("chat", "finish after a failed tool — nudging model to recover");
-                config.api_messages.push(json!({
-                    "role": "user",
-                    "content": "The last command failed. Do not finish yet. Recover from the error or explain the blocker, then continue the task.",
-                }));
-                continue;
-            }
-            if !premature_nudged
-                && !saw_concrete_check
-                && finished_signal.as_deref().is_some_and(looks_like_premature_success)
-                && !config.cancel.is_cancelled()
-            {
-                premature_nudged = true;
-                finished_signal = None;
-                logging::info("chat", "finish claimed success without a passing check");
-                config.api_messages.push(json!({
-                    "role": "user",
-                    "content": NUDGE_PREMATURE,
-                }));
-                continue;
-            }
-            if stall && !wrote_files && !incomplete_text_nudged && !config.cancel.is_cancelled() {
-                incomplete_text_nudged = true;
-                finished_signal = None;
-                logging::info("chat", "finish with a patch plan and no files — nudging to implement");
-                config.api_messages.push(json!({
-                    "role": "user",
-                    "content": NUDGE_IMPLEMENT_THE_PATCH,
-                }));
-                continue;
-            }
             break;
         }
 
@@ -1308,32 +1190,10 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
             consecutive_readonly_rounds += 1;
             let hard_stop = readonly_hard_stop_after(config.mode);
             if consecutive_readonly_rounds >= hard_stop {
-                logging::warn(
-                    "chat",
-                    &format!(
-                        "Read-only thrash after {} rounds — synthesizing reply",
-                        consecutive_readonly_rounds
-                    ),
-                );
-                if !has_substantive_text(&final_full_response) {
-                    force_text_response(
-                        &mut config,
-                        &mut final_full_response,
-                        &mut total_input_tokens,
-                        &mut total_output_tokens,
-                        NUDGE_CONCISE_USER_REPLY,
-                    )
-                    .await;
-                }
+                logging::note(&format!(
+                    "stop: {consecutive_readonly_rounds} read-only rounds in a row"
+                ));
                 break;
-            }
-            if consecutive_readonly_rounds >= readonly_nudge_after(config.mode) && !explore_nudge_sent {
-                explore_nudge_sent = true;
-                logging::info("chat", "Read-only thrash — nudging model toward editing");
-                config.api_messages.push(json!({
-                    "role": "user",
-                    "content": NUDGE_START_EDITING,
-                }));
             }
         }
 
@@ -1353,23 +1213,6 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
             emit_turn_chat_token(&config, chunk.clone());
             track_stream_chunk(&config, &chunk, None);
         }
-    }
-
-    if !has_written_summary(&finished_signal)
-        && !ended_with_text_completion
-        && !has_substantive_text(&final_full_response)
-        && interrupt_error.is_none()
-        && !config.cancel.is_cancelled()
-    {
-            logging::info("chat", "No written summary yet — forcing synthesis stream");
-            force_text_response(
-                &mut config,
-                &mut final_full_response,
-                &mut total_input_tokens,
-                &mut total_output_tokens,
-                NUDGE_CONCISE_USER_REPLY,
-            )
-            .await;
     }
 
     // Page JPEGs stay in the model follow-up (`inject_page_screenshot`) and the
@@ -1441,10 +1284,11 @@ mod file_cache_tests {
 
     #[test]
     fn a_length_dump_with_no_tools_must_retry_instead_of_ending_the_turn() {
-        assert!(empty_length_needs_tool(Some("length"), false, false));
-        assert!(!empty_length_needs_tool(Some("length"), true, false));
-        assert!(!empty_length_needs_tool(Some("stop"), false, false));
-        assert!(!empty_length_needs_tool(Some("length"), false, true));
+        assert!(empty_length_needs_tool(Some("length"), 0, false));
+        assert!(empty_length_needs_tool(Some("length"), 1, false));
+        assert!(!empty_length_needs_tool(Some("length"), 2, false));
+        assert!(!empty_length_needs_tool(Some("stop"), 0, false));
+        assert!(!empty_length_needs_tool(Some("length"), 0, true));
     }
 
     #[test]
@@ -1458,31 +1302,47 @@ mod file_cache_tests {
     }
 
     #[test]
-    fn one_tool_error_does_not_stop_the_run() {
-        assert!(!tool_error_stops_run(0));
-        assert!(!tool_error_stops_run(1));
-        assert!(tool_error_stops_run(3));
+    fn a_dropped_turn_retries_once_then_keeps_the_partial_reply() {
+        assert_eq!(policy::stream_drop_action(2, true, false, false), StreamDrop::Retry);
+        assert_eq!(policy::stream_drop_action(2, true, true, false), StreamDrop::KeepPartial);
+        assert_eq!(policy::stream_drop_action(1, false, true, false), StreamDrop::FailTurn);
+        assert_eq!(policy::stream_drop_action(1, false, false, true), StreamDrop::FailTurn);
     }
 
     #[test]
-    fn a_dropped_turn_retries_once_then_keeps_the_partial_reply() {
-        assert_eq!(stream_drop_action(2, true, false, false), StreamDrop::Retry);
-        assert_eq!(stream_drop_action(2, true, true, false), StreamDrop::KeepPartial);
-        assert_eq!(stream_drop_action(1, false, true, false), StreamDrop::FailTurn);
-        assert_eq!(stream_drop_action(1, false, false, true), StreamDrop::FailTurn);
+    fn goal_and_loop_wait_out_a_provider_error() {
+        assert!(durable_user_turn("Ship it\n\n<goal>Do not stop</goal>"));
+        assert!(durable_user_turn("<loop>Keep working</loop>"));
+        assert!(durable_user_turn("<agent_continue>The goal is not done</agent_continue>"));
+        assert!(!durable_user_turn("Fix the login button"));
+
+        let first = provider_retry(true, 0, 0, false, 1, false, "API error 502").unwrap();
+        assert_eq!(first.delay_ms, 2_000);
+        assert!(provider_retry(true, 4 * 60 * 1000, 9, false, 1, false, "502").is_ok());
+        assert!(matches!(
+            provider_retry(true, 5 * 60 * 1000, 12, false, 1, false, "502"),
+            Err(StreamDrop::FailTurn)
+        ));
+        assert!(matches!(
+            provider_retry(false, 0, 1, false, 1, false, "502"),
+            Err(StreamDrop::FailTurn)
+        ));
+        assert!(matches!(
+            provider_retry(true, 0, 0, false, 1, false, "401 unauthorized"),
+            Err(StreamDrop::FailTurn)
+        ));
+        assert!(matches!(
+            provider_retry(true, 0, 0, true, 3, false, "401 unauthorized"),
+            Err(StreamDrop::KeepPartial)
+        ));
+        let quiet = provider_retry(true, 0, 0, false, 1, false, "empty response, no tool call").unwrap();
+        assert_eq!(quiet.label, "Model didn't respond — retrying");
     }
 }
 
 #[cfg(test)]
 mod reply_dedupe_tests {
     use super::*;
-
-    #[test]
-    fn patch_plan_prose_is_a_stall() {
-        let body = "Patch plan prepared: add a small Node.js server with JSON-file backed data store and a minimal frontend. Next steps: apply patch with code files.";
-        assert!(looks_like_patch_plan_stall(body));
-        assert!(!looks_like_patch_plan_stall("map: show aircraft heading"));
-    }
 
     #[test]
     fn restated_answer_is_repeat_prose() {
@@ -1522,62 +1382,6 @@ mod loop_guard_tests {
     }
 
     #[test]
-    fn premature_success_and_incomplete_work_are_distinct() {
-        assert!(super::looks_like_premature_success(
-            "`/app/filter.py` is complete and tested. Verified behaviors across 40+ test cases."
-        ));
-        assert!(super::looks_like_premature_success("All tests pass. Every test is green."));
-        assert!(!super::looks_like_premature_success("The last command failed; I will keep going."));
-    }
-
-    #[test]
-    fn named_files_reject_a_different_edit() {
-        let request = "Fix the typo in src/app.ts only";
-        let named = super::named_request_paths(request);
-        assert_eq!(named, vec!["src/app.ts".to_string()]);
-        assert!(super::policy::path_in_request("src/app.ts", &named, false));
-        assert!(!super::policy::path_in_request("src/unrelated.rs", &named, false));
-        let refusal = super::scope_refusal(
-            "edit_file",
-            r#"{"target_file":"src/unrelated.rs"}"#,
-            &named,
-            &[],
-            true,
-            false,
-        );
-        assert!(refusal.unwrap().contains("outside the files"));
-    }
-
-    #[test]
-    fn a_small_change_stops_after_two_files() {
-        let edited = vec!["a.ts".to_string(), "b.ts".to_string()];
-        let refusal = super::scope_refusal(
-            "edit_file",
-            r#"{"target_file":"c.ts"}"#,
-            &[],
-            &edited,
-            true,
-            false,
-        );
-        assert!(refusal.is_some());
-        assert!(super::scope_refusal(
-            "edit_file",
-            r#"{"target_file":"c.ts"}"#,
-            &[],
-            &edited,
-            false,
-            false,
-        )
-        .is_none());
-    }
-
-    #[test]
-    fn turn_context_is_not_a_file_list() {
-        let text = "Fix the parser.\n\n<turn_context>\nM src/generated.rs\n</turn_context>";
-        assert!(super::named_request_paths(super::policy::user_words(text)).is_empty());
-    }
-
-    #[test]
     fn identical_calls_count_across_other_work() {
         let mut counts = std::collections::HashMap::new();
         assert!(!super::note_repeat(&mut counts, "run_terminal\u{1}npm test"));
@@ -1587,23 +1391,15 @@ mod loop_guard_tests {
     }
 
     #[test]
-    fn recovery_names_the_files_and_the_restore() {
+    fn recovery_names_the_files_without_claiming_nothing_changed() {
         let text = super::recovery_text(&["src/app.ts".into()], "ERROR: search block not found");
         assert!(text.contains("src/app.ts"));
-        assert!(text.contains("Restore this message"));
         assert!(text.contains("search block not found"));
-        assert!(super::recovery_text(&[], "").contains("No files were changed"));
-    }
-
-    #[test]
-    fn a_passing_test_command_is_evidence() {
-        assert!(super::concrete_check(
-            "run_terminal",
-            r#"{"command":"npm test"}"#,
-            "exit code 0\n1 passed",
-        ));
-        assert!(!super::concrete_check("run_terminal", r#"{"command":"npm test"}"#, "exit code 1"));
-        assert!(!super::concrete_check("run_terminal", r#"{"command":"echo hi"}"#, "exit code 0\nhi"));
+        assert!(text.contains("step limit"));
+        assert!(!text.contains("same action"));
+        assert!(!text.contains("No files were changed"));
+        assert!(!text.contains("spending usage"));
+        assert!(!super::recovery_text(&[], "").contains("No files were changed"));
     }
 
     #[test]

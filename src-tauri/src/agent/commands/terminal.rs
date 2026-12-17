@@ -172,7 +172,10 @@ fn make_callbacks(
             if let Ok(mut buf) = output_buf.lock() {
                 buf.push_str(&data);
                 if buf.len() > 8_000 {
-                    let drain = buf.len() - 8_000;
+                    let mut drain = buf.len() - 8_000;
+                    while drain < buf.len() && !buf.is_char_boundary(drain) {
+                        drain += 1;
+                    }
                     buf.drain(..drain);
                 }
                 if !waiting_emitted.load(std::sync::atomic::Ordering::Relaxed)

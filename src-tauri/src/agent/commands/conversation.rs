@@ -221,12 +221,12 @@ pub(crate) fn park_current_chat(
     state: &AgentState,
     next_store: Option<String>,
 ) -> Result<String, AppError> {
+    // The folder being opened is not a place to file the chat that is on screen.
     let persist_path = state
         .current_project
         .lock()?
         .clone()
         .filter(|p| !p.trim().is_empty())
-        .or_else(|| next_store.clone().filter(|p| !p.trim().is_empty()))
         .unwrap_or_else(|| history::TALK_STORE.to_string());
     let _ = history::stash_live_conversation(state, &persist_path);
     state.history.lock()?.clear();
@@ -549,30 +549,28 @@ pub async fn set_conversation_archived(
 pub async fn delete_conversation(
     id: String,
     state: tauri::State<'_, AgentState>,
-    app_state: tauri::State<'_, AppState>,
+    _app_state: tauri::State<'_, AppState>,
 ) -> Result<(), AppError> {
     leave_webview().await;
-    let proj_path = history::find_conversation_by_id(
-        &id,
-        state.current_project.lock().ok().and_then(|p| p.clone()).as_deref(),
-    )
-    .map(|(path, _)| path)
-    .or_else(|| state.current_project.lock().ok().and_then(|p| p.clone()))
-    .or_else(|| app_state.0.lock().ok().and_then(|s| s.project_path.clone()))
-    .unwrap_or_else(|| history::TALK_STORE.to_string());
-    history::hydrate_project_conversations(&state, &proj_path);
-    let snapshot = {
-        let mut convs = state.conversations.lock()?;
-        if let Some(list) = convs.get_mut(&proj_path) {
-            list.retain(|c| c.id != id);
-            Some(list.clone())
-        } else {
-            None
+    let current = state.current_conversation_id.lock().ok().and_then(|g| g.clone());
+    if current.as_deref() == Some(id.as_str()) {
+        if let Ok(mut hist) = state.history.lock() {
+            hist.clear();
         }
-    };
-    if let Some(snapshot) = snapshot {
-        history::save_conversations_removing(&proj_path, &snapshot, &id);
+        if let Ok(mut title) = state.title.lock() {
+            title.take();
+        }
+        state.reset_title_meta();
+        if let Ok(mut current_id) = state.current_conversation_id.lock() {
+            *current_id = None;
+        }
     }
+    if let Ok(mut convs) = state.conversations.lock() {
+        for list in convs.values_mut() {
+            list.retain(|c| c.id != id);
+        }
+    }
+    history::forget_conversation_on_disk(&id);
     checkpoints::delete_checkpoints(&id);
     for j in journals::list_open_turn_journals()
         .into_iter()
@@ -939,6 +937,47 @@ mod tests {
         let kept = state.conversations.lock().unwrap();
         let saved = kept.get(&old).and_then(|list| list.iter().find(|c| c.id == "a"));
         assert!(saved.is_some_and(|c| c.history.iter().any(|m| m.content.contains("hello a"))));
+        let _ = std::fs::remove_file(history::get_chat_history_path(&old));
+        let _ = std::fs::remove_file(history::get_chat_history_path(&next));
+    }
+
+    #[test]
+    fn parking_without_a_home_does_not_file_the_chat_in_the_new_folder() {
+        let state = AgentState::new();
+        let next = format!("shape-park-orphan-{}", uuid::Uuid::new_v4());
+        *state.current_project.lock().unwrap() = None;
+        *state.current_conversation_id.lock().unwrap() = Some("a".into());
+        *state.history.lock().unwrap() = vec![user("hello a")];
+        *state.title.lock().unwrap() = Some("a".into());
+        park_current_chat(&state, Some(next.clone())).unwrap();
+        let kept = state.conversations.lock().unwrap();
+        let moved = kept.get(&next).and_then(|list| list.iter().find(|c| c.id == "a"));
+        assert!(moved.is_none());
+        let _ = std::fs::remove_file(history::get_chat_history_path(&next));
+    }
+
+    #[test]
+    fn parking_writes_the_transcript_into_the_old_folder_file() {
+        let state = AgentState::new();
+        let old = format!("shape-park-disk-old-{}", uuid::Uuid::new_v4());
+        let next = format!("shape-park-disk-new-{}", uuid::Uuid::new_v4());
+        *state.current_project.lock().unwrap() = Some(old.clone());
+        *state.current_conversation_id.lock().unwrap() = Some("a".into());
+        *state.history.lock().unwrap() = vec![user("hello a")];
+        *state.title.lock().unwrap() = Some("a".into());
+        let persisted = park_current_chat(&state, Some(next.clone())).unwrap();
+        let list = state
+            .conversations
+            .lock()
+            .unwrap()
+            .get(&persisted)
+            .cloned()
+            .unwrap_or_default();
+        history::save_conversations(&persisted, &list);
+        assert!(history::load_conversations(&old).iter().any(|c| c.id == "a"));
+        assert!(history::load_conversations(&next).iter().all(|c| c.id != "a"));
+        let _ = std::fs::remove_file(history::get_chat_history_path(&old));
+        let _ = std::fs::remove_file(history::get_chat_history_path(&next));
     }
 }
 
