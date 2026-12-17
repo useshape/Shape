@@ -585,7 +585,7 @@ function ChatMessageItemInner({
                             </span>
                             <div className="flex min-w-0 flex-1 flex-col items-start gap-1.5">
                                 {showTypingOnly || (isGenerating && !talkProseVisible(renderContent)) ? (
-                                    <AgentStatus />
+                                    <AgentStatus label={activityLabel} />
                                 ) : (
                                     talkSegments(renderContent).map((bubble, i, all) => {
                                         const loose = isLooseTalkBubble(bubble);
@@ -623,11 +623,11 @@ function ChatMessageItemInner({
                         </div>
                     ) : showTypingOnly ? (
                         <GeneratingIndicator
-                            label="Thinking"
+                            label={activityLabel || "Thinking"}
                             model={shownModel}
                         />
                     ) : (
-                        <div className="chat-markdown prose-compact w-fit max-w-full min-w-0 wrap-break-word select-text overflow-visible">
+                        <div className="chat-markdown prose-compact w-full min-w-0 max-w-full wrap-break-word select-text overflow-visible">
                             {renamed ? (
                                 <div className="mb-2 inline-flex max-w-full items-center gap-1.5 rounded-md px-1 py-0.5 text-xs text-text-muted">
                                     <Icon icon={Edit20Regular} className="size-3.5 shrink-0" />

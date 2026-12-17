@@ -10,7 +10,7 @@ import {
     WORKFLOW_CHUNK_TYPES,
 } from '../blocks/workflow';
 import { TurnWorkflowSummary, workflowIsVisible } from '../blocks/turn';
-import { GeneratingIndicator } from '../blocks/generating';
+import { GeneratingIndicator, pinnedActivityLabel } from '../blocks/generating';
 import { PluginConnectCard } from '../blocks/plugin-connect';
 import { PlanningBlock, PlanSavedBlock } from '../blocks/plan';
 import type { DesignPreviewItem } from '../blocks/gallery';
@@ -170,8 +170,7 @@ export function MessageRenderer({
             ? "Waiting for you to pick a design"
             : "Waiting for approval";
     const liveLabel = activityLabel?.trim() || "";
-    const specificLabel = /\b(image|picture|photo|svg|audio)\b/i.test(liveLabel) ? liveLabel : null;
-    const statusPhrase = approvalPhrase ?? pendingMedia ?? specificLabel;
+    const statusPhrase = approvalPhrase ?? pendingMedia ?? pinnedActivityLabel(liveLabel);
 
     // Text keys follow prose order, not the segment index. A tool block
     // inserted ahead of an existing paragraph must not remount it — a remount

@@ -200,6 +200,7 @@ export function FileTree({
 
     useEffect(() => {
         let cancelled = false;
+        setRoots([]);
         void (async () => {
             try {
                 const list = sortEntries(await commands.lsDir(projectPath));

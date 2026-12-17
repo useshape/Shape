@@ -224,9 +224,21 @@ function ChatRow({
 
     const remove = () => {
         if (isMockChatId(id)) return;
-        void commands.deleteConversation(id).catch(() => {});
-        window.dispatchEvent(new CustomEvent("shape-chat-close-tab", { detail: { id } }));
-        window.dispatchEvent(new CustomEvent("shape-chat-refresh"));
+        void (async () => {
+            try {
+                await commands.stopChatMessage(id);
+            } catch {
+                /* already idle */
+            }
+            try {
+                await commands.deleteConversation(id);
+            } catch {
+                /* the row stays if the file could not be updated */
+                return;
+            }
+            window.dispatchEvent(new CustomEvent("shape-chat-close-tab", { detail: { id } }));
+            window.dispatchEvent(new CustomEvent("shape-chat-refresh"));
+        })();
     };
 
     const archive = () => {

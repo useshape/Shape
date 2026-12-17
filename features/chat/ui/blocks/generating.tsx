@@ -167,11 +167,11 @@ function browsePhrases(host: string): readonly string[] {
 const SWAP_MS = 180;
 const HOLD_MS = 2800;
 
-function waitingPhrase(label?: string | null): string | null {
+/** A real step ("Setting up", "Reading the project", a tool). Generic thinking still rotates. */
+export function pinnedActivityLabel(label?: string | null): string | null {
     const text = label?.trim() ?? "";
-    if (!text) return null;
-    if (/^waiting\b/i.test(text)) return text;
-    return null;
+    if (!text || /^(working|thinking)$/i.test(text)) return null;
+    return text;
 }
 
 /**
@@ -179,7 +179,7 @@ function waitingPhrase(label?: string | null): string | null {
  * Width is reserved for the longest phrase so swaps do not move the thread.
  */
 export function AgentStatus({ label, browsing }: { label?: string | null; browsing?: string | null }) {
-    const fixed = waitingPhrase(label);
+    const fixed = pinnedActivityLabel(label);
     const phrases = activityPhrases(label) ?? (browsing ? browsePhrases(browsing) : PHRASES);
     const [index, setIndex] = useState(0);
     const [shown, setShown] = useState(true);

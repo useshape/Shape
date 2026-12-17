@@ -10,6 +10,7 @@ import { FileIcon } from "@/components/ui/file-icon";
 import { Checkmark } from "@/components/ui/checkmark";
 import { countChangedLines } from "@/lib/ui/diff-count";
 import { commands, type GitFileParams } from "@/lib/backend";
+import type { ReviewEdit } from "./review-store";
 import { discoverGitRepos, pickDefaultRepo } from "@/lib/git/repos";
 import { notify } from "@/features/notifications";
 import {
@@ -79,7 +80,15 @@ export function ChangesRail({ projectPath }: { projectPath: string }) {
     const rows = useMemo(() => {
         const needle = query.trim().toLowerCase();
         const seen = new Set<string>();
-        const list = files.flatMap((file) => {
+        const list: {
+            path: string;
+            file: GitFileParams | null;
+            edit: ReviewEdit | undefined;
+            add: number;
+            del: number;
+            status: string;
+            staged: boolean;
+        }[] = files.flatMap((file) => {
             const path = file.path.replace(/\\/g, "/");
             if (path.split("/").includes(".shape")) return [];
             seen.add(path);
@@ -94,7 +103,7 @@ export function ChangesRail({ projectPath }: { projectPath: string }) {
             const counts = countChangedLines(edit.original, edit.replacement);
             list.push({
                 path,
-                file: undefined,
+                file: null,
                 edit,
                 ...counts,
                 status: !edit.original ? "Created" : !edit.replacement ? "Deleted" : "Modified",

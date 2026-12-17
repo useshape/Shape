@@ -615,10 +615,7 @@ export function AgentLayout({ children }: { children: React.ReactNode }) {
                                 </div>
                             ) : project_path ? (
                                 <div className="relative min-h-0 min-w-0 flex-1 overflow-hidden">
-                                    <Chat
-                                        key={normalizePath(project_path).toLowerCase()}
-                                        className="bg-transparent"
-                                    />
+                                    <Chat className="bg-transparent" />
                                 </div>
                             ) : (
                                 <div className="h-full overflow-hidden bg-transparent">
@@ -670,6 +667,7 @@ export function AgentLayout({ children }: { children: React.ReactNode }) {
                                         />
                                     ) : null}
                                     <AgentWorkspace
+                                        key={normalizePath(project_path).toLowerCase()}
                                         projectPath={project_path}
                                         expanded
                                         onExpand={() => persistWorkspace(true)}

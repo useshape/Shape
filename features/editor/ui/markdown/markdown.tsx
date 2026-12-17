@@ -346,15 +346,10 @@ export const MarkdownPreview = React.forwardRef<HTMLDivElement, MarkdownPreviewP
                                                 {codeText}
                                             </pre>
                                         ) : (
-                                        <SyntaxHighlighter
-                                            style={oneDark as { [key: string]: React.CSSProperties }}
-                                            language={match[1]}
-                                            PreTag="div"
-                                            customStyle={{ margin: 0, padding: '1.25rem', background: 'transparent', fontSize: '13px' }}
-                                            {...props}
-                                        >
-                                            {codeText}
-                                        </SyntaxHighlighter>
+                                        <PierreFile
+                                            file={{ name: `file.${match[1] || "txt"}`, contents: codeText }}
+                                            options={pierreCodeOptions}
+                                        />
                                         )}
                                     </div>
                                     );

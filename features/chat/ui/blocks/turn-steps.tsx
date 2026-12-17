@@ -310,6 +310,8 @@ export function ThoughtStep({
     const trimmed = joinThoughtLines(content).trim();
     if (!trimmed) return null;
     if (isActive) return null;
+    // One-line thoughts between tool calls are the think/check flicker. Keep a real pass.
+    if (trimmed.length < 80) return null;
 
     const expandable = trimmed.length >= 80;
     const detail = trimmed.length < 40 ? "briefly" : `${estimateThoughtSeconds(trimmed)}s`;
@@ -339,7 +341,7 @@ export function WorkflowEditPreview({
 export function EditApprovalRow({ block }: { block: Chunk }) {
     const [localStatus, setLocalStatus] = useState<string | null>(null);
     const [isProcessing, setIsProcessing] = useState(false);
-    const [diffOpen, setDiffOpen] = useState(true);
+    const [diffOpen, setDiffOpen] = useState(false);
     const { add, del } = editDelta(block);
     const file = block.file || "";
 
@@ -431,7 +433,7 @@ export function StepRowAppliedEdit({ block }: { block: Chunk }) {
     const { add, del } = editDelta(block);
     const file = block.file || "";
     return (
-        <ActionLine action="Edited" detail={fileName(file)} add={add} del={del} defaultOpen>
+        <ActionLine action="Edited" detail={fileName(file)} add={add} del={del}>
             {add > 0 || del > 0 ? (
                 <WorkflowEditPreview
                     original={block.original || ""}
@@ -661,7 +663,7 @@ export function StepRow({ block, conversationId }: { block: Chunk; conversationI
         const { add, del } = editDelta(block);
         const file = block.file;
         return (
-            <ActionLine action="Edited" detail={fileName(file)} add={add} del={del} defaultOpen>
+            <ActionLine action="Edited" detail={fileName(file)} add={add} del={del}>
                 {add > 0 || del > 0 ? (
                     <WorkflowEditPreview
                         original={block.original || ""}

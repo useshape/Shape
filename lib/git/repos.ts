@@ -115,6 +115,12 @@ export function useGitRepos(workspaceRoot: string | null) {
         }
 
         const rootAtStart = normalize(workspaceRoot);
+        setActiveRepoPathState((current) => {
+            if (!current) return current;
+            const repo = normalize(current);
+            if (repo === rootAtStart || repo.startsWith(`${rootAtStart}/`)) return current;
+            return null;
+        });
 
         // Reuse module cache — avoids the ~1s "no repo" flash when Source remounts.
         if (

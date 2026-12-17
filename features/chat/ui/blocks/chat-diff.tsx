@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, type ReactNode } from "react";
 import { MultiFileDiff, PatchDiff, type FileContents } from "@pierre/diffs/react";
 import { cn } from "@/lib/utils";
 import { pierreDiffOptions } from "@/features/editor/ui/diffs/options";
@@ -32,9 +32,7 @@ export function ChatEditDiff({
     else if (oldFile) view = <MultiFileDiff oldFile={oldFile} newFile={null} options={pierreDiffOptions} />;
     if (!view) return null;
     return (
-        <div className={cn(!flush && "relative mt-1 mb-1 overflow-hidden squircle-2xl border border-border-subtle", "[scrollbar-width:none] [&::-webkit-scrollbar]:hidden")}>
-            {view}
-        </div>
+        <DiffFrame flush={flush}>{view}</DiffFrame>
     );
 }
 
@@ -44,8 +42,28 @@ export function ChatPatchDiff({ body, flush }: { body: string; flush?: boolean }
         return <span className="px-1 text-sm text-text-muted">No diff output</span>;
     }
     return (
-        <div className={cn(!flush && "relative mt-1 mb-1 overflow-hidden squircle-2xl border border-border-subtle", "[scrollbar-width:none] [&::-webkit-scrollbar]:hidden")}>
+        <DiffFrame flush={flush}>
             <PatchDiff patch={body} options={pierreDiffOptions} />
+        </DiffFrame>
+    );
+}
+
+/** Cap a long diff and fade the bottom. The frame is the full column, so a wide file cannot shrink the preview. */
+function DiffFrame({ flush, children }: { flush?: boolean; children: ReactNode }) {
+    return (
+        <div
+            className={cn(
+                "relative w-full min-w-0 max-w-full max-h-64 overflow-hidden",
+                !flush && "mt-1 mb-1 squircle-2xl border border-border-subtle",
+            )}
+        >
+            <div className="w-full min-w-0 max-w-full [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                {children}
+            </div>
+            <div
+                aria-hidden
+                className="pointer-events-none absolute inset-x-0 bottom-0 h-12 bg-gradient-to-t from-panel to-transparent"
+            />
         </div>
     );
 }

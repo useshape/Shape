@@ -727,6 +727,7 @@ export function useChatSession() {
                 await refreshMetadata();
                 return;
             }
+            if (tabsHydratedForRef.current !== chatTabsStorageKey(storePath)) return;
             const viewAtStart = conversationIdRef.current;
             try {
                 const convs = isTalkWorkspace(workspaceModeId)
@@ -739,13 +740,20 @@ export function useChatSession() {
                 if (!isPlaceholderView(viewAtStart) && viewAtStart && convId !== viewAtStart) return;
 
                 const listed = convId ? convs.find((chat) => chat.id === convId) : undefined;
-                const foreignFolder = Boolean(
+                const sameFolder = (path: string) =>
+                    path.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase()
+                    === storePath!.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+                let foreignFolder = Boolean(
                     listed
                     && storePath
                     && listed.project_path
-                    && listed.project_path !== storePath
+                    && !sameFolder(listed.project_path)
                     && !isLoadingRef.current,
                 );
+                if (!foreignFolder && storePath && convId && !listed && !isLoadingRef.current && !isPlaceholderView(convId)) {
+                    const disk = await commands.getConversation(convId).catch(() => null);
+                    foreignFolder = Boolean(disk?.project_path && !sameFolder(disk.project_path));
+                }
                 if (foreignFolder) {
                     setRecentConvs(convs);
                     setMessages([]);
@@ -1461,6 +1469,8 @@ export function useChatSession() {
         await loadConversationRef.current(tabId);
     };
 
+    const handleCloseChatTabRef = React.useRef<(tabId: string) => Promise<void>>(async () => {});
+
     const handleCloseChatTab = async (tabId: string) => {
         if (tabId === RETIRED_UI_TAB_ID) return;
         if (isIncognitoChat() && tabId === conversationIdRef.current) {
@@ -1515,6 +1525,17 @@ export function useChatSession() {
             await handleSelectChatTab(next.id);
         }
     };
+    handleCloseChatTabRef.current = handleCloseChatTab;
+
+    React.useEffect(() => {
+        const onClose = (event: Event) => {
+            const id = (event as CustomEvent<{ id?: string }>).detail?.id;
+            if (!id) return;
+            void handleCloseChatTabRef.current(id);
+        };
+        window.addEventListener("shape-chat-close-tab", onClose);
+        return () => window.removeEventListener("shape-chat-close-tab", onClose);
+    }, []);
 
     const handleKeyDown = (e: React.KeyboardEvent) => {
         if (e.key === "Enter" && !e.shiftKey) {

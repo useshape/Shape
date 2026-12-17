@@ -506,7 +506,6 @@ export function ActionItem({
             detail={detail || undefined}
             add={!editResolved ? editStats?.add ?? 0 : 0}
             del={!editResolved ? editStats?.del ?? 0 : 0}
-            defaultOpen
             favicons={favicons}
             icon={
                 "chromiumIcon" in config && config.chromiumIcon ? (

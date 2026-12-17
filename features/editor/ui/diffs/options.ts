@@ -7,6 +7,9 @@ export const HIDE_NATIVE_SCROLLBARS = `
 /** Pierre Dark paints the shadow host #0a0a0a. The panel is #181818. */
 const PANEL_BG = `
 :host {
+  display: block;
+  width: 100%;
+  max-width: 100%;
   --diffs-bg: #181818;
   --diffs-dark-bg: #181818;
   --diffs-light-bg: #181818;
