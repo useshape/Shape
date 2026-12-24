@@ -527,8 +527,8 @@ export function AiSettingsPanel({
                     />
                 </SettingRow>
                 <SettingRow
-                    title="Resume the current turn"
-                    description="Continue the conversation after background tasks complete."
+                    title="Resume idle chats"
+                    description="Allow late background results to restart an idle chat. Active tasks already collect their agents’ results."
                 >
                     <SettingSwitch
                         checked={a.resumeExistingTurn}

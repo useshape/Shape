@@ -31,6 +31,16 @@ type RawBinding = {
     description?: string;
 };
 
+export function normalizeChord(chord: string): string {
+    return chord.trim().split(/\s+/).map((part) => {
+        const tokens = part.split("+");
+        const key = tokens.pop() || "";
+        const modifiers = ["Ctrl", "Alt", "Shift", "Cmd"].filter((mod) =>
+            tokens.some((token) => token.toLowerCase() === mod.toLowerCase()));
+        return [...modifiers, key.length === 1 ? key.toUpperCase() : key].join("+");
+    }).join(" ");
+}
+
 function slugId(label: string): string {
     return label.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 }
@@ -39,7 +49,7 @@ export function loadKeybindings(): KeyBinding[] {
     const defaults = (defaultKeybindings.keybindings as RawBinding[]).map((kb) => ({
         id: kb.id || slugId(kb.label),
         label: kb.label,
-        key: kb.key,
+        key: normalizeChord(kb.key),
         when: kb.when ?? kb.context ?? "global",
         category: kb.category ?? "General",
         description: kb.description ?? "",
@@ -51,10 +61,10 @@ export function loadKeybindings(): KeyBinding[] {
         if (!raw) return defaults;
         const overrides = JSON.parse(raw) as Record<string, string>;
         return defaults.map((kb) => {
-            const customKey = overrides[kb.label] ?? overrides[kb.id];
-            if (customKey === undefined) return kb;
+            const customKey = overrides[kb.id] ?? (kb.id === "view.commandPaletteAlt" ? undefined : overrides[kb.label]);
+            if (typeof customKey !== "string") return kb;
             if (customKey.trim() === "") return { ...kb, key: "", source: "user" as const };
-            return { ...kb, key: customKey.trim(), source: "user" as const };
+            return { ...kb, key: normalizeChord(customKey), source: "user" as const };
         });
     } catch {
         return defaults;
@@ -70,6 +80,7 @@ export function setKeybindingOverride(label: string, key: string | null): void {
     const overrides = getKeybindingOverrides();
     if (key === null) delete overrides[label];
     else overrides[label] = key.trim();
+    localStorage.removeItem(PRESET_KEY);
     saveKeybindingOverrides(overrides);
 }
 
@@ -136,7 +147,7 @@ export function exportKeybindingOverrides(): string {
 
 /** Find other commands that already use this key chord. */
 export function findKeybindingConflicts(key: string, exceptLabel?: string): KeyBinding[] {
-    const normalized = key.trim();
+    const normalized = normalizeChord(key);
     if (!normalized) return [];
     return loadKeybindings().filter(
         (kb) => kb.key === normalized && kb.label !== exceptLabel,
@@ -278,29 +289,41 @@ export function bindingApplies(when: string, target: EventTarget | null): boolea
 export function useKeyboardShortcuts() {
     const chordRef = useRef<string | null>(null);
     const chordTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-    const bindingsRef = useRef<KeyBinding[]>(loadKeybindings());
+    const bindingsRef = useRef<KeyBinding[]>([]);
 
     useEffect(() => {
         const reload = () => {
+            if (chordTimerRef.current) clearTimeout(chordTimerRef.current);
+            chordRef.current = null;
             bindingsRef.current = loadKeybindings();
         };
         reload();
         window.addEventListener("shape-keybindings-changed", reload);
-        return () => window.removeEventListener("shape-keybindings-changed", reload);
+        const sync = (event: StorageEvent) => {
+            if (!event.key || event.key === OVERRIDE_KEY) reload();
+        };
+        window.addEventListener("storage", sync);
+        window.addEventListener("blur", reload);
+        return () => {
+            window.removeEventListener("shape-keybindings-changed", reload);
+            window.removeEventListener("storage", sync);
+            window.removeEventListener("blur", reload);
+        };
     }, []);
 
     useEffect(() => {
         const handleKeyDown = (e: KeyboardEvent) => {
-            if (e.defaultPrevented) return;
+            if (e.defaultPrevented || e.isComposing || e.repeat || !(e.target instanceof HTMLElement)) return;
+            if (e.target.closest("[data-shortcut-recorder]")) return;
 
             const target = e.target as HTMLElement;
             const isInput =
                 target.tagName === "INPUT"
                 || target.tagName === "TEXTAREA"
                 || target.isContentEditable;
-            const inEditor = !!target.closest(".monaco-editor, [data-editor-root='true']");
+            const inEditor = !!target.closest(".cm-editor, .monaco-editor, [data-editor-root='true']");
             const inTerminal = !!target.closest("[data-terminal-root='true']");
-            if (isInput && !inEditor && !inTerminal && !e.ctrlKey && !e.metaKey && !e.altKey) return;
+            if (!chordRef.current && isInput && !inEditor && !inTerminal && !e.ctrlKey && !e.metaKey && !e.altKey) return;
 
             const currentPartial = eventToKeyChord(e);
             if (!currentPartial) return;
@@ -308,6 +331,7 @@ export function useKeyboardShortcuts() {
             const active = bindingsRef.current.filter((binding) => bindingApplies(binding.when, target) && binding.key);
 
             let fullShortcut = currentPartial;
+            const pending = chordRef.current;
 
             if (chordRef.current) {
                 fullShortcut = `${chordRef.current} ${currentPartial}`;
@@ -317,7 +341,7 @@ export function useKeyboardShortcuts() {
 
             // Prefer chord prefixes over a shorter exact match (e.g. Ctrl+K vs Ctrl+K S).
             const isChordRoot =
-                !chordRef.current
+                !pending
                 && active.some((k) => k.key.startsWith(currentPartial + " "));
             if (isChordRoot) {
                 e.preventDefault();
@@ -336,7 +360,8 @@ export function useKeyboardShortcuts() {
                 return;
             }
 
-            const binding = active.find((k) => k.key === fullShortcut);
+            const binding = active.find((k) => k.key === fullShortcut)
+                ?? (pending ? active.find((k) => k.key === currentPartial) : undefined);
 
             if (binding) {
                 const terminalRoot = target.closest('[data-terminal-root="true"]');
@@ -371,7 +396,7 @@ export function useKeyboardShortcuts() {
                 e.preventDefault();
                 if (!dispatchShortcutAction(binding.label, binding.key)) {
                     void import("@/lib/backend/commands").then(({ commands }) => {
-                        void commands.handleShortcut(binding.key);
+                        void commands.handleShortcut(binding.label === "Close Tab" ? "Ctrl+W" : binding.key);
                     });
                 }
             }

@@ -69,6 +69,7 @@ export const SETTINGS_NAV: SettingsNavGroup[] = [
         id: "application",
         label: "Application",
         children: [
+            { id: "shortcuts", label: "Keyboard shortcuts", icon: Settings20Regular, targetId: "settings-shortcuts" },
             { id: "updates", label: "App", icon: ArrowDownload20Regular, targetId: "settings-updates" },
             { id: "notifications", label: "Notifications", icon: Alert20Regular, targetId: "settings-notifications" },
             { id: "privacy", label: "Data Control", icon: Shield20Regular, targetId: "settings-privacy" },

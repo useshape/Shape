@@ -3,6 +3,7 @@
 import React, { useEffect, useLayoutEffect } from "react";
 import { usePathname } from "next/navigation";
 import Main from "@/components/layout/main";
+import { useKeyboardShortcuts } from "@/lib/ui/shortcuts";
 import { Titlebar } from "@/features/agent/workbench";
 import { LoadingProvider } from "@/features/loading/context";
 import { NotificationProvider } from "@/components/ui/notification";
@@ -268,6 +269,7 @@ function RequireShapeLogin() {
 }
 
 function Content({ children }: { children: React.ReactNode }) {
+    useKeyboardShortcuts();
     const auth = useShapeAuth();
     const needsLogin = !auth.loggedIn && !auth.isLoading;
 

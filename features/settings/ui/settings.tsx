@@ -53,6 +53,7 @@ import {
 } from "@/lib/window/updater";
 import { HostedSidebarBack } from "@/features/agent/sidebar/hosted-nav";
 import { Icon } from "@/components/ui/icon";
+import { ShortcutSettings } from "./sections/shortcuts";
 import { SETTINGS_NAV, allSettingsLeaves, type SettingsNavLeaf } from "./shared/nav";
 import { PluginsSettingsView } from "./sections/plugins";
 import { McpSettingsView } from "./sections/mcp";
@@ -908,6 +909,7 @@ export function SettingsView({
     const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
 
     const resolveTargetFromDeepLink = useCallback((category?: string | null, section?: string | null): string | null => {
+        if (section && ["shortcuts", "keybindings", "keyboard-shortcuts"].includes(section)) return "settings-shortcuts";
         if (section === "plugins") return "settings-ai-plugins";
         if (section === "mcp" || section === "integrations") return "settings-mcp";
         if (section === "rules" || section === "workflows" || section === "access" || section === "permissions" || section === "context" || section === "skills" || section === "memories") {
@@ -931,10 +933,11 @@ export function SettingsView({
                 return "settings-git";
             case "advanced":
             case "application":
+                return "settings-updates";
             case "keyboard-shortcuts":
             case "keybindings":
             case "shortcuts":
-                return "settings-updates";
+                return "settings-shortcuts";
             default:
                 return null;
         }
@@ -1116,6 +1119,7 @@ export function SettingsView({
                             {activeLeafId === "account-usage" ? <UsageSettingsPanel /> : null}
                             {activeLeafId === "terminal" ? <TerminalSettings settings={settings} /> : null}
                             {activeLeafId === "github" ? <GitSettings settings={settings} /> : null}
+                            {activeLeafId === "shortcuts" ? <ShortcutSettings /> : null}
                             {activeLeafId === "updates" ? <UpdatesSettings settings={settings} /> : null}
                             {activeLeafId === "notifications" ? <PrivacySettings settings={settings} part="notifications" /> : null}
                             {activeLeafId === "privacy" ? <PrivacySettings settings={settings} part="privacy" /> : null}

@@ -66,6 +66,7 @@ export function dispatchShortcutAction(label: string, key: string): boolean {
             void import("@/lib/window/open-settings").then(({ openSettingsWindow }) => openSettingsWindow());
             return true;
         case "AI Chat":
+            window.requestAnimationFrame(() => window.dispatchEvent(new Event("shape-chat-focus-input")));
             window.dispatchEvent(
                 new CustomEvent("shape-layout-toggle", { detail: { id: "secondary-sidebar", value: true } }),
             );
