@@ -23,7 +23,7 @@ pub(super) fn tool_list_chats(args: &Value, ctx: &ToolCtx<'_>) -> ToolOutcome {
     let query = args
         .get("query")
         .and_then(|v| v.as_str())
-        .map(|s| s.trim().to_ascii_lowercase())
+        .map(|s| s.trim().to_lowercase())
         .filter(|s| !s.is_empty());
     let limit = args
         .get("limit")
@@ -52,8 +52,12 @@ pub(super) fn tool_list_chats(args: &Value, ctx: &ToolCtx<'_>) -> ToolOutcome {
         if !query
             .as_ref()
             .map(|q| {
-                conv.title.to_ascii_lowercase().contains(q)
-                    || conv.id.to_ascii_lowercase().contains(q)
+                conv.title.to_lowercase().contains(q)
+                    || conv.id.to_lowercase().contains(q)
+                    || conv.history.iter().rev().any(|msg| {
+                        matches!(msg.role.as_str(), "user" | "assistant")
+                            && messages::strip_heavy_content_for_summary(&msg.content).to_lowercase().contains(q)
+                    })
             })
             .unwrap_or(true)
         {
@@ -132,25 +136,31 @@ pub(super) fn tool_read_chat(args: &Value, ctx: &ToolCtx<'_>) -> ToolOutcome {
     };
 
     let total = conv.history.len();
-    let start = total.saturating_sub(max_messages);
-    let slice = &conv.history[start..];
+    // Reserve the budget for the latest decisions, even in long conversations.
+    let mut recent = Vec::new();
+    let mut remaining = 11_500usize;
+    for msg in conv.history.iter().rev().take(max_messages) {
+        let body = clip(&messages::strip_heavy_content_for_summary(&msg.content), 2500);
+        let line = format!("[{}] {}", msg.role, body);
+        let cost = line.chars().count() + 2;
+        if cost > remaining { break; }
+        remaining -= cost;
+        recent.push(line);
+    }
+    let start = total - recent.len();
 
-    let mut lines: Vec<String> = Vec::with_capacity(slice.len() + 2);
+    let mut lines: Vec<String> = Vec::with_capacity(recent.len() + 2);
     lines.push(format!(
         "Chat \"{}\" (id={}). Showing {} of {} messages.",
         conv.title,
         conv.id,
-        slice.len(),
+        recent.len(),
         total
     ));
     if start > 0 {
         lines.push(format!("[{start} earlier messages omitted]"));
     }
-    for msg in slice {
-        let body = messages::strip_heavy_content_for_summary(&msg.content);
-        let body = clip(&body, 2500);
-        lines.push(format!("[{}] {}", msg.role, body));
-    }
+    lines.extend(recent.into_iter().rev());
 
     let body = lines.join("\n\n");
     let ui = format!(

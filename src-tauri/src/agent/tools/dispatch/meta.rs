@@ -94,7 +94,7 @@ pub(super) async fn tool_mcp_search(args: &Value, ctx: &ToolCtx<'_>) -> ToolOutc
         return error_outcome("mcp_search", "MCP is not configured.");
     };
     let query = args.get("query").and_then(|v| v.as_str()).unwrap_or("");
-    let limit = args.get("limit").and_then(|v| v.as_u64()).unwrap_or(8) as usize;
+    let limit = args.get("limit").and_then(|v| v.as_u64()).unwrap_or(3) as usize;
     let offset = args.get("offset").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
     match mcp_state.search_catalog(query, offset, limit) {
         Ok(text) => ToolOutcome {
@@ -505,7 +505,10 @@ pub(super) fn plan_storage_dir(project_path: &str) -> Option<std::path::PathBuf>
         .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
         .take(80)
         .collect();
+    #[cfg(not(test))]
     let base = dirs::data_local_dir()?;
+    #[cfg(test)]
+    let base = std::env::temp_dir().join(format!("shape-tests-{}", std::process::id()));
     Some(base.join("Shape").join("plans").join(project_key))
 }
 
@@ -915,6 +918,18 @@ pub(super) fn tool_schedule_followup(args: &Value, ctx: &ToolCtx<'_>) -> ToolOut
             "Follow-up scheduled in {seconds}s. Call finish now. Do not wait in this turn."
         ),
         ui_chunk: String::new(),
+        side_effect: None,
+    }
+}
+
+pub(super) fn tool_report_progress(args: &Value) -> ToolOutcome {
+    let text = args["message"].as_str().unwrap_or_default().trim();
+    if text.is_empty() || text.chars().count() > 480 || text.contains('<') {
+        return error_outcome("report_progress", "Use a short message without tags (1-480 characters).");
+    }
+    ToolOutcome {
+        tool_result: "Update shared. Continue the remaining work.".into(),
+        ui_chunk: format!("\n\n{text}\n\n"),
         side_effect: None,
     }
 }

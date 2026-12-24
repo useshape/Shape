@@ -46,6 +46,8 @@ fn sanitize_plugin_error(raw: &str) -> String {
     }
 }
 
+static PLUGIN_CLIENT: std::sync::LazyLock<reqwest::Client> = std::sync::LazyLock::new(reqwest::Client::new);
+
 pub(crate) async fn plugin_request(
     method: &str,
     path: &str,
@@ -57,15 +59,13 @@ pub(crate) async fn plugin_request(
     let base = crate::core::website_url::shape_website_base();
     let url = format!("{}{}", base.trim_end_matches('/'), path);
 
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(120))
-        .build()
-        .unwrap_or_else(|_| reqwest::Client::new());
+    let client = &*PLUGIN_CLIENT;
     let mut req = match method {
         "POST" => client.post(&url),
         _ => client.get(&url),
     };
     req = req
+        .timeout(Duration::from_secs(120))
         .header("Authorization", format!("Bearer {}", access_token))
         .header("Content-Type", "application/json");
     if let Some(turn_id) = turn_id.filter(|s| !s.is_empty()) {
@@ -96,13 +96,14 @@ pub(crate) async fn plugin_request(
 }
 
 pub async fn execute_plugin_list(access_token: &str) -> String {
-    match plugin_request("GET", "/api/plugins", access_token, None, None, None).await {
+    match plugin_request("GET", "/api/plugins/connected", access_token, None, None, None).await {
         Ok(data) => {
             if data.get("configured") == Some(&json!(false)) {
                 return "Plugins are not configured on the Shape server.".to_string();
             }
-            let plugins = data.get("plugins").cloned().unwrap_or(json!([]));
-            serde_json::to_string_pretty(&plugins).unwrap_or_else(|_| "[]".to_string())
+            let names = data.get("connected").and_then(Value::as_array).into_iter().flatten()
+                .filter_map(|p| p.get("toolkit")?.as_str()).collect::<Vec<_>>().join(", ");
+            if names.is_empty() { "No connected plugins.".into() } else { names }
         }
         Err(e) => e,
     }
@@ -118,7 +119,7 @@ pub async fn execute_plugin_tools(toolkit: &str, query: Option<&str>, access_tok
         path.push_str(&urlencoding::encode(q));
     }
     match plugin_request("GET", &path, access_token, None, None, None).await {
-        Ok(data) => serde_json::to_string_pretty(&data).unwrap_or_else(|_| "{}".to_string()),
+        Ok(data) => serde_json::to_string(&data).unwrap_or_else(|_| "{}".to_string()),
         Err(e) => e,
     }
 }
@@ -185,7 +186,7 @@ pub async fn execute_plugin_search(
             let mut lines = vec![
                 format!("Connected: {connected}."),
                 format!("plugin_run now: slug={rec} arguments={{{rec_args}}}"),
-                "Use the arguments listed for that slug. Do not plugin_search again.".to_string(),
+                "Use the arguments listed for that slug. Reuse this slug for that action.".to_string(),
             ];
             if let Some(arr) = data.get("tools").and_then(|v| v.as_array()) {
                 let (shown, omitted) = plugin_slug_lines(arr, 5);
@@ -245,15 +246,8 @@ pub async fn fetch_gate(
     }
     let base = crate::core::website_url::shape_website_base();
     let url = format!("{}/api/agent/gate", base.trim_end_matches('/'));
-    let client = match reqwest::Client::builder()
+    let mut req = PLUGIN_CLIENT.post(&url)
         .timeout(Duration::from_millis(2500))
-        .build()
-    {
-        Ok(c) => c,
-        Err(_) => return json!({}),
-    };
-    let mut req = client
-        .post(&url)
         .header("Authorization", format!("Bearer {}", access_token))
         .header("Content-Type", "application/json")
         .json(&body);

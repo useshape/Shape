@@ -259,9 +259,9 @@ async fn browse_once(args: &Value, ctx: &ToolCtx<'_>, publish: bool) -> ToolOutc
 
     let mut cursor_x = args.get("x").and_then(|v| v.as_f64()).unwrap_or(50.0).clamp(0.0, 100.0);
     let mut cursor_y = args.get("y").and_then(|v| v.as_f64()).unwrap_or(50.0).clamp(0.0, 100.0);
-    let href_before = eval_script(&ws, r#"(function(){return location.href||""})()"#)
-        .await
-        .unwrap_or_default();
+    let href_before = if matches!(action.as_str(), "act" | "click") {
+        eval_script(&ws, "location.href").await.unwrap_or_default()
+    } else { String::new() };
 
     let act_result = match action.as_str() {
         "open" => {
@@ -466,7 +466,9 @@ pub(crate) const SNAPSHOT_JS: &str = r#"(function(){
     var style = getComputedStyle(el);
     if (style.visibility === "hidden" || style.display === "none") continue;
     window.__shapeTargets[id] = el;
-    var name = (el.getAttribute("aria-label") || el.innerText || el.getAttribute("placeholder") || el.getAttribute("name") || "").replace(/\s+/g, " ").trim().slice(0, 60);
+    var hit = document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);
+  if (!r.width || !r.height || !hit || !el.contains(hit)) return JSON.stringify({{ok:false}});
+  var name = (el.getAttribute("aria-label") || el.innerText || el.getAttribute("placeholder") || el.getAttribute("name") || "").replace(/\s+/g, " ").trim().slice(0, 60);
     var item = { id: id, tag: el.tagName.toLowerCase(), name: name };
     if (el.tagName === "A" && el.href) item.href = String(el.href).slice(0, 160);
     out.push(item);
@@ -519,25 +521,28 @@ async fn act_on_target(
         })
         .ok_or_else(|| "browse act requires target, an element id from observe.".to_string())?;
     let method = args.get("method").and_then(|v| v.as_str()).unwrap_or("click");
+    if !matches!(method, "click" | "type") {
+        return Err("Expected click or type. No action taken.".into());
+    }
     let located = eval_script(
         ws,
         &format!(
             r#"(function(){{
   var el = window.__shapeTargets && window.__shapeTargets[{id}];
-  if (!el) return JSON.stringify({{ok:false}});
+  if (!el || !el.isConnected || el.matches(":disabled,[aria-disabled=true]")) return JSON.stringify({{ok:false}});
   el.scrollIntoView({{block:"center",inline:"center"}});
   var r = el.getBoundingClientRect();
   var name = (el.getAttribute("aria-label") || el.innerText || el.getAttribute("placeholder") || "").replace(/\s+/g, " ").trim().slice(0, 80);
   var link = el.closest ? el.closest("a") : null;
   var href = link && link.href ? String(link.href) : "";
-  return JSON.stringify({{ok:true,x:r.left+r.width/2,y:r.top+r.height/2,w:window.innerWidth,h:window.innerHeight,name:name,href:href}});
+  return JSON.stringify({{ok:true,x:r.left+r.width/2,y:r.top+r.height/2,w:window.innerWidth,h:window.innerHeight,name:name,href:href,current:location.href}});
 }})()"#
         ),
     )
     .await?;
     let v: Value = serde_json::from_str(&located).unwrap_or(json!({"ok": false}));
     if v.get("ok").and_then(|b| b.as_bool()) != Some(true) {
-        return Err(format!("Element {id} is not on the page. Call observe again."));
+        return Err(format!("Element {id} is unavailable or covered. Call observe again."));
     }
     let x = v.get("x").and_then(|n| n.as_f64()).unwrap_or(0.0);
     let y = v.get("y").and_then(|n| n.as_f64()).unwrap_or(0.0);
@@ -555,23 +560,29 @@ async fn act_on_target(
         if text.is_empty() {
             return Err("browse act method type requires text.".into());
         }
-        let _ = eval_script(ws, &format!(r#"(function(){{ var el = window.__shapeTargets && window.__shapeTargets[{id}]; if (el) el.focus(); return "ok"; }})()"#)).await;
+        let focused = eval_script(ws, &format!(r#"(function(){{
+            const el = window.__shapeTargets?.[{id}];
+            if (!el?.isConnected || el.readOnly || !(el.isContentEditable || el.matches("input,textarea"))) return false;
+            el.focus(); return document.activeElement === el;
+        }})()"#)).await?;
+        if focused != "true" {
+            return Err("Target is not editable. Observe again before typing.".into());
+        }
         drive(ws, "Input.insertText", json!({ "text": text })).await?;
         return Ok(format!("Typed into [{id}] {name}"));
     }
     let link = v.get("href").and_then(|n| n.as_str()).unwrap_or("");
-    let current_href = eval_script(ws, r#"(function(){return location.href||""})()"#)
-        .await
-        .unwrap_or_default();
+    let current_href = v["current"].as_str().unwrap_or_default();
     if link.starts_with("http://") || link.starts_with("https://") {
-        if is_same_document_nav(&current_href, link) {
+        if is_same_document_nav(current_href, link) {
             click_px(ws, x, y).await?;
             tokio::time::sleep(Duration::from_millis(120)).await;
             scroll_past_in_page_anchor(ws).await;
             return Ok(format!("Clicked [{id}] {name} (scrolled past in-page link)"));
         }
-        drive(ws, "Page.navigate", json!({ "url": link })).await?;
-        tokio::time::sleep(Duration::from_millis(120)).await;
+        let url = crate::agent::security::urls::validate_outbound_url(link)?;
+        let nav = drive(ws, "Page.navigate", json!({ "url": url })).await?;
+        if let Some(err) = nav["errorText"].as_str() { return Err(friendly_nav_error(err)); }
         return Ok(format!("Opened {link}"));
     }
     click_px(ws, x, y).await?;
@@ -941,6 +952,7 @@ async fn drive_all(ws_url: &str, calls: Vec<(&str, Value)>) -> Result<Vec<Value>
             Ok(Some(Ok(Message::Text(text)))) => {
                 let v: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
                 if let Some(id) = v.get("id").and_then(|id| id.as_u64()) {
+                    if id == 0 || id > calls.len() as u64 { continue; }
                     if let Some(err) = v.get("error") {
                         return Err(err.to_string());
                     }
@@ -960,36 +972,8 @@ async fn drive_all(ws_url: &str, calls: Vec<(&str, Value)>) -> Result<Vec<Value>
 }
 
 async fn drive(ws_url: &str, method: &str, params: Value) -> Result<Value, String> {
-    let (mut ws, _) = timeout(Duration::from_secs(8), tokio_tungstenite::connect_async(ws_url))
-        .await
-        .map_err(|_| "DevTools websocket timed out".to_string())?
-        .map_err(|e| format!("DevTools websocket: {e}"))?;
-    let body = json!({"id": 1, "method": method, "params": params}).to_string();
-    ws.send(Message::Text(body.into()))
-        .await
-        .map_err(|e| e.to_string())?;
-    let deadline = Instant::now() + Duration::from_secs(20);
-    while Instant::now() < deadline {
-        if stopped() {
-            return Err("The user stopped browser control.".into());
-        }
-        match timeout(Duration::from_millis(400), ws.next()).await {
-            Ok(Some(Ok(Message::Text(text)))) => {
-                let v: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
-                if v.get("id").and_then(|id| id.as_u64()) == Some(1) {
-                    if let Some(err) = v.get("error") {
-                        return Err(err.to_string());
-                    }
-                    return Ok(v.get("result").cloned().unwrap_or(Value::Null));
-                }
-            }
-            Ok(Some(Ok(_))) => {}
-            Ok(Some(Err(e))) => return Err(format!("DevTools socket: {e}")),
-            Ok(None) => break,
-            Err(_) => {}
-        }
-    }
-    Err(format!("DevTools timed out during {method}"))
+    drive_all(ws_url, vec![(method, params)]).await?.pop()
+        .ok_or_else(|| format!("Missing DevTools response for {method}"))
 }
 
 fn page_error(ctx: &ToolCtx<'_>, url: &str, message: &str) -> ToolOutcome {
@@ -1071,7 +1055,7 @@ async fn wait_for_page_for(ws: &str, previous: &str, limit: Duration) {
         let ready = v.get("ready").and_then(|h| h.as_str()).unwrap_or("");
         let blank = href.is_empty() || href.starts_with("about:");
         if previous.is_empty() {
-            if ready == "complete" && !blank {
+            if matches!(ready, "interactive" | "complete") && !blank {
                 return;
             }
         } else if href != previous && (ready == "complete" || ready == "interactive") {

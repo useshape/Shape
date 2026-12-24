@@ -480,17 +480,25 @@ pub fn page_tool_catalog(
 ) -> String {
     let limit = limit.clamp(1, 25);
     let q = query.trim().to_ascii_lowercase();
-    let mut matched: Vec<&McpToolInfo> = tools
-        .iter()
-        .filter(|t| {
-            q.is_empty()
-                || t.qualified_name.to_ascii_lowercase().contains(&q)
-                || t.name.to_ascii_lowercase().contains(&q)
-                || t.description.to_ascii_lowercase().contains(&q)
-                || t.server_name.to_ascii_lowercase().contains(&q)
-        })
-        .collect();
-    matched.sort_by(|a, b| a.qualified_name.cmp(&b.qualified_name));
+    let terms: Vec<_> = q.split(|c: char| !c.is_alphanumeric()).filter(|s| !s.is_empty()).collect();
+    let mut ranked = Vec::new();
+    for tool in tools {
+        let name = tool.qualified_name.to_ascii_lowercase();
+        let short = tool.name.to_ascii_lowercase();
+        let server = tool.server_name.to_ascii_lowercase();
+        let description = tool.description.to_ascii_lowercase();
+        let mut score = if q == name || q == short { 1000 } else { 0 };
+        let matches = terms.iter().all(|&term| {
+            score += if short.contains(term) { 8 }
+                else if server.contains(term) || name.contains(term) { 5 }
+                else if description.contains(term) { 1 }
+                else { return false };
+            true
+        });
+        if matches { ranked.push((score, tool)); }
+    }
+    ranked.sort_by(|(a, left), (b, right)| b.cmp(a).then_with(|| left.qualified_name.cmp(&right.qualified_name)));
+    let matched: Vec<_> = ranked.into_iter().map(|(_, tool)| tool).collect();
     let total = matched.len();
     if total == 0 {
         return format!(
@@ -568,6 +576,19 @@ mod tests {
         assert_eq!(infos.len(), 2);
         assert!(infos.iter().any(|t| t.name == "alpha"));
         assert!(infos.iter().any(|t| t.name == "beta"));
+    }
+
+    #[test]
+    fn ranks_actions_across_server_and_schema_words() {
+        let mut send = sample(2);
+        send.name = "send_message".into();
+        send.qualified_name = "mcp_server_send_message".into();
+        let mut other = sample(1);
+        other.description = "List messages after send".into();
+        let result = page_tool_catalog(&[other, send], "server send message", 0, 1, &HashMap::new());
+        assert!(result.contains("name: mcp_server_send_message"));
+        assert!(result.contains("matched: 2"));
+        assert!(!result.contains("mcp_server_tool1"));
     }
 
     #[test]

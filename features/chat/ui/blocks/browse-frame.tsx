@@ -15,7 +15,6 @@ import { cn } from "@/lib/utils";
 import { commands } from "@/lib/backend";
 import { useBrowseFrame, useControllingBrowseFrame, type BrowseFrame } from "@/features/agent/browser/session";
 import { BorderGlow } from "./border-glow";
-import { WaveIn } from "./activity-orb";
 import {
     AlertDialog,
     AlertDialogAction,
@@ -334,17 +333,14 @@ export function BrowseChatCard({
                         <BrowserFrame spinning={liveBusy}>
                             <div className="relative aspect-video overflow-hidden">
                                 {frame.image ? (
-                                    <WaveIn
-                                        token={frame.url || "page"}
-                                        className="absolute inset-0"
-                                    >
+                                    <div className="absolute inset-0">
                                         <BrowseStage
                                             frame={frame}
                                             fill
                                             showCursor
                                             className="absolute inset-0"
                                         />
-                                    </WaveIn>
+                                    </div>
                                 ) : null}
                                 {lines.length ? (
                                     <button
