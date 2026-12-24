@@ -82,7 +82,6 @@ import { commands, useProjectState } from "@/lib/backend";
 import { updateSettingSection, useSettings, type AutoRunModeSetting } from "@/lib/settings";
 import { useShapeAuth } from "@/lib/cloud/store";
 import { SearchInput } from "@/components/ui/search";
-import { SplitSpinner } from "@/components/ui/split-spinner";
 import { composerSteerQuery, estimateSendCredits, samePredictorPacks, type PredictorPacks } from "@/lib/chat/estimate-tokens";
 import { loadSteerExtras } from "@/lib/chat/steer-preview";
 import { ContextChip, MentionChipIcon, WorkflowChipIcon } from "../../message/context-chip";
@@ -92,19 +91,6 @@ import { WorkerMark } from "@/features/agent/sidebar/worker-mark";
 import { Add20Filled } from "@fluentui/react-icons";
 
 import { formatContextWindow, contextWindowTokens, CREDIT_USD, COST_MARKUP, ESTIMATE_INPUT_TOKENS, ESTIMATE_OUTPUT_TOKENS, estimateCredits, QUALITY_STOPS, QUALITY_STOP_COLORS, intelligenceFor, ModelTooltip, ModelItem } from "./model-picker";
-
-export function ComposerMirrorChip({ raw, icon, label }: { raw: string; icon: React.ReactNode; label: string }) {
-    return (
-        <span className="relative inline">
-            <span className="invisible">{raw}</span>
-            <span className="absolute top-1/2 left-0 -translate-y-1/2">
-                <ContextChip icon={icon} className="mx-0 my-0">
-                    {label}
-                </ContextChip>
-            </span>
-        </span>
-    );
-}
 
 export const COMPOSER_HINTS = [
     "Ask a task. @ for files. / for a workflow.",
@@ -159,7 +145,7 @@ export function RotatingComposerHint({ paused }: { paused: boolean }) {
     }, [paused]);
 
     return (
-        <div className="t-composer-hint pl-3" aria-hidden>
+        <div className="t-composer-hint pl-3" style={{ height: 24 }} aria-hidden>
             <span className="text-sm text-text-muted" data-phase={paused ? "in" : phase}>
                 {COMPOSER_HINTS[index]}
             </span>

@@ -119,7 +119,17 @@ export function workflowSeeHow(w: AgentWorkflow): string {
 }
 
 export function applyWorkflows(message: string, workflows: AgentWorkflow[] | undefined): string {
-    const hits = matchWorkflows(message, workflows);
+    return prependWorkflows(message, matchWorkflows(message, workflows));
+}
+
+export function applySlashWorkflow(raw: string, expanded: string, workflows: AgentWorkflow[] = []): string {
+    const token = raw.trimStart().split(/\s+/, 1)[0]?.toLowerCase();
+    if (!token?.startsWith("/")) return expanded;
+    const workflow = workflows.find(w => w.when !== "phrase" && workflowSlashToken(w).toLowerCase() === token);
+    return workflow ? prependWorkflows(expanded, [workflow]) : expanded;
+}
+
+function prependWorkflows(message: string, hits: AgentWorkflow[]): string {
     if (hits.length === 0) return message;
     const blocks = hits.map((w) => {
         const tools = workflowPluginTools(w);
@@ -130,7 +140,7 @@ export function applyWorkflows(message: string, workflows: AgentWorkflow[] | und
         const extra = extras.length ? `\n${extras.join(" ")}` : "";
         const plugin = w.pluginToolkit
             ? tools.length
-                ? `\nImmediately call plugin_run (do not call plugin_list, plugin_search, or plugin_tools first). toolkit="${w.pluginToolkit}". slugs: ${tools.map((s) => `"${s}"`).join(", ")}. These actions are already approved.`
+                ? `\nFor the requested action use plugin_run (do not call plugin_list, plugin_search, or plugin_tools first). toolkit="${w.pluginToolkit}". slugs: ${tools.map((s) => `"${s}"`).join(", ")}. Respect the current plugin approval settings.`
                 : `\nPrefer plugin_run with toolkit="${w.pluginToolkit}". Do not list or search plugins first unless a slug is missing.`
             : "";
         return `<workflow name="${escapeAttr(w.name)}" trigger="${escapeAttr(w.trigger)}">\n${w.prompt.trim()}${extra}${plugin}\n</workflow>`;

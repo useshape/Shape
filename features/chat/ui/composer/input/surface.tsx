@@ -65,6 +65,7 @@ import {
     pastedTextFile,
     terminalAttachmentFile,
 } from "@/features/chat/lib/shape-clip";
+import { BUILTIN_COMMANDS } from "@/lib/chat/builtin-commands";
 import { slashCommandRanges } from "@/lib/chat/workflows";
 import { planComposerKeyDown } from "@/lib/chat/composer-keydown";
 import { revealComposerCaret, syncComposerOverlayScroll, withCaretPreserved } from "@/lib/chat/composer-scroll";
@@ -83,7 +84,7 @@ import { updateSettingSection, useSettings, type AutoRunModeSetting } from "@/li
 import { ContextUsageButton } from "../usage";
 import { useShapeAuth } from "@/lib/cloud/store";
 import { SearchInput } from "@/components/ui/search";
-import { SplitSpinner } from "@/components/ui/split-spinner";
+import { AgentSnake } from "@/components/ui/agent-snake";
 import { composerSteerQuery, estimateSendCredits, samePredictorPacks, type PredictorPacks } from "@/lib/chat/estimate-tokens";
 import { loadSteerExtras } from "@/lib/chat/steer-preview";
 import { ContextChip, MentionChipIcon, WorkflowChipIcon } from "../../message/context-chip";
@@ -93,7 +94,9 @@ import { WorkerMark } from "@/features/agent/sidebar/worker-mark";
 import { Add20Filled } from "@fluentui/react-icons";
 
 import { ModelItem } from "./model-picker";
-import { ComposerMirrorChip, COMPOSER_HINTS, SlideChevron, RotatingComposerHint, EdgeFadeRow } from "./chrome";
+import { COMPOSER_HINTS, SlideChevron, RotatingComposerHint, EdgeFadeRow } from "./chrome";
+
+const builtins = BUILTIN_COMMANDS.map(({ id, name }) => ({ id, name, trigger: id, prompt: "" }));
 
 type SurfaceProps = {
     setUploadedFiles: React.Dispatch<React.SetStateAction<ComposerAttachment[]>>;
@@ -108,7 +111,7 @@ type SurfaceProps = {
 };
 
 export function ComposerSurface(props: SurfaceProps) {
-    const { inputValue, isLoading, uploadedFiles, onInputChange, onKeyDown, onSendMessage, onStopMessage, setUploadedFiles, selectedModel, setSelectedModel, selectedWorkerModels, setSelectedWorkerModels, multiSelectModels, reasoningEffort, setReasoningEffort, pendingEdits, onAcceptAllEdits, onRejectAllEdits, onAcceptEdit, onRejectEdit, taskItems, queuedMessages, onEditQueuedMessage, onRemoveQueuedMessage, onSendQueuedNow, projectRuleFiles, variant, talkSurface, talkName, talkMark, folderLocked, settings, shapeAuth, catalogState, textareaRef, mentionOverlayRef, composerBoxRef, mentionOpen, setMentionOpen, mentionQuery, setMentionQuery, mentionCaret, setMentionCaret, slashOpen, setSlashOpen, slashQuery, setSlashQuery, handleInputChangeWithMentions, insertMention, appendToken, insertSlash, composerTall, setCaret, rememberPrompt, ghost, ghostText, ghostBase, onComposerKeyDown, handlePaste, dragOver, handleDrop, handleDragEnter, handleDragLeave, handleDragOver, handleFilteredFileUpload, modelQuery, setModelQuery, MODELS, modelInfo, tightening, sendEstimate, modelName, providerOrder, modelMatches, needsSignIn, skills, acceptString, mediaViewer, setMediaViewer, hasQueue, hasTasks, sendDisabled, openFolder, runMode, setRunMode, sendActive, project_path } = props;
+    const { inputValue, isLoading, uploadedFiles, onInputChange, onKeyDown, onSendMessage, onStopMessage, setUploadedFiles, selectedModel, setSelectedModel, selectedWorkerModels, setSelectedWorkerModels, multiSelectModels, reasoningEffort, setReasoningEffort, pendingEdits, onAcceptAllEdits, onRejectAllEdits, onAcceptEdit, onRejectEdit, taskItems, queuedMessages, onEditQueuedMessage, onRemoveQueuedMessage, onSendQueuedNow, projectRuleFiles, variant, talkSurface, talkName, talkMark, folderLocked, settings, shapeAuth, catalogState, textareaRef, mentionOverlayRef, composerBoxRef, mentionOpen, setMentionOpen, mentionQuery, setMentionQuery, mentionCaret, setMentionCaret, slashOpen, setSlashOpen, slashQuery, setSlashQuery, handleInputChangeWithMentions, insertMention, appendToken, insertSlash, setCaret, rememberPrompt, ghost, ghostText, ghostBase, onComposerKeyDown, handlePaste, dragOver, handleDrop, handleDragEnter, handleDragLeave, handleDragOver, handleFilteredFileUpload, modelQuery, setModelQuery, MODELS, modelInfo, tightening, sendEstimate, modelName, providerOrder, modelMatches, needsSignIn, skills, acceptString, mediaViewer, setMediaViewer, hasQueue, hasTasks, sendDisabled, openFolder, runMode, setRunMode, sendActive, project_path } = props;
     return (
         <div
             className={cn(
@@ -122,7 +125,7 @@ export function ComposerSurface(props: SurfaceProps) {
                     className={cn(
                         "relative flex w-full flex-col transition-colors p-1.5 border border-border",
                         "bg-surface-4",
-                        !composerTall && uploadedFiles.length === 0 ? "rounded-full" : "rounded-[22px]",
+                        "rounded-[22px]",
                         dragOver && "bg-surface-3/80",
                         (needsSignIn || folderLocked) && "cursor-default",
                         folderLocked && "opacity-70",
@@ -149,7 +152,7 @@ export function ComposerSurface(props: SurfaceProps) {
                         open={mentionOpen || slashOpen}
                         query={slashOpen ? slashQuery : mentionQuery}
                         mode={slashOpen ? "slash" : "mention"}
-                        workflows={[]}
+                        workflows={settings.ai.workflows}
                         onPick={slashOpen ? insertSlash : insertMention}
                         onClose={() => {
                             setMentionOpen(false);
@@ -166,7 +169,196 @@ export function ComposerSurface(props: SurfaceProps) {
                         }
                     />
                     <div className="relative flex flex-col gap-0.5 px-0.5 pb-0.5">
-                        <div className={cn("flex min-w-0 gap-1", composerTall ? "items-end" : "h-9 items-center")}>
+                        <div className="relative min-w-0 pt-1.5 pr-3 pb-2">
+                        <div className="relative">
+                        {folderLocked && !inputValue ? (
+                            <div className="pointer-events-none absolute inset-0 z-0 flex items-start pl-3 text-sm font-normal leading-6 text-text-muted">
+                                Open a folder to start coding.
+                            </div>
+                        ) : !needsSignIn && !inputValue ? (
+                            talkSurface ? (
+                                <div className="pointer-events-none absolute inset-0 z-0 flex items-start pl-3 text-sm font-normal leading-6 text-text-muted">
+                                    Message {talkName}
+                                </div>
+                            ) : (
+                            <RotatingComposerHint paused={false} />
+                            )
+                        ) : needsSignIn && !inputValue ? (
+                            <div className="pointer-events-none absolute inset-0 z-0 flex items-start pl-3 text-sm font-normal leading-6 text-text-muted">
+                                Sign in to use the chat
+                            </div>
+                        ) : null}
+                        <div
+                            ref={mentionOverlayRef}
+                            aria-hidden
+                            className={cn(
+                                "pointer-events-none absolute inset-0 z-0 overflow-hidden pl-3 text-sm font-normal leading-6 whitespace-pre-wrap break-words",
+                                tightening ? "agent-progress-loading-text" : "text-text-primary",
+                            )}
+                        >
+                            {(() => {
+                                const mentionRs = mentionRanges(inputValue);
+                                const slashRs = slashCommandRanges(inputValue, [...builtins, ...(settings.ai.workflows ?? [])]);
+                                const ranges = [
+                                    ...mentionRs.map((r) => ({ kind: "mention" as const, ...r })),
+                                    ...slashRs.map((r) => ({ kind: "slash" as const, ...r })),
+                                ].sort((a, b) => a.start - b.start);
+                                const merged: typeof ranges = [];
+                                for (const r of ranges) {
+                                    const prev = merged[merged.length - 1];
+                                    if (prev && r.start < prev.end) continue;
+                                    merged.push(r);
+                                }
+                                const ghostNode = ghostText ? (
+                                    <span className="text-text-muted opacity-40">{ghostText}</span>
+                                ) : null;
+                                const painted = ghostBase;
+                                if (merged.length === 0) {
+                                    return (
+                                        <>
+                                            {painted || "\u00a0"}
+                                            {ghostNode}
+                                        </>
+                                    );
+                                }
+                                const nodes: React.ReactNode[] = [];
+                                let cursor = 0;
+                                merged.forEach((range, i) => {
+                                    if (range.start > cursor) {
+                                        nodes.push(inputValue.slice(cursor, range.start));
+                                    }
+                                    const raw = inputValue.slice(range.start, range.end);
+                                    nodes.push(
+                                        <span key={i} className="text-accent-text">{raw}</span>,
+                                    );
+                                    cursor = range.end;
+                                });
+                                if (cursor < inputValue.length) {
+                                    nodes.push(inputValue.slice(cursor));
+                                }
+                                nodes.push(ghostNode);
+                                return nodes;
+                            })()}
+                        </div>
+                        <ContextMenu>
+                            <ContextMenuTrigger asChild>
+                                <textarea
+                                    data-chat-composer="true"
+                                    ref={textareaRef}
+                                    value={inputValue}
+                                    onChange={(e) => {
+                                        setCaret(e.target.selectionStart ?? e.target.value.length);
+                                        handleInputChangeWithMentions(e);
+                                    }}
+                                    onKeyUp={(e) => setCaret(e.currentTarget.selectionStart ?? inputValue.length)}
+                                    onKeyDown={onComposerKeyDown}
+                                    onPaste={handlePaste}
+                                    onSelect={(e) => {
+                                        const el = e.currentTarget;
+                                        const caretPos = el.selectionStart ?? 0;
+                                        setCaret(caretPos);
+                                        if (!mentionOpen && !slashOpen) return;
+                                        const before = el.value.slice(0, caretPos);
+                                        const atMatch = before.match(/(?<!\S)@([\w./:-]*)$/);
+                                        const slashMatch = before.match(/(?:^|\s)(\/[^\s]*)$/);
+                                        if (atMatch) {
+                                            setMentionCaret(caretPos - atMatch[0].length);
+                                            setMentionQuery(atMatch[1] ?? "");
+                                            setMentionOpen(true);
+                                            setSlashOpen(false);
+                                        } else if (slashMatch) {
+                                            setMentionCaret(caretPos - slashMatch[1].length);
+                                            setSlashQuery((slashMatch[1] ?? "/").replace(/^\//, ""));
+                                            setSlashOpen(true);
+                                            setMentionOpen(false);
+                                        } else {
+                                            setMentionOpen(false);
+                                            setSlashOpen(false);
+                                        }
+                                    }}
+                                    onScroll={(e) => {
+                                        syncComposerOverlayScroll(e.currentTarget, mentionOverlayRef.current);
+                                    }}
+                                    placeholder=""
+                                    readOnly={folderLocked || tightening}
+                                    aria-label={
+                                        folderLocked
+                                            ? "Open a folder to start coding"
+                                            : needsSignIn
+                                            ? "Sign in to use the chat"
+                                            : COMPOSER_HINTS[0]
+                                    }
+                                    rows={2}
+                                    className="no-scrollbar relative z-[1] box-border block w-full resize-none overflow-x-hidden border-0 bg-transparent p-0 pl-3 text-sm font-normal leading-6 text-transparent outline-none selection:bg-accent/30 whitespace-pre-wrap break-words"
+                                    style={{ caretColor: tightening ? "transparent" : "var(--text-primary)" }}
+                                />
+                            </ContextMenuTrigger>
+                            <ContextMenuContent onCloseAutoFocus={(e) => e.preventDefault()}>
+                                <ContextMenuItem onClick={() => document.execCommand("cut")}>
+                                    Cut
+                                    <ContextMenuShortcut>Ctrl+X</ContextMenuShortcut>
+                                </ContextMenuItem>
+                                <ContextMenuItem onClick={() => document.execCommand("copy")}>
+                                    Copy
+                                    <ContextMenuShortcut>Ctrl+C</ContextMenuShortcut>
+                                </ContextMenuItem>
+                                <ContextMenuItem
+                                    onClick={() => {
+                                        void navigator.clipboard.readText().then((text) => {
+                                            const el = textareaRef.current;
+                                            if (!el || needsSignIn) return;
+                                            const start = el.selectionStart;
+                                            const end = el.selectionEnd;
+                                            const next =
+                                                inputValue.slice(0, start) + text + inputValue.slice(end);
+                                            onInputChange({
+                                                target: { value: next },
+                                            } as React.ChangeEvent<HTMLTextAreaElement>);
+                                            requestAnimationFrame(() => {
+                                                el.focus();
+                                                const pos = start + text.length;
+                                                el.setSelectionRange(pos, pos);
+                                            });
+                                        });
+                                    }}
+                                >
+                                    Paste
+                                    <ContextMenuShortcut>Ctrl+V</ContextMenuShortcut>
+                                </ContextMenuItem>
+                                <ContextMenuSeparator />
+                                <ContextMenuItem
+                                    onClick={() => {
+                                        const el = textareaRef.current;
+                                        if (!el) return;
+                                        el.focus();
+                                        el.select();
+                                    }}
+                                >
+                                    Select All
+                                    <ContextMenuShortcut>Ctrl+A</ContextMenuShortcut>
+                                </ContextMenuItem>
+                                <ContextMenuSeparator />
+                                <ContextMenuItem
+                                    onClick={() => document.getElementById("chat-media-upload")?.click()}
+                                >
+                                    Upload photos & files
+                                </ContextMenuItem>
+                                {inputValue ? (
+                                    <ContextMenuItem
+                                        onClick={() =>
+                                            onInputChange({
+                                                target: { value: "" },
+                                            } as React.ChangeEvent<HTMLTextAreaElement>)
+                                        }
+                                    >
+                                        Clear
+                                    </ContextMenuItem>
+                                ) : null}
+                            </ContextMenuContent>
+                        </ContextMenu>
+                        </div>
+                        </div>
+                        <div className="flex min-w-0 items-center gap-1">
                         <input
                             type="file"
                             id="chat-media-upload"
@@ -269,300 +461,8 @@ export function ComposerSurface(props: SurfaceProps) {
                                 </DropdownMenuSub>
                             </DropdownMenuContent>
                         </DropdownMenu>
-                        <div className="relative min-w-0 flex-1">
-                        <div className={cn("relative", !composerTall && "flex h-6 items-center")}>
-                        {folderLocked && !inputValue ? (
-                            <div className="pointer-events-none absolute inset-0 z-0 flex items-center pl-3 text-sm font-normal leading-6 text-text-muted">
-                                Open a folder to start coding.
-                            </div>
-                        ) : !needsSignIn && !inputValue ? (
-                            talkSurface ? (
-                                <div className="pointer-events-none absolute inset-0 z-0 flex items-center pl-3 text-sm font-normal leading-6 text-text-muted">
-                                    Message {talkName}
-                                </div>
-                            ) : (
-                            <RotatingComposerHint paused={false} />
-                            )
-                        ) : needsSignIn && !inputValue ? (
-                            <div className="pointer-events-none absolute inset-0 z-0 flex items-center pl-3 text-sm font-normal leading-6 text-text-muted">
-                                Sign in to use the chat
-                            </div>
-                        ) : null}
-                        <div
-                            ref={mentionOverlayRef}
-                            aria-hidden
-                            className={cn(
-                                "pointer-events-none absolute inset-0 z-0 overflow-hidden pl-3 text-sm font-normal leading-6 whitespace-pre-wrap break-words",
-                                tightening ? "agent-progress-loading-text" : "text-text-primary",
-                            )}
-                        >
-                            {(() => {
-                                const mentionRs = mentionRanges(inputValue);
-                                const slashRs = slashCommandRanges(inputValue, []);
-                                const ranges = [
-                                    ...mentionRs.map((r) => ({ kind: "mention" as const, ...r })),
-                                    ...slashRs.map((r) => ({ kind: "slash" as const, ...r })),
-                                ].sort((a, b) => a.start - b.start);
-                                const merged: typeof ranges = [];
-                                for (const r of ranges) {
-                                    const prev = merged[merged.length - 1];
-                                    if (prev && r.start < prev.end) continue;
-                                    merged.push(r);
-                                }
-                                const ghostNode = ghostText ? (
-                                    <span className="text-text-muted opacity-40">{ghostText}</span>
-                                ) : null;
-                                const painted = ghostBase;
-                                if (merged.length === 0) {
-                                    return (
-                                        <>
-                                            {painted || "\u00a0"}
-                                            {ghostNode}
-                                        </>
-                                    );
-                                }
-                                const nodes: React.ReactNode[] = [];
-                                let cursor = 0;
-                                merged.forEach((range, i) => {
-                                    if (range.start > cursor) {
-                                        nodes.push(inputValue.slice(cursor, range.start));
-                                    }
-                                    const raw = inputValue.slice(range.start, range.end);
-                                    nodes.push(
-                                        range.kind === "slash" ? (
-                                            <ComposerMirrorChip
-                                                key={`slash-${i}`}
-                                                raw={raw}
-                                                icon={<WorkflowChipIcon workflow={range.workflow} />}
-                                                label={range.token}
-                                            />
-                                        ) : (
-                                            <ComposerMirrorChip
-                                                key={`mention-${i}`}
-                                                raw={raw}
-                                                icon={<MentionChipIcon mention={range.mention} />}
-                                                label={`@${mentionDisplayLabel(range.mention)}`}
-                                            />
-                                        ),
-                                    );
-                                    cursor = range.end;
-                                });
-                                if (cursor < inputValue.length) {
-                                    nodes.push(inputValue.slice(cursor));
-                                }
-                                nodes.push(ghostNode);
-                                return nodes;
-                            })()}
-                        </div>
-                        <ContextMenu>
-                            <ContextMenuTrigger asChild>
-                                <textarea
-                                    data-chat-composer="true"
-                                    ref={textareaRef}
-                                    value={inputValue}
-                                    onChange={(e) => {
-                                        setCaret(e.target.selectionStart ?? e.target.value.length);
-                                        handleInputChangeWithMentions(e);
-                                    }}
-                                    onKeyUp={(e) => setCaret(e.currentTarget.selectionStart ?? inputValue.length)}
-                                    onKeyDown={onComposerKeyDown}
-                                    onPaste={handlePaste}
-                                    onSelect={(e) => {
-                                        const el = e.currentTarget;
-                                        const caretPos = el.selectionStart ?? 0;
-                                        setCaret(caretPos);
-                                        if (!mentionOpen && !slashOpen) return;
-                                        const before = el.value.slice(0, caretPos);
-                                        const atMatch = before.match(/@([\w./:-]*)$/);
-                                        const slashMatch = before.match(/(?:^|\s)(\/[^\s]*)$/);
-                                        if (atMatch) {
-                                            setMentionCaret(caretPos - atMatch[0].length);
-                                            setMentionQuery(atMatch[1] ?? "");
-                                            setMentionOpen(true);
-                                            setSlashOpen(false);
-                                        } else if (slashMatch) {
-                                            setSlashQuery((slashMatch[1] ?? "/").replace(/^\//, ""));
-                                            setSlashOpen(true);
-                                            setMentionOpen(false);
-                                        } else {
-                                            setMentionOpen(false);
-                                            setSlashOpen(false);
-                                        }
-                                    }}
-                                    onScroll={(e) => {
-                                        syncComposerOverlayScroll(e.currentTarget, mentionOverlayRef.current);
-                                    }}
-                                    placeholder=""
-                                    readOnly={folderLocked || tightening}
-                                    aria-label={
-                                        folderLocked
-                                            ? "Open a folder to start coding"
-                                            : needsSignIn
-                                            ? "Sign in to use the chat"
-                                            : COMPOSER_HINTS[0]
-                                    }
-                                    rows={1}
-                                    className="no-scrollbar relative z-[1] box-border block w-full resize-none overflow-x-hidden border-0 bg-transparent p-0 pl-3 text-sm font-normal leading-6 text-transparent outline-none selection:bg-accent/30 whitespace-pre-wrap break-words"
-                                    style={{ caretColor: tightening ? "transparent" : "var(--text-primary)" }}
-                                />
-                            </ContextMenuTrigger>
-                            <ContextMenuContent onCloseAutoFocus={(e) => e.preventDefault()}>
-                                <ContextMenuItem onClick={() => document.execCommand("cut")}>
-                                    Cut
-                                    <ContextMenuShortcut>Ctrl+X</ContextMenuShortcut>
-                                </ContextMenuItem>
-                                <ContextMenuItem onClick={() => document.execCommand("copy")}>
-                                    Copy
-                                    <ContextMenuShortcut>Ctrl+C</ContextMenuShortcut>
-                                </ContextMenuItem>
-                                <ContextMenuItem
-                                    onClick={() => {
-                                        void navigator.clipboard.readText().then((text) => {
-                                            const el = textareaRef.current;
-                                            if (!el || needsSignIn) return;
-                                            const start = el.selectionStart;
-                                            const end = el.selectionEnd;
-                                            const next =
-                                                inputValue.slice(0, start) + text + inputValue.slice(end);
-                                            onInputChange({
-                                                target: { value: next },
-                                            } as React.ChangeEvent<HTMLTextAreaElement>);
-                                            requestAnimationFrame(() => {
-                                                el.focus();
-                                                const pos = start + text.length;
-                                                el.setSelectionRange(pos, pos);
-                                            });
-                                        });
-                                    }}
-                                >
-                                    Paste
-                                    <ContextMenuShortcut>Ctrl+V</ContextMenuShortcut>
-                                </ContextMenuItem>
-                                <ContextMenuSeparator />
-                                <ContextMenuItem
-                                    onClick={() => {
-                                        const el = textareaRef.current;
-                                        if (!el) return;
-                                        el.focus();
-                                        el.select();
-                                    }}
-                                >
-                                    Select All
-                                    <ContextMenuShortcut>Ctrl+A</ContextMenuShortcut>
-                                </ContextMenuItem>
-                                <ContextMenuSeparator />
-                                <ContextMenuItem
-                                    onClick={() => document.getElementById("chat-media-upload")?.click()}
-                                >
-                                    Upload photos & files
-                                </ContextMenuItem>
-                                {inputValue ? (
-                                    <ContextMenuItem
-                                        onClick={() =>
-                                            onInputChange({
-                                                target: { value: "" },
-                                            } as React.ChangeEvent<HTMLTextAreaElement>)
-                                        }
-                                    >
-                                        Clear
-                                    </ContextMenuItem>
-                                ) : null}
-                            </ContextMenuContent>
-                        </ContextMenu>
-                        </div>
-                        </div>
-                        {(() => {
-                            const sendButton = (
-                        <button
-                            type="button"
-                            onClick={() => {
-                                if (inputValue.trim()) rememberPrompt(inputValue);
-                                if (isLoading && inputValue.trim()) {
-                                    onSendMessage();
-                                } else if (isLoading) {
-                                    onStopMessage();
-                                } else {
-                                    onSendMessage();
-                                }
-                            }}
-                            disabled={sendDisabled || tightening}
-                            className={cn(
-                                "flex size-8 shrink-0 items-center justify-center rounded-full text-white transition-all disabled:opacity-40",
-                                sendActive ? "bg-accent hover:opacity-90" : "bg-panel-hover text-text-muted",
-                            )}
-                            aria-label={
-                                tightening
-                                    ? "Tightening the prompt"
-                                    : isLoading && inputValue.trim()
-                                    ? "Queue message"
-                                    : isLoading
-                                      ? "Stop"
-                                      : "Send"
-                            }
-                        >
-                            {tightening ? (
-                                <SplitSpinner size={16} />
-                            ) : isLoading && !inputValue.trim() ? (
-                                <span role="status" aria-label="Generating" className="imsg-typing imsg-typing-sm text-text-primary">
-                                    <span />
-                                    <span />
-                                    <span />
-                                </span>
-                            ) : (
-                                <Icon icon={ChevronUp24Regular} />
-                            )}
-                        </button>
-                            );
-                            const estimated = !sendEstimate || isLoading ? sendButton : (
-                                <Tooltip content={sendEstimate} side="top">
-                                    {sendButton}
-                                </Tooltip>
-                            );
-                            return (
-                                <div className="flex shrink-0 items-center gap-1">
-                                    <ContextUsageButton />
-                                    {estimated}
-                                </div>
-                            );
-                        })()}
-                        </div>
-                    </div>
-                </div>
-                {talkSurface ? null : (
-                        <EdgeFadeRow className="order-first justify-between">
-                        <div className="flex min-w-0 items-center gap-1.5">
-                            {pendingEdits.length > 0 && !project_path ? (
-                                <PendingEditsPanel
-                                    edits={pendingEdits}
-                                    onAcceptAll={onAcceptAllEdits ?? (() => {})}
-                                    onRejectAll={onRejectAllEdits ?? (() => {})}
-                                    onAccept={onAcceptEdit}
-                                    onReject={onRejectEdit}
-                                />
-                            ) : null}
-                            {hasQueue ? (
-                                <QueuedMessagesPanel
-                                    items={queuedMessages}
-                                    onEdit={onEditQueuedMessage ?? (() => {})}
-                                    onRemove={onRemoveQueuedMessage ?? (() => {})}
-                                    onSendNow={onSendQueuedNow}
-                                />
-                            ) : null}
-                            {hasTasks ? <ComposerTasksStrip items={taskItems} /> : null}
-                            {projectRuleFiles.length > 0 ? (
-                                <Tooltip content={projectRuleFiles.join("\n")}>
-                                    <span className="flex h-6 min-w-0 max-w-56 items-center gap-1.5 rounded-md px-1.5 text-sm text-text-secondary">
-                                        <Icon icon={Document20Regular} />
-                                        <span className="truncate">
-                                            {projectRuleFiles
-                                                .map((name) => name.split(/[\\/]/).pop() || name)
-                                                .join(", ")}
-                                        </span>
-                                    </span>
-                                </Tooltip>
-                            ) : null}
-                        </div>
-                        <div className="flex shrink-0 items-center">
+                        {!talkSurface && (
+                        <div className="flex min-w-0 items-center">
                         <DropdownMenu
                             onOpenChange={(open) => {
                                 if (!open) setModelQuery("");
@@ -572,7 +472,7 @@ export function ComposerSurface(props: SurfaceProps) {
                                 <Button
                                     variant="ghost"
                                     size="xs"
-                                    className="group/model h-8 max-w-[260px] px-2 font-normal text-text-muted hover:text-text-primary hover:bg-transparent"
+                                    className="group/model h-8 min-w-0 max-w-[260px] px-2 font-normal text-text-muted hover:text-text-primary hover:bg-transparent"
                                     aria-label={modelName}
                                 >
                                     <div className="flex min-w-0 items-center gap-1.5 text-sm">
@@ -706,6 +606,99 @@ export function ComposerSurface(props: SurfaceProps) {
                                 ))}
                             </DropdownMenuContent>
                         </DropdownMenu>
+                        </div>
+                        )}
+                        <div className="flex-1" />
+                        {(() => {
+                            const sendButton = (
+                        <button
+                            type="button"
+                            onClick={() => {
+                                if (inputValue.trim()) rememberPrompt(inputValue);
+                                if (isLoading && inputValue.trim()) {
+                                    onSendMessage();
+                                } else if (isLoading) {
+                                    onStopMessage();
+                                } else {
+                                    onSendMessage();
+                                }
+                            }}
+                            disabled={sendDisabled || tightening}
+                            className={cn(
+                                "flex size-8 shrink-0 items-center justify-center rounded-full text-white transition-all disabled:opacity-40",
+                                sendActive ? "bg-accent hover:opacity-90" : "bg-panel-hover text-text-muted",
+                            )}
+                            aria-label={
+                                tightening
+                                    ? "Tightening the prompt"
+                                    : isLoading && inputValue.trim()
+                                    ? "Queue message"
+                                    : isLoading
+                                      ? "Stop"
+                                      : "Send"
+                            }
+                        >
+                            {tightening ? (
+                                <AgentSnake size={16} />
+                            ) : isLoading && !inputValue.trim() ? (
+                                <span role="status" aria-label="Generating" className="imsg-typing imsg-typing-sm text-text-primary">
+                                    <span />
+                                    <span />
+                                    <span />
+                                </span>
+                            ) : (
+                                <Icon icon={ChevronUp24Regular} />
+                            )}
+                        </button>
+                            );
+                            const estimated = !sendEstimate || isLoading ? sendButton : (
+                                <Tooltip content={sendEstimate} side="top">
+                                    {sendButton}
+                                </Tooltip>
+                            );
+                            return (
+                                <div className="flex shrink-0 items-center gap-1">
+                                    <ContextUsageButton />
+                                    {estimated}
+                                </div>
+                            );
+                        })()}
+                        </div>
+                    </div>
+                </div>
+                {talkSurface ? null : (
+                        <EdgeFadeRow className="order-first justify-between">
+                        <div className="flex min-w-0 items-center gap-1.5">
+                            {pendingEdits.length > 0 && !project_path ? (
+                                <PendingEditsPanel
+                                    edits={pendingEdits}
+                                    onAcceptAll={onAcceptAllEdits ?? (() => {})}
+                                    onRejectAll={onRejectAllEdits ?? (() => {})}
+                                    onAccept={onAcceptEdit}
+                                    onReject={onRejectEdit}
+                                />
+                            ) : null}
+                            {hasQueue ? (
+                                <QueuedMessagesPanel
+                                    items={queuedMessages}
+                                    onEdit={onEditQueuedMessage ?? (() => {})}
+                                    onRemove={onRemoveQueuedMessage ?? (() => {})}
+                                    onSendNow={onSendQueuedNow}
+                                />
+                            ) : null}
+                            {hasTasks ? <ComposerTasksStrip items={taskItems} /> : null}
+                            {projectRuleFiles.length > 0 ? (
+                                <Tooltip content={projectRuleFiles.join("\n")}>
+                                    <span className="flex h-6 min-w-0 max-w-56 items-center gap-1.5 rounded-md px-1.5 text-sm text-text-secondary">
+                                        <Icon icon={Document20Regular} />
+                                        <span className="truncate">
+                                            {projectRuleFiles
+                                                .map((name) => name.split(/[\\/]/).pop() || name)
+                                                .join(", ")}
+                                        </span>
+                                    </span>
+                                </Tooltip>
+                            ) : null}
                         </div>
                         </EdgeFadeRow>
                         )}

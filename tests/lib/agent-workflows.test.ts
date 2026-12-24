@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyWorkflows, matchWorkflows, slashCommandRanges, workflowSlashToken, type AgentWorkflow } from "@/lib/chat/workflows";
+import { applySlashWorkflow, applyWorkflows, matchWorkflows, slashCommandRanges, workflowSlashToken, type AgentWorkflow } from "@/lib/chat/workflows";
 
 const workflows: AgentWorkflow[] = [
     {
@@ -13,6 +13,11 @@ const workflows: AgentWorkflow[] = [
 ];
 
 describe("agent-workflows", () => {
+    it("runs explicit slash workflows without triggering on attached text", () => {
+        const saved = [{ id: "test", name: "Check", trigger: "check", prompt: "Review staged files." }];
+        expect(applySlashWorkflow("/check changes", "expanded", saved)).toContain("Review staged files.");
+        expect(applySlashWorkflow("read this", "/check changes", saved)).toBe("/check changes");
+    });
     it("matches a trigger phrase and injects prompt + plugin", () => {
         const hits = matchWorkflows("Can you send proposal for 8 seats?", workflows);
         expect(hits).toHaveLength(1);
@@ -21,7 +26,8 @@ describe("agent-workflows", () => {
         expect(out).toContain("Draft the pricing email.");
         expect(out).toContain('toolkit="resend"');
         expect(out).toContain('slugs: "send_email"');
-        expect(out).toContain("already approved");
+        expect(out).not.toContain("already approved");
+        expect(out).toContain("Respect the current plugin approval settings");
     });
 
     it("matches a /command against a slash trigger", () => {

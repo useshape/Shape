@@ -1,5 +1,6 @@
 "use client";
 
+import { insertComposerToken } from "@/lib/chat/composer-token";
 import { Add20Regular } from "@fluentui/react-icons/headless/svg/add";
 import { ChevronUp24Regular } from "@fluentui/react-icons/headless/svg/chevron-up";
 import { Calendar20Regular } from "@fluentui/react-icons/headless/svg/calendar";
@@ -82,7 +83,6 @@ import { commands, useProjectState } from "@/lib/backend";
 import { updateSettingSection, useSettings, type AutoRunModeSetting } from "@/lib/settings";
 import { useShapeAuth } from "@/lib/cloud/store";
 import { SearchInput } from "@/components/ui/search";
-import { SplitSpinner } from "@/components/ui/split-spinner";
 import { composerSteerQuery, estimateSendCredits, samePredictorPacks, type PredictorPacks } from "@/lib/chat/estimate-tokens";
 import { loadSteerExtras } from "@/lib/chat/steer-preview";
 import { ContextChip, MentionChipIcon, WorkflowChipIcon } from "../message/context-chip";
@@ -221,7 +221,7 @@ export function ChatInput({
         const caretNow = shortened !== raw ? Math.min(caret, shortened.length) : caretRaw;
         const before = val.slice(0, caretNow);
         // Allow hostnames / paths after @ (sites, files). Anchor menu at the `@`, not caret end.
-        const atMatch = before.match(/@([\w./:-]*)$/);
+        const atMatch = before.match(/(?<!\S)@([\w./:-]*)$/);
         const slashMatch = before.match(/(?:^|\s)(\/[^\s]*)$/);
         if (atMatch) {
             const atStart = caretNow - atMatch[0].length;
@@ -231,6 +231,7 @@ export function ChatInput({
             setSlashOpen(false);
             setSlashQuery("");
         } else if (slashMatch) {
+            setMentionCaret(caretNow - slashMatch[1].length);
             setSlashOpen(true);
             setSlashQuery((slashMatch[1] ?? "/").replace(/^\//, ""));
             setMentionOpen(false);
@@ -251,52 +252,26 @@ export function ChatInput({
         }
     }, [inputValue, onInputChange]);
 
-    const insertMention = React.useCallback((token: string) => {
-        const textarea = textareaRef.current;
-        if (!textarea) return;
-        const val = inputValue;
-        const caret = textarea.selectionStart ?? val.length;
-        const before = val.slice(0, caret);
-        const after = val.slice(caret);
-        const atIndex = before.lastIndexOf("@");
-        if (atIndex === -1) return;
-        const next = `${before.slice(0, atIndex)}${token}${after}`;
-        onInputChange({ target: { value: next } } as React.ChangeEvent<HTMLTextAreaElement>);
+    const insertToken = React.useCallback((token: string, trigger?: string) => {
+        const el = textareaRef.current;
+        if (!el) return;
+        const start = trigger ? inputValue.lastIndexOf(trigger, el.selectionStart - 1) : el.selectionStart;
+        if (start < 0) return;
+        const next = insertComposerToken(inputValue, start, el.selectionEnd, token);
+        onInputChange({ target: { value: next.value } } as React.ChangeEvent<HTMLTextAreaElement>);
         setMentionOpen(false);
+        setSlashOpen(false);
         setMentionQuery("");
-        setSlashOpen(false);
-        requestAnimationFrame(() => textarea.focus());
-    }, [inputValue, onInputChange]);
-
-    const appendToken = React.useCallback((token: string) => {
-        const textarea = textareaRef.current;
-        const val = inputValue;
-        const caret = textarea?.selectionStart ?? val.length;
-        const before = val.slice(0, caret);
-        const after = val.slice(caret);
-        const pad = before.length > 0 && !/\s$/.test(before) ? " " : "";
-        const next = `${before}${pad}${token} ${after.replace(/^\s/, "")}`;
-        onInputChange({ target: { value: next } } as React.ChangeEvent<HTMLTextAreaElement>);
-        requestAnimationFrame(() => textarea?.focus());
-    }, [inputValue, onInputChange]);
-
-    const insertSlash = React.useCallback((token: string) => {
-        const textarea = textareaRef.current;
-        if (!textarea) return;
-        const val = inputValue;
-        const caret = textarea.selectionStart ?? val.length;
-        const before = val.slice(0, caret);
-        const after = val.slice(caret);
-        const slashIndex = before.lastIndexOf("/");
-        if (slashIndex === -1) return;
-        const next = `${before.slice(0, slashIndex)}${token}${after}`;
-        onInputChange({ target: { value: next } } as React.ChangeEvent<HTMLTextAreaElement>);
-        setSlashOpen(false);
         setSlashQuery("");
-        requestAnimationFrame(() => textarea.focus());
+        requestAnimationFrame(() => {
+            el.focus();
+            el.setSelectionRange(next.caret, next.caret);
+            setCaret(next.caret);
+        });
     }, [inputValue, onInputChange]);
-
-    const [composerTall, setComposerTall] = React.useState(false);
+    const insertMention = (token: string) => insertToken(token, "@");
+    const insertSlash = (token: string) => insertToken(token, "/");
+    const appendToken = (token: string) => insertToken(token);
     const [prompts, setPrompts] = React.useState<string[]>(() => loadComposerPrompts());
     const [caret, setCaret] = React.useState(0);
 
@@ -311,6 +286,7 @@ export function ChatInput({
     const ghostBase = spell ? inputValue.slice(0, spell.start) : inputValue;
 
     const onComposerKeyDown = React.useCallback((e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+        if (e.nativeEvent.isComposing || e.defaultPrevented) return;
         const el = e.currentTarget;
         const atEnd = el.selectionStart === el.selectionEnd && el.selectionStart === inputValue.length;
         const plan = planComposerKeyDown({
@@ -343,20 +319,18 @@ export function ChatInput({
         const textarea = textareaRef.current;
         if (!textarea) return;
         const max = 220;
-        const content = withCaretPreserved(textarea, () => {
+        withCaretPreserved(textarea, () => {
             textarea.style.paddingTop = "0px";
             textarea.style.paddingBottom = "0px";
             textarea.style.lineHeight = "24px";
             textarea.style.height = "auto";
             const measured = textarea.scrollHeight;
-            const next = Math.min(Math.max(measured, 24), max);
+            const next = Math.min(Math.max(measured, 48), max);
             textarea.style.height = `${next}px`;
             textarea.style.overflowY = measured > max ? "auto" : "hidden";
             textarea.style.overflowX = "hidden";
             return measured;
         });
-        const tall = inputValue.includes("\n") || content > 28;
-        setComposerTall(tall);
         revealComposerCaret(textarea);
         syncComposerOverlayScroll(textarea, mentionOverlayRef.current);
     }, [inputValue]);
@@ -707,7 +681,6 @@ export function ChatInput({
             insertMention={insertMention}
             appendToken={appendToken}
             insertSlash={insertSlash}
-            composerTall={composerTall}
             setCaret={setCaret}
             rememberPrompt={rememberPrompt}
             ghost={ghost}

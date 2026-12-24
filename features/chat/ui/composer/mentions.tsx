@@ -138,10 +138,10 @@ export function MentionPicker({
             setActiveCategory(null);
             setHighlight(0);
         }
-    }, [open]);
+    }, [open, mode]);
 
     useEffect(() => {
-        if (!open || !project_path) return;
+        if (!open || mode !== "mention" || !project_path) return;
         let cancelled = false;
         void (async () => {
             try {
@@ -156,10 +156,10 @@ export function MentionPicker({
         return () => {
             cancelled = true;
         };
-    }, [open, project_path, filter]);
+    }, [open, mode, project_path, filter]);
 
     useEffect(() => {
-        if (!open) return;
+        if (!open || mode !== "mention") return;
         let cancelled = false;
         void (async () => {
             try {
@@ -179,10 +179,10 @@ export function MentionPicker({
         return () => {
             cancelled = true;
         };
-    }, [open, project_path]);
+    }, [open, mode, project_path]);
 
     useEffect(() => {
-        if (!open) return;
+        if (!open || mode !== "mention") return;
         let cancelled = false;
         void (async () => {
             try {
@@ -203,10 +203,10 @@ export function MentionPicker({
         return () => {
             cancelled = true;
         };
-    }, [open]);
+    }, [open, mode]);
 
     useEffect(() => {
-        if (!open) return;
+        if (!open || mode !== "mention") return;
         let cancelled = false;
         const cached = peekPluginsCache()?.plugins;
         if (cached) setPlugins(cached);
@@ -220,13 +220,13 @@ export function MentionPicker({
         return () => {
             cancelled = true;
         };
-    }, [open]);
+    }, [open, mode]);
 
     useEffect(() => subscribeSkills(() => setSkills(listSkills())), []);
     // Find skills sitting in the project's or the user's skill folders.
     useEffect(() => {
-        if (open) ensureFreshScan();
-    }, [open]);
+        if (open && mode === "mention") ensureFreshScan();
+    }, [open, mode]);
 
     const designItems: ChatMention[] = useMemo(() => {
         const tokens: ChatMention[] = DESIGN_TOKEN_MENTIONS.map((t) => ({
@@ -251,7 +251,7 @@ export function MentionPicker({
             }
         }
         return tokens;
-    }, [open]);
+    }, [open, mode]);
 
     const fileMentions: ChatMention[] = useMemo(() => {
         return files
@@ -399,7 +399,7 @@ export function MentionPicker({
                 prompt: "",
                 when: "slash",
             }));
-        return [...builtins, ...workflows]
+        return [...builtins, ...workflows.filter(w => w.when !== "phrase")]
             .map((w) => {
                 const trigger = w.trigger.trim();
                 const triggerKey = trigger.replace(/^\/+/, "").toLowerCase();
@@ -446,6 +446,7 @@ export function MentionPicker({
     useEffect(() => {
         if (!open) return;
         const onKey = (e: KeyboardEvent) => {
+            if (e.isComposing || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
             if (e.key === "Escape") {
                 e.preventDefault();
                 if (mode === "mention" && activeCategory) setActiveCategory(null);
@@ -458,7 +459,7 @@ export function MentionPicker({
             } else if (e.key === "ArrowUp") {
                 e.preventDefault();
                 setHighlight((h) => Math.max(h - 1, 0));
-            } else if (e.key === "Enter") {
+            } else if (e.key === "Enter" || (e.key === "Tab" && listLen > 0)) {
                 e.preventDefault();
                 if (mode === "slash") {
                     if (slashItems[highlight]) pickSlash(slashItems[highlight]);
@@ -503,7 +504,7 @@ export function MentionPicker({
                 {mode === "slash" ? (
                     slashItems.length === 0 ? (
                         <div className="px-2.5 py-2 text-sm text-text-muted">
-                            No matching commands. Add workflows in Settings.
+                            No matching commands. Try a shorter name.
                         </div>
                     ) : (
                         slashItems.map((w, idx) => (

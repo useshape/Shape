@@ -1,10 +1,12 @@
 "use client";
 
+import { readAsDataUrl } from "../ui/composer/attachments";
 import { listen } from "@tauri-apps/api/event";
 import type React from "react";
 import { commands } from "@/lib/backend";
 import type { ChatMessage } from "@/lib/backend/types";
 import { isMockChatId } from "@/lib/dev/mock-chats";
+import { applySlashWorkflow } from "@/lib/chat/workflows";
 import { getSettings } from "@/lib/settings";
 import { goldfishModelForSend, subagentModelsForSend } from "@/lib/settings/models";
 import { getCatalogModels, isCatalogModelAllowed } from "@/lib/catalog/store";
@@ -39,6 +41,8 @@ type SendDeps = {
     uploadedFilesRef: React.MutableRefObject<ComposerAttachment[]>;
     setSendError: (error: string | null) => void;
     appendUserOptimistic: (userMsg: string) => void;
+    appendLiveSteer: (userMsg: string) => void;
+    dropLastSteer: () => void;
     setUploadedFiles: React.Dispatch<React.SetStateAction<ComposerAttachment[]>>;
     shapeAuth: {
         loggedIn: boolean;
@@ -78,6 +82,8 @@ export async function sendChatMessage(
         uploadedFilesRef,
         setSendError,
         appendUserOptimistic,
+        appendLiveSteer,
+        dropLastSteer,
         setUploadedFiles,
         shapeAuth,
         setMessages,
@@ -118,15 +124,28 @@ export async function sendChatMessage(
                 }
                 return true;
             }
-            const id = `q-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-            setMessageQueue((prev) => [...prev, { id, content: messageContent.trim() }]);
+            const text = messageContent.trim();
             setInputValue("");
             try {
                 localStorage.removeItem("shape-chat-input");
             } catch {
                 /* ignore */
             }
-            return true;
+            appendLiveSteer(text);
+            try {
+                await commands.steerLiveTurn(text, conversationIdRef.current);
+                return true;
+            } catch (err) {
+                dropLastSteer();
+                const errMsg = err instanceof Error ? err.message : String(err);
+                if (!errMsg.includes("not generating")) {
+                    setSendError(errMsg);
+                    return false;
+                }
+                const id = `q-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+                setMessageQueue((prev) => [...prev, { id, content: text }]);
+                return true;
+            }
         }
 
         if (
@@ -167,19 +186,29 @@ export async function sendChatMessage(
             }
             return uploadedFilesRef.current;
         };
-        const readyFiles = await waitForAttachments();
+        try {
+            if (!shapeAuth.loggedIn || !shapeAuth.accessToken) {
+                setSendError("Sign in to Shape to chat.");
+                return false;
+            }
+            const readyFiles = fromQueue ? [] : await waitForAttachments();
+            const failed = readyFiles.find((file) => file.status !== "ready");
+            if (failed) {
+                setSendError(failed.error || "Wait for attachments to finish processing.");
+                return false;
+            }
 
         let userMsg = messageContent;
         const attachmentBlocks: string[] = [];
         for (const att of readyFiles) {
-            if (att.status !== "ready") continue;
+                const name = att.name.replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
                 const ext = att.name.split(".").pop()?.toLowerCase() || "";
                 const CODE_LIKE_EXT = new Set([
                     "ts", "tsx", "js", "jsx", "rs", "py", "go", "java", "c", "cpp", "h", "hpp",
                     "css", "scss", "less", "html", "xml", "svg", "json", "toml", "yaml", "yml",
                     "md", "mdx", "sh", "bat", "ps1", "rb", "php", "swift", "kt", "kts", "dart",
                     "lua", "r", "sql", "graphql", "gql", "proto", "txt", "log", "csv", "lock",
-                    "env", "ini", "cfg", "conf",
+                    "dockerfile", "makefile", "gitignore", "env", "ini", "cfg", "conf",
                 ]);
                 const BINARY_ASSET_EXT = new Set([
                     "ttf", "otf", "woff", "woff2", "eot", "ico", "icns", "pdf",
@@ -187,16 +216,21 @@ export async function sendChatMessage(
 
                 if (att.kind === "image" && att.dataUrl) {
                     attachmentBlocks.push(
-                        `<attached_image name="${att.name}" type="${att.mimeType}" size="${att.size}">${att.dataUrl}</attached_image>`,
+                        `<attached_image name="${name}" type="${att.mimeType}" size="${att.size}">${att.dataUrl}</attached_image>`,
                     );
                 } else if (att.kind === "audio") {
-                    attachmentBlocks.push(
-                        `<attached_file name="${att.name}" type="${att.mimeType || "audio"}" size="${att.size}">\n[Audio file attached — playback in UI; transcription not available in this turn.]\n</attached_file>`,
-                    );
+                    const mime = att.mimeType.startsWith("audio/") ? att.mimeType : "audio/" + (ext === "mp3" ? "mpeg" : ext);
+                    let id = att.mediaId;
+                    if (!id && !isIncognitoChat() && att.file.size) {
+                        if (att.file.size > 12_000_000) throw new Error("Choose an audio attachment up to 12 MB.");
+                        const data = (await readAsDataUrl(att.file)).replace(/^data:[^;]*;/, "data:" + mime + ";");
+                        id = await commands.storeAudioAttachment(data, att.name);
+                    }
+                    attachmentBlocks.push(`<attached_file name="${name}" type="${mime}" size="${att.size}" media_id="${id ?? ""}">[Audio attachment, no transcription.]</attached_file>`);
                 } else {
                     const isTextLike =
                         att.mimeType.startsWith("text/") ||
-                        CODE_LIKE_EXT.has(ext) ||
+                        CODE_LIKE_EXT.has(ext || att.name.toLowerCase()) ||
                         ["svg", "json", "xml", "md", "mdx"].includes(ext);
 
                     if (isTextLike) {
@@ -214,27 +248,21 @@ export async function sendChatMessage(
                                 : text;
 
                         attachmentBlocks.push(
-                            `<attached_file name="${att.name}" type="${att.mimeType || "text/plain"}" size="${att.size}">\n${content}\n</attached_file>`,
+                            `<attached_file name="${name}" type="${att.mimeType || "text/plain"}" size="${att.size}">\n${content}\n</attached_file>`,
                         );
                     } else if (BINARY_ASSET_EXT.has(ext) || att.mimeType.startsWith("font/")) {
                         // Usable binary — instruct the agent to write/use the file, not just describe it.
-                        const dataUrl = await new Promise<string>((resolve, reject) => {
-                            const reader = new FileReader();
-                            reader.onload = () => resolve(reader.result as string);
-                            reader.onerror = reject;
-                            reader.readAsDataURL(att.file);
-                        });
-                        const maxBytes = 2_500_000;
-                        if (att.size <= maxBytes) {
+                        if (att.size <= 2_500_000) {
+                            const dataUrl = att.dataUrl ?? await readAsDataUrl(att.file);
                             attachmentBlocks.push(
-                                `<attached_asset name="${att.name}" type="${att.mimeType || "application/octet-stream"}" size="${att.size}" usable="true">\n` +
+                                `<attached_asset name="${name}" type="${att.mimeType || "application/octet-stream"}" size="${att.size}" usable="true">\n` +
                                     `When the user asks to use this file (e.g. apply a font, add an icon), write it into the project from this data URL and wire it up — do not only describe it.\n` +
                                     `${dataUrl}\n` +
                                     `</attached_asset>`,
                             );
                         } else {
                             attachmentBlocks.push(
-                                `<attached_file name="${att.name}" type="${att.mimeType || "application/octet-stream"}" size="${att.size}">\n[Binary asset too large to inline (${att.size} bytes). Ask the user for a path in the repo, or copy it locally.]\n</attached_file>`,
+                                `<attached_file name="${name}" type="${att.mimeType || "application/octet-stream"}" size="${att.size}">\n[Binary asset too large to inline (${att.size} bytes). Ask the user for a path in the repo, or copy it locally.]\n</attached_file>`,
                             );
                         }
                     }
@@ -247,20 +275,7 @@ export async function sendChatMessage(
 
         setSendError(null);
         appendUserOptimistic(userMsg);
-        setUploadedFiles([]);
-
-        try {
-            if (!shapeAuth.loggedIn || !shapeAuth.accessToken) {
-                setSendError("Sign in to Shape to chat.");
-                setMessages((prev) => {
-                    const last = prev[prev.length - 1];
-                    if (last?.role === "assistant" && !last.content.trim()) {
-                        return prev.slice(0, -1);
-                    }
-                    return prev;
-                });
-                return false;
-            }
+        if (!fromQueue) setUploadedFiles((files) => files.filter((file) => !readyFiles.includes(file)));
 
             const token = shapeAuth.accessToken ?? undefined;
 
@@ -308,7 +323,10 @@ export async function sendChatMessage(
             const { armDirective, takeBuiltinDirective } = await import("@/lib/chat/builtin-commands");
             const directed = takeBuiltinDirective(expandedMessage);
             if (directed.directive) armDirective(conversationIdRef.current, directed.directive);
-            const messageWithWorkflows = directed.text;
+            // Only the user's explicit command can activate a workflow. Never match attached content.
+            const messageWithWorkflows = directed.directive
+                ? directed.text
+                : applySlashWorkflow(userMsg, directed.text, settings.ai.workflows);
             const pluginAutoAllow: string[] = [];
 
             const catalogModels = getCatalogModels();

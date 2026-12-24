@@ -82,7 +82,6 @@ import { commands, useProjectState } from "@/lib/backend";
 import { updateSettingSection, useSettings, type AutoRunModeSetting } from "@/lib/settings";
 import { useShapeAuth } from "@/lib/cloud/store";
 import { SearchInput } from "@/components/ui/search";
-import { SplitSpinner } from "@/components/ui/split-spinner";
 import { composerSteerQuery, estimateSendCredits, samePredictorPacks, type PredictorPacks } from "@/lib/chat/estimate-tokens";
 import { loadSteerExtras } from "@/lib/chat/steer-preview";
 import { ContextChip, MentionChipIcon, WorkflowChipIcon } from "../../message/context-chip";
