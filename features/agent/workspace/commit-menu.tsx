@@ -1,5 +1,6 @@
 "use client";
 
+import { commitSelection } from "@/lib/git/commit-selection";
 import { GithubMark } from "@/components/ui/github-mark";
 import { Archive20Regular } from "@fluentui/react-icons/headless/svg/archive";
 import { ArrowDownload20Regular } from "@fluentui/react-icons/headless/svg/arrow-download";
@@ -16,7 +17,7 @@ import { MoreHorizontal20Regular } from "@fluentui/react-icons/headless/svg/more
 import { Open20Regular } from "@fluentui/react-icons/headless/svg/open";
 
 
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useRef, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { confirm } from "@tauri-apps/plugin-dialog";
 import { commands, type GitFileParams } from "@/lib/backend";
 import { Button } from "@/components/ui/button";
@@ -279,7 +280,7 @@ function parseDiffFileStats(raw: string): Record<string, { plus: number; minus: 
 
 export function CommitMenu({
     projectPath,
-    edits = [],
+    edits,
     onAcceptAll,
     onRejectAll,
     onAccept,
@@ -315,10 +316,13 @@ export function CommitMenu({
     const [setupOpen, setSetupOpen] = useState(false);
     const github = useGitHubAuth();
 
+    const revision = useRef(0);
     const refresh = useCallback(async () => {
+        const currentRevision = ++revision.current;
         try {
             const repos = await discoverGitRepos(projectPath);
             const path = pickDefaultRepo(projectPath, repos);
+            if (currentRevision !== revision.current) return;
             setRepo(path);
             if (!path) {
                 setFiles([]);
@@ -332,12 +336,15 @@ export function CommitMenu({
                 return;
             }
             const list = (await commands.gitStatus(path)).filter((file) => !isShapeAgentPath(file.path));
+            if (currentRevision !== revision.current) return;
             setFiles(list);
             if (menuOpen) {
                 try {
                     const raw = await commands.gitDiff(path);
+                    if (currentRevision !== revision.current) return;
                     setStats(parseDiffFileStats(raw || ""));
                 } catch {
+                    if (currentRevision !== revision.current) return;
                     setStats({});
                 }
             }
@@ -348,6 +355,7 @@ export function CommitMenu({
                 commands.gitCurrentBranch(path).catch(() => ""),
                 commands.gitRemoteUrl(path).catch(() => ""),
             ]);
+            if (currentRevision !== revision.current) return;
             setLastMessage(log[0]?.message?.split("\n")[0] ?? "");
             setHasRemote(remote);
             setRemoteUrl(origin || "");
@@ -355,6 +363,7 @@ export function CommitMenu({
             setBehind(sync?.behind ?? 0);
             setBranch(current || "");
         } catch {
+            if (currentRevision !== revision.current) return;
             setRepo(null);
             setFiles([]);
             setStats({});
@@ -388,7 +397,7 @@ export function CommitMenu({
                 git: file,
             });
         }
-        for (const edit of edits) {
+        for (const edit of edits ?? []) {
             if (isShapeAgentPath(edit.file)) continue;
             const key = norm(edit.file);
             const diff = countChangedLines(edit.original, edit.replacement);
@@ -406,20 +415,28 @@ export function CommitMenu({
         return [...map.values()];
     }, [files, stats, edits]);
 
-    const rowKey = rows.map((row) => row.path).join("\n");
+    const previous = useRef<{ repo: string | null; paths: Set<string> } | null>(null);
     useEffect(() => {
-        setPicked(rows.map((row) => row.path));
-    }, [rowKey]);
+        const prior = previous.current;
+        const paths = rows.map(row => row.path);
+        previous.current = { repo, paths: new Set(paths) };
+        setPicked(current => {
+            const keep = new Set(current);
+            return paths.filter(path => !prior || prior.repo !== repo || !prior.paths.has(path) || keep.has(path));
+        });
+    }, [rows, repo]);
+    const selection = useMemo(() => new Set(picked), [picked]);
 
     const totals = useMemo(() => {
         let plus = 0;
         let minus = 0;
         for (const row of rows) {
+            if (!selection.has(row.path)) continue;
             plus += row.plus;
             minus += row.minus;
         }
         return { plus, minus };
-    }, [rows]);
+    }, [rows, selection]);
 
     const messageBody = () => {
         const head = title.trim();
@@ -427,7 +444,7 @@ export function CommitMenu({
         return body ? `${head}\n\n${body}` : head;
     };
 
-    const commitPaths = async (paths: string[], message: string, amend = false) => {
+    const commitPaths = async (paths: string[], message: string, amend = false, stagedOnly = false) => {
         if (!repo) {
             setMenuOpen(false);
             setSetupOpen(true);
@@ -490,9 +507,12 @@ export function CommitMenu({
         }
         setBusy(true);
         try {
-            for (const path of toStage) {
+            const live = await commands.gitStatus(repo);
+            const pending = commitSelection(toStage, live, stagedOnly);
+            for (const path of pending) {
                 await commands.gitStage(repo, path);
             }
+            if (pending.length) commitSelection(toStage, await commands.gitStatus(repo), true);
             if (amend) await commands.gitCommitAmend(repo, message);
             else await commands.gitCommit(repo, message);
             window.dispatchEvent(new Event("shape-git-refresh"));
@@ -507,7 +527,7 @@ export function CommitMenu({
         }
     };
 
-    const selectedPaths = rows.map((row) => row.path).filter((path) => picked.includes(path));
+    const selectedPaths = rows.map((row) => row.path).filter((path) => selection.has(path));
 
     const commitAll = () => {
         if (!repo) {
@@ -524,7 +544,7 @@ export function CommitMenu({
             return;
         }
         const message = title.trim() ? messageBody() : lastMessage;
-        void commitPaths(files.map((file) => file.path), message, true);
+        void commitPaths(selectedPaths, message, true);
     };
 
     const push = async () => {
@@ -670,7 +690,7 @@ export function CommitMenu({
                 disabled={busy || files.every((file) => !file.staged)}
                 onSelect={() => {
                     const staged = files.filter((file) => file.staged).map((file) => file.path);
-                    void commitPaths(staged, messageBody());
+                    void commitPaths(staged, messageBody(), false, true);
                 }}
             >
                 {menuIcon(Checkmark20Regular)}
@@ -1015,14 +1035,17 @@ export function CommitMenu({
                 </div>
                 <div className="flex items-center gap-2 px-2 py-1 text-sm text-text-secondary">
                     <span className="flex-1">Changes</span>
-                    {edits.length > 0 && onRejectAll && onAcceptAll ? (
+                    {(edits?.length ?? 0) > 0 && onRejectAll && onAcceptAll ? (
                         <span className="flex items-center gap-1">
                             <Button variant="ghost" size="sm" onClick={onRejectAll}>Undo</Button>
                             <Button variant="ghost" size="sm" onClick={onAcceptAll}>Keep</Button>
                         </span>
                     ) : null}
                     {rows.length > 0 ? (
-                        <span className="rounded-full bg-primary px-1.5 text-sm text-text-primary">{selectedPaths.length}/{rows.length}</span>
+                        <Button variant="ghost" size="xs" disabled={busy}
+                            onClick={() => setPicked(selectedPaths.length === rows.length ? [] : rows.map(row => row.path))}>
+                            {selectedPaths.length === rows.length ? "Clear" : "Select all"} · {selectedPaths.length}/{rows.length}
+                        </Button>
                     ) : null}
                 </div>
                 <div className="max-h-64 overflow-y-auto p-1.5">
@@ -1032,11 +1055,12 @@ export function CommitMenu({
                         rows.map((row) => {
                             const name = fileName(row.path);
                             const folder = parentFolder(row.path);
-                            const selected = picked.includes(row.path);
+                            const selected = selection.has(row.path);
                             const letter = row.git ? statusLetter(row.git.status) : "M";
                             return (
                                 <div
                                     key={row.path}
+                                    title={row.path}
                                     className="mb-1 flex items-center gap-3 bg-sidebar py-1 text-sm last:mb-0"
                                 >
                                     <button
@@ -1063,7 +1087,7 @@ export function CommitMenu({
                                                 WebkitMaskImage: "linear-gradient(to right, #000 80%, transparent)",
                                             }}
                                         >
-                                            {name}
+                                            {name}{row.git?.staged ? " · Staged" : ""}
                                         </span>
                                     </button>
                                     <span className="shrink-0 tabular-nums text-sm">

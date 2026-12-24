@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo } from "react";
-import { MultiFileDiff, type FileContents } from "@pierre/diffs/react";
+import { MultiFileDiff, PatchDiff, type FileContents } from "@pierre/diffs/react";
 import { pierreDiffOptions } from "@/features/editor/ui/diffs/options";
 
 export function ChangeDiff({
@@ -32,4 +32,11 @@ export function ChangeDiff({
         return <MultiFileDiff oldFile={oldFile} newFile={null} options={pierreDiffOptions} />;
     }
     return null;
+}
+
+export function GitPatch({ patch }: { patch: string }) {
+    if (!patch.trim()) {
+        return <p className="px-3 py-2 text-sm text-text-muted">No diff for this file</p>;
+    }
+    return <PatchDiff patch={patch} options={pierreDiffOptions} />;
 }

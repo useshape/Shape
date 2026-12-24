@@ -26,6 +26,16 @@ const ChangeDiff = dynamic(
     () => import("./change-diff").then((mod) => mod.ChangeDiff),
     { ssr: false },
 );
+const GitPatch = dynamic(
+    () => import("./change-diff").then((mod) => mod.GitPatch),
+    { ssr: false },
+);
+
+function sameFile(a: string, b: string) {
+    const left = a.replace(/\\/g, "/").toLowerCase();
+    const right = b.replace(/\\/g, "/").toLowerCase();
+    return left === right || left.endsWith(`/${right}`) || right.endsWith(`/${left}`);
+}
 
 function statusLabel(status: string) {
     if (status === "A" || status === "U" || status === "?") return "Created";
@@ -42,7 +52,9 @@ export function ChangesRail({ projectPath }: { projectPath: string }) {
     const [branches, setBranches] = useState<string[]>([]);
     const [files, setFiles] = useState<GitFileParams[]>([]);
     const [query, setQuery] = useState("");
-    const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+    const [openKey, setOpenKey] = useState<string | null>(null);
+    const [patch, setPatch] = useState("");
+    const [patchKey, setPatchKey] = useState<string | null>(null);
     const [composing, setComposing] = useState(false);
 
     const refresh = useCallback(async () => {
@@ -74,7 +86,13 @@ export function ChangesRail({ projectPath }: { projectPath: string }) {
         void refresh();
         const on = () => void refresh();
         window.addEventListener("shape-git-refresh", on);
-        return () => window.removeEventListener("shape-git-refresh", on);
+        const timer = window.setInterval(() => {
+            if (document.visibilityState === "visible") void refresh();
+        }, 2000);
+        return () => {
+            window.removeEventListener("shape-git-refresh", on);
+            window.clearInterval(timer);
+        };
     }, [refresh]);
 
     const rows = useMemo(() => {
@@ -92,14 +110,14 @@ export function ChangesRail({ projectPath }: { projectPath: string }) {
             const path = file.path.replace(/\\/g, "/");
             if (path.split("/").includes(".shape")) return [];
             seen.add(path);
-            const edit = edits.find((item) => item.file.replace(/\\/g, "/") === path);
+            const edit = edits.find((item) => sameFile(item.file, path));
             const counts = edit ? countChangedLines(edit.original, edit.replacement) : { add: 0, del: 0 };
             return [{ path, file, edit, ...counts, status: statusLabel(file.status), staged: file.staged }];
         });
         for (const edit of edits) {
             const path = edit.file.replace(/\\/g, "/");
             if (path.split("/").includes(".shape")) continue;
-            if (seen.has(path)) continue;
+            if (seen.has(path) || [...seen].some((item) => sameFile(item, path))) continue;
             const counts = countChangedLines(edit.original, edit.replacement);
             list.push({
                 path,
@@ -114,6 +132,27 @@ export function ChangesRail({ projectPath }: { projectPath: string }) {
     }, [files, edits, query]);
 
     const added = rows.reduce((sum, row) => sum + row.add, 0);
+
+    useEffect(() => {
+        if (!openKey || !repo) return;
+        const split = openKey.lastIndexOf(":");
+        const path = split >= 0 ? openKey.slice(0, split) : openKey;
+        let cancelled = false;
+        void commands.gitFileDiff(repo, path).then((text) => {
+            if (!cancelled) {
+                setPatch(text);
+                setPatchKey(openKey);
+            }
+        }).catch(() => {
+            if (!cancelled) {
+                setPatch("");
+                setPatchKey(openKey);
+            }
+        });
+        return () => {
+            cancelled = true;
+        };
+    }, [openKey, repo, files]);
 
     const toggleStage = async (row: (typeof rows)[number]) => {
         if (!repo || !row.file) return;
@@ -213,10 +252,11 @@ export function ChangesRail({ projectPath }: { projectPath: string }) {
             {rows.length > 0 ? (
                 <div className="min-h-0 flex-1 overflow-y-auto px-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                     {rows.map((row) => {
-                        const open = !collapsed[row.path];
+                        const key = `${row.path}:${row.staged}`;
+                        const open = openKey === key;
                         const name = row.path.split("/").pop() || row.path;
                         return (
-                            <section key={`${row.path}-${row.staged ? "s" : "w"}`}>
+                            <section key={key}>
                                 <div className="flex w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-sm hover:bg-panel-hover">
                                     <Checkmark
                                         checked={row.staged}
@@ -226,7 +266,7 @@ export function ChangesRail({ projectPath }: { projectPath: string }) {
                                     <button
                                         type="button"
                                         className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
-                                        onClick={() => setCollapsed((current) => ({ ...current, [row.path]: open }))}
+                                        onClick={() => setOpenKey((current) => (current === key ? null : key))}
                                     >
                                         <Icon
                                             icon={open ? ChevronDown20Regular : ChevronRight20Regular}
@@ -242,13 +282,21 @@ export function ChangesRail({ projectPath }: { projectPath: string }) {
                                     {row.del > 0 ? <span className="shrink-0 tabular-nums text-error">-{row.del}</span> : null}
                                     <span className="shrink-0 text-text-muted">{row.status}</span>
                                 </div>
-                                {open && row.edit ? (
+                                {open ? (
                                     <div className="border-t border-border-subtle">
-                                        <ChangeDiff
-                                            path={row.path}
-                                            original={row.edit.original}
-                                            replacement={row.edit.replacement}
-                                        />
+                                        {patchKey === key && patch.trim() ? (
+                                            <GitPatch patch={patch} />
+                                        ) : row.edit ? (
+                                            <ChangeDiff
+                                                path={row.path}
+                                                original={row.edit.original}
+                                                replacement={row.edit.replacement}
+                                            />
+                                        ) : patchKey === key ? (
+                                            <GitPatch patch={patch} />
+                                        ) : (
+                                            <p className="px-3 py-2 text-sm text-text-muted">Loading diff…</p>
+                                        )}
                                     </div>
                                 ) : null}
                             </section>

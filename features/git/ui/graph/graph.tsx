@@ -99,7 +99,8 @@ export default function Graph({
 
     const scrollContainerRef = useRef<HTMLDivElement | null>(null);
     const [isLoadingNext, setIsLoadingNext] = useState(false);
-    const isInitialLoading = Boolean(gitRepo) && !cached;
+    const [initializing, setInitializing] = useState(true);
+    const isInitialLoading = Boolean(gitRepo) && initializing;
 
     // Virtual scroll state
     const [scrollTop, setScrollTop] = useState(cached?.scrollTop || 0);
@@ -149,6 +150,7 @@ export default function Graph({
         setCommitFilesLoaded(prev => ({ ...prev, [hash]: true }));
     }, []);
 
+    const streamId = React.useId();
     const streamGenRef = useRef(0);
     const streamActiveRef = useRef(false);
 
@@ -156,7 +158,7 @@ export default function Graph({
         // Cap catch-up so remounting a large cache doesn't freeze the UI.
         let remaining = Math.min(count, GRAPH_LOG_SOFT_CAP);
         while (remaining > 0 && gen === streamGenRef.current) {
-            const batch = await commands.gitLogStreamNext("graph", Math.min(remaining, 400));
+            const batch = await commands.gitLogStreamNext(streamId, Math.min(remaining, 400));
             if (batch.length === 0) break;
             remaining -= batch.length;
             await new Promise<void>((r) => requestAnimationFrame(() => r()));
@@ -175,26 +177,30 @@ export default function Graph({
 
     const refresh = useCallback(async (opts?: { track?: boolean }) => {
         if (!gitRepo) return;
+        setInitializing(true);
+        setIsLoadingNext(false);
         const track = opts?.track !== false;
         const gen = ++streamGenRef.current;
         streamActiveRef.current = false;
         if (track) startLoading();
         try {
-            await commands.gitLogStreamStart(gitRepo, "graph", showAllBranches);
+            await commands.gitLogStreamStart(gitRepo, streamId, showAllBranches);
             if (gen !== streamGenRef.current) return;
             streamActiveRef.current = true;
-            const initialLogs = await commands.gitLogStreamNext("graph", 100);
+            const initialLogs = await commands.gitLogStreamNext(streamId, 100);
             if (gen !== streamGenRef.current) return;
             setGitLogs(initialLogs);
 
-            void commands.gitLogStreamNext("graph", 200).then((more) => {
+            void commands.gitLogStreamNext(streamId, 200).then((more) => {
                 if (gen !== streamGenRef.current || !streamActiveRef.current) return;
+                if (!more.length) streamActiveRef.current = false;
                 appendLogs(more);
-            });
+            }).catch(() => { if (gen === streamGenRef.current) streamActiveRef.current = false; });
         } catch {
             if (gen === streamGenRef.current) setGitLogs([]);
         } finally {
             // Always pair start/stop — skipping on gen mismatch left the bar stuck forever.
+            if (gen === streamGenRef.current) setInitializing(false);
             if (track) stopLoading();
         }
     }, [gitRepo, showAllBranches, startLoading, stopLoading, appendLogs]);
@@ -203,6 +209,11 @@ export default function Graph({
 
     useEffect(() => {
         hasInitialized.current = false;
+        setSelectedHash(null);
+        setDetail(null);
+        setCommitFilesLoaded({});
+        setLocalSearch("");
+        setIsLoadingNext(false);
     }, [cacheKey]);
 
     useEffect(() => {
@@ -213,6 +224,7 @@ export default function Graph({
             if (c && c.logs.length > 0) {
                 // Soft-cap restored logs so huge caches don't rehydrate the whole history.
                 setGitLogs(c.logs.length > GRAPH_LOG_SOFT_CAP ? c.logs.slice(0, GRAPH_LOG_SOFT_CAP) : c.logs);
+                setInitializing(false);
                 setExpandedCommits(c.expanded);
                 setCommitFilesCache(c.filesCache);
                 setScrollTop(c.scrollTop);
@@ -221,7 +233,7 @@ export default function Graph({
                     streamActiveRef.current = false;
                     void (async () => {
                         try {
-                            await commands.gitLogStreamStart(gitRepo, "graph", showAllBranches);
+                            await commands.gitLogStreamStart(gitRepo, streamId, showAllBranches);
                             if (gen !== streamGenRef.current) return;
                             await drainStream(c.logs.length, gen);
                             if (gen !== streamGenRef.current) return;
@@ -232,15 +244,25 @@ export default function Graph({
                     })();
                 }
             } else {
+                setGitLogs([]);
+                setCommitFilesCache({});
+                setExpandedCommits(new Set());
                 void refresh({ track: false });
             }
         }
         return () => {
+            hasInitialized.current = false;
             streamGenRef.current += 1;
             streamActiveRef.current = false;
-            void commands.gitLogStreamStop("graph");
+            void commands.gitLogStreamStop(streamId);
         };
     }, [cacheKey, refresh, gitRepo, drainStream, showAllBranches]);
+
+    useEffect(() => {
+        const reload = () => void refresh({ track: false });
+        window.addEventListener("shape-git-refresh", reload);
+        return () => window.removeEventListener("shape-git-refresh", reload);
+    }, [refresh]);
 
     const handleShowCommitDiff = useCallback(async (hash: string, path: string) => {
         if (!gitRepo) return;
@@ -317,7 +339,7 @@ export default function Graph({
 
     /** Match predicate — used to mute rows, not drop them (preserves lane topology). */
     const commitMatchesFilter = useCallback((log: GitLogEntry) => {
-        const q = (rich ? (deferredLocalSearch || deferredCommitSearch) : deferredCommitSearch).trim().toLowerCase();
+        const q = (deferredLocalSearch || deferredCommitSearch).trim().toLowerCase();
         if (authorFilter !== "all" && log.author.trim() !== authorFilter) return false;
         if (branchFilter !== "all") {
             const refs = (log.refs ?? []).map((r) =>
@@ -366,7 +388,7 @@ export default function Graph({
     }, [rich, deferredLocalSearch, deferredCommitSearch, authorFilter, branchFilter, kindFilter, refKindFilter, dateFilter]);
 
     const hasActiveFilter = useMemo(() => {
-        const q = (rich ? (deferredLocalSearch || deferredCommitSearch) : deferredCommitSearch).trim();
+        const q = (deferredLocalSearch || deferredCommitSearch).trim();
         return (
             authorFilter !== "all"
             || branchFilter !== "all"
@@ -448,7 +470,7 @@ export default function Graph({
         const start = selectedHash
             ? gitLogs.findIndex((l) => l.hash === selectedHash)
             : headIndex;
-        const from = start >= 0 ? start : 0;
+        const from = !selectedHash && mutedHashes ? -dir : Math.max(start, 0);
         for (let step = 1; step <= gitLogs.length; step++) {
             const idx = (from + dir * step + gitLogs.length * 10) % gitLogs.length;
             const log = gitLogs[idx];
@@ -532,19 +554,23 @@ export default function Graph({
 
         if (
             st + clientHeight > scrollHeight - 1500
+            && gitLogs.length < GRAPH_LOG_SOFT_CAP
             && !isLoadingNext
             && streamActiveRef.current
         ) {
             const gen = streamGenRef.current;
             setIsLoadingNext(true);
-            void commands.gitLogStreamNext("graph", 300).then((moreLogs) => {
+            void commands.gitLogStreamNext(streamId, 300).then((moreLogs) => {
                 if (gen !== streamGenRef.current || !streamActiveRef.current) return;
+                if (!moreLogs.length) streamActiveRef.current = false;
                 appendLogs(moreLogs);
+            }).catch(() => {
+                if (gen === streamGenRef.current) streamActiveRef.current = false;
             }).finally(() => {
                 if (gen === streamGenRef.current) setIsLoadingNext(false);
             });
         }
-    }, [isLoadingNext, appendLogs, cacheKey]);
+    }, [isLoadingNext, appendLogs, cacheKey, gitLogs.length, streamId]);
 
     // Keep viewport height accurate on resize (sidebar drag, manager split).
     useEffect(() => {
@@ -560,10 +586,10 @@ export default function Graph({
     }, [gitLogs.length > 0]);
 
     // When filters change and the current selection is muted, snap to the next match.
-    const filterKey = `${authorFilter}\0${branchFilter}\0${kindFilter}\0${refKindFilter}\0${dateFilter}\0${rich ? (deferredLocalSearch || deferredCommitSearch) : deferredCommitSearch}`;
+    const filterKey = `${authorFilter}\0${branchFilter}\0${kindFilter}\0${refKindFilter}\0${dateFilter}\0${deferredLocalSearch || deferredCommitSearch}`;
     useEffect(() => {
-        if (!mutedHashes || !selectedHash || matchCount === 0) return;
-        if (!mutedHashes.has(selectedHash)) return;
+        if (!mutedHashes || matchCount === 0) return;
+        if (selectedHash && !mutedHashes.has(selectedHash)) return;
         jumpToNextMatch(1);
         // eslint-disable-next-line react-hooks/exhaustive-deps -- only react to filter changes
     }, [filterKey]);
@@ -603,16 +629,13 @@ export default function Graph({
             // Titlebar search is shared — only steal keys while Git Graph is the active manager surface.
             if (inTitlebarSearch && !rich) return;
 
-            const isNav =
-                e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === "Tab"
-                || e.key.toLowerCase() === "j" || e.key.toLowerCase() === "k"
-                || (e.key.toLowerCase() === "n" && !e.ctrlKey && !e.metaKey)
-                || e.key === "Enter"
-                || (e.key.toLowerCase() === "h" && !e.ctrlKey && !e.metaKey && !e.altKey);
-
-            if ((inGraphSearch || inTitlebarSearch) && !isNav) return;
-            if ((inGraphSearch || inTitlebarSearch) && (e.key.toLowerCase() === "j" || e.key.toLowerCase() === "k")) return;
-
+            if (e.isComposing || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
+            if (inGraphSearch || inTitlebarSearch) {
+                if (e.key !== "ArrowDown" && e.key !== "ArrowUp" && e.key !== "Enter") return;
+                e.preventDefault();
+                jumpToNextMatch(e.key === "ArrowUp" || (e.key === "Enter" && e.shiftKey) ? -1 : 1);
+                return;
+            }
             const key = e.key.toLowerCase();
             if (key === "j" || e.key === "ArrowDown" || (e.key === "Tab" && !e.shiftKey)) {
                 e.preventDefault();
@@ -941,12 +964,15 @@ export default function Graph({
             {hideHeader && gitRepo && (isInitialLoading || gitLogs.length > 0) ? (
                 <div className="flex shrink-0 items-center px-2 pt-2">
                     <input
+                        type="search"
+                        data-graph-search
                         value={localSearch}
                         onChange={(event) => setLocalSearch(event.target.value)}
-                        placeholder="Search commits"
+                        placeholder="Search message, author, hash or ref"
                         aria-label="Search commits"
                         className="h-9 w-full rounded-full border border-border/20 bg-surface-5 px-4 text-sm text-text-primary outline-none placeholder:text-text-muted"
                     />
+                    {localSearch.trim() && <span role="status" className="ml-2 shrink-0 text-xs text-text-muted">{matchCount} of {gitLogs.length}</span>}
                 </div>
             ) : null}
 
