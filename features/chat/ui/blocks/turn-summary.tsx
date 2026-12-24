@@ -48,7 +48,7 @@ import {
     DropdownMenuTrigger,
 } from "@/components/ui/dropdown";
 
-import { estimateThoughtSeconds, fileName, GroupActionLabel, groupDetail, openSpawnedAgent, SubagentMenu, SubagentRow, SubagentSpawnGroup, editDelta, isLintCommand, lintStatusFromOutput, computeTurnStats, ThoughtScroller, ThoughtStep, WorkflowEditPreview, EditApprovalRow, StepRowAppliedEdit, PluginCallStep, StepRow } from "./turn-steps";
+import { estimateThoughtSeconds, fileName, GroupActionLabel, groupDetail, SubagentMenu, SubagentRow, SubagentSpawnGroup, editDelta, isLintCommand, lintStatusFromOutput, computeTurnStats, ThoughtScroller, ThoughtStep, WorkflowEditPreview, EditApprovalRow, StepRowAppliedEdit, PluginCallStep, StepRow } from "./turn-steps";
 
 export const HEAVY_WORK = new Set<Chunk["type"]>([
     "edit", "edit_pending", "terminal_command", "git_operation", "run",

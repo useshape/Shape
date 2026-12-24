@@ -93,9 +93,10 @@ export function GitResult({
 
 export function GeneratedMediaStep({ block }: { block: Chunk }) {
     const src = (block.content || "").trim();
-    if (!src) return null;
+    if (!src && !block.mediaId && !block.commandStatus) return null;
     return (
         <GeneratedMediaCard
+            mediaId={block.mediaId}
             kind={block.type === "generated_svg" ? "svg" : block.type === "generated_audio" ? "audio" : "image"}
             src={src}
             prompt={block.mediaPrompt || block.query}

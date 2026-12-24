@@ -3,10 +3,6 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("@/features/chat/ui/blocks/activity-orb", () => ({
-    WaveIn: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
-}));
-
 import { BrowseChatCard } from "@/features/chat/ui/blocks/browse-frame";
 
 class ResizeObserverStub {

@@ -44,7 +44,7 @@ export function MessageRenderer({
     activityLabel,
     isFileEditResolved,
     durationMs,
-    skipSubagentSync = true,
+    skipSubagentSync = false,
     surface = "code",
     talkName = "Shape",
     conversationId,
@@ -67,8 +67,8 @@ export function MessageRenderer({
 
     useEffect(() => {
         if (skipSubagentSync) return;
-        syncSubagentsFromChunks(chunks, Boolean(isGenerating));
-    }, [chunks, isGenerating, skipSubagentSync]); // terminal cards refuse a later running tag inside the store
+        syncSubagentsFromChunks(chunks, Boolean(isGenerating), conversationId);
+    }, [chunks, isGenerating, skipSubagentSync, conversationId]);
 
     const contentChunks = useMemo(() => {
         const merged = mergeAdjacentTextChunks(chunks);
@@ -130,7 +130,7 @@ export function MessageRenderer({
     const mediaOnly =
         !!isGenerating
         && contentChunks.some((c) =>
-            (c.type === "generated_image" || c.type === "generated_svg" || c.type === "generated_audio")
+            (c.type === "generated_image" || c.type === "generated_svg")
             && !c.content?.trim()
             && !c.mediaId
             && c.commandStatus !== "failed",
@@ -139,14 +139,13 @@ export function MessageRenderer({
     const pendingMedia = (() => {
         if (!isGenerating) return null;
         const pending = contentChunks.find((chunk) =>
-            (chunk.type === "generated_image" || chunk.type === "generated_svg" || chunk.type === "generated_audio")
+            (chunk.type === "generated_image" || chunk.type === "generated_svg")
             && !chunk.content?.trim()
             && !chunk.mediaId
             && chunk.commandStatus !== "failed",
         );
         if (!pending) return null;
         if (pending.type === "generated_svg") return "Generate svg";
-        if (pending.type === "generated_audio") return "Generate audio";
         return "Generate image";
     })();
     const showStatusLine = !!isGenerating && (!mediaOnly || Boolean(pendingMedia));

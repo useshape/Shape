@@ -1928,4 +1928,45 @@ html[data-chrome="macos"] [data-chrome-leading="true"] {
   scroll-behavior: smooth;
 }
 
-
+.agent-snake {
+  display: inline-block;
+  position: relative;
+  flex: none;
+  vertical-align: middle;
+  --step: 95ms;
+}
+.agent-snake[data-activity="searching"] { --step: 66ms; }
+.agent-snake[data-activity="listening"] { --step: 155ms; }
+.agent-snake > i {
+  position: absolute;
+  top: 2.5%;
+  left: 2.5%;
+  width: 20%;
+  height: 20%;
+  border-radius: 20%;
+  background: currentColor;
+  animation: agent-step calc(16 * var(--step)) steps(1, end) infinite;
+}
+.agent-snake[data-activity="searching"] > i { animation-direction: reverse; }
+.agent-snake[data-activity="idle"] > i { animation-play-state: paused; }
+@media (prefers-reduced-motion: reduce) {
+  .agent-snake > i { animation-play-state: paused; }
+}
+@keyframes agent-step {
+  0% { transform: translate(0%, 0%); }
+  6.25% { transform: translate(125%, 0%); }
+  12.5% { transform: translate(250%, 0%); }
+  18.75% { transform: translate(375%, 0%); }
+  25% { transform: translate(375%, 125%); }
+  31.25% { transform: translate(250%, 125%); }
+  37.5% { transform: translate(125%, 125%); }
+  43.75% { transform: translate(125%, 250%); }
+  50% { transform: translate(250%, 250%); }
+  56.25% { transform: translate(375%, 250%); }
+  62.5% { transform: translate(375%, 375%); }
+  68.75% { transform: translate(250%, 375%); }
+  75% { transform: translate(125%, 375%); }
+  81.25% { transform: translate(0%, 375%); }
+  87.5% { transform: translate(0%, 250%); }
+  93.75% { transform: translate(0%, 125%); }
+}

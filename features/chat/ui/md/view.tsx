@@ -3,7 +3,8 @@
 import { Checkmark20Regular } from "@fluentui/react-icons/headless/svg/checkmark";
 import { Clipboard20Regular } from "@fluentui/react-icons/headless/svg/clipboard";
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import ReactMarkdown from "react-markdown";
+import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
+import { threadHref } from "@/features/agent/subagents/reference";
 import remarkGfm from "remark-gfm";
 import { File as PierreFile } from "@pierre/diffs/react";
 import { FileIcon } from "@/components/ui/file-icon";
@@ -172,7 +173,9 @@ function CodeBlock({ language, code }: { language: string; code: string; [k: str
                     <Icon icon={copied ? Checkmark20Regular : Clipboard20Regular} />
                 </Button>
             </div>
-            <PierreFile file={file} options={pierreCodeOptions} />
+            {iconFile ? <PierreFile file={file} options={pierreCodeOptions} /> : (
+                <pre className="overflow-x-auto px-3 pb-3 font-mono text-sm"><code>{code}</code></pre>
+            )}
         </div>
     );
 }
@@ -441,7 +444,9 @@ export const ChatMarkdown = React.memo(({
 
     return (
         <div className="font-sans chat-markdown-body" data-live={live ? "true" : undefined}>
-            <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>
+            <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}
+                urlTransform={(url, key) => key === "href" && threadHref.test(url) ? url : defaultUrlTransform(url)}
+            >
                 {processed}
             </ReactMarkdown>
         </div>

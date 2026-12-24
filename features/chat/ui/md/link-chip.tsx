@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import { AgentReference, threadHref } from "@/features/agent/subagents/reference";
 import { FileIcon } from "@/components/ui/file-icon";
 import { Favicon } from "@/components/ui/favicon";
 import { commands } from "@/lib/backend";
@@ -17,6 +18,8 @@ export function ChatLinkChip({
     children?: React.ReactNode;
     className?: string;
 }) {
+    const agent = href?.match(threadHref);
+    if (agent) return <AgentReference id={agent[1]}>{children}</AgentReference>;
     const kind = classifyHref(href ?? "");
     if (!href || kind === "anchor" || kind === "blocked") {
         return <span className={cn("text-accent-text", className)}>{children}</span>;

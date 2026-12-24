@@ -38,6 +38,7 @@ function stickyPromptText(content: string): string {
     return `${cleaned.slice(0, 117)}…`;
 }
 
+import { ChatSnapshots } from "../lib/snapshots";
 import { commands, type ChatMessage } from "@/lib/backend";
 import { publishReview } from "@/features/agent/workspace/review-store";
 
@@ -280,7 +281,7 @@ export default function Chat({
 
     const extractedSubagents = useMemo(() => {
         const parentId = session.conversationId ?? session.activeChatTabId ?? undefined;
-        const seen = new Map<string, { id: string; title: string; task?: string; model?: string; transcript?: string; status: "pending" | "running" | "done" | "error" }>();
+        const seen = new Map<string, ReturnType<typeof extractSubagentsFromText>[number]>();
         for (const m of session.messages) {
             for (const item of extractSubagentsFromText(m.content || "", parentId)) {
                 seen.set(item.id, item);
@@ -390,8 +391,7 @@ export default function Chat({
         [session.messageGroups],
     );
 
-    const snaps = React.useRef(new Map<string, typeof session.messages>());
-    const slotOrder = React.useRef<string[]>([]);
+    const snaps = React.useRef(new ChatSnapshots(4));
     const dormantEnd = React.useRef<HTMLDivElement>(null);
     const threadHandlers = React.useRef({
         redo: session.handleRedo,
@@ -405,14 +405,14 @@ export default function Chat({
         fork: session.handleFork,
         resolved: session.isEditResolved,
     };
-    const activeKey = session.conversationId;
-    if (activeKey && session.messages.length > 0) {
+    const activeKey = parentChatId || "__draft__";
+    if (session.messages.length > 0 && !session.historyLoading) {
         snaps.current.set(activeKey, session.messages);
-        if (!slotOrder.current.includes(activeKey)) {
-            slotOrder.current = [...slotOrder.current, activeKey].slice(-4);
-        }
+    } else {
+        snaps.current.delete(activeKey);
     }
-    const slotIds = slotOrder.current.filter((id) => (snaps.current.get(id)?.length ?? 0) > 0);
+    const slotIds = [...snaps.current.keys()];
+    if (!slotIds.includes(activeKey) && (session.historyLoading || viewingThread)) slotIds.push(activeKey);
 
     const [threadDraft, setThreadDraft] = React.useState("");
     const threadBusy = viewingThread?.status === "running" || viewingThread?.status === "pending";

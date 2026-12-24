@@ -48,7 +48,7 @@ import {
 } from "@/components/ui/dropdown";
 
 
-import { estimateThoughtSeconds, fileName, GroupActionLabel, groupDetail, openSpawnedAgent, SubagentMenu, SubagentRow, SubagentSpawnGroup, editDelta, isLintCommand, lintStatusFromOutput, computeTurnStats, ThoughtScroller, ThoughtStep, WorkflowEditPreview, EditApprovalRow, StepRowAppliedEdit, PluginCallStep, StepRow } from "./turn-steps";
-export { estimateThoughtSeconds, fileName, GroupActionLabel, groupDetail, openSpawnedAgent, SubagentMenu, SubagentRow, SubagentSpawnGroup, editDelta, isLintCommand, lintStatusFromOutput, computeTurnStats, ThoughtScroller, ThoughtStep, WorkflowEditPreview, EditApprovalRow, StepRowAppliedEdit, PluginCallStep, StepRow };
+import { estimateThoughtSeconds, fileName, GroupActionLabel, groupDetail, SubagentMenu, SubagentRow, SubagentSpawnGroup, editDelta, isLintCommand, lintStatusFromOutput, computeTurnStats, ThoughtScroller, ThoughtStep, WorkflowEditPreview, EditApprovalRow, StepRowAppliedEdit, PluginCallStep, StepRow } from "./turn-steps";
+export { estimateThoughtSeconds, fileName, GroupActionLabel, groupDetail, SubagentMenu, SubagentRow, SubagentSpawnGroup, editDelta, isLintCommand, lintStatusFromOutput, computeTurnStats, ThoughtScroller, ThoughtStep, WorkflowEditPreview, EditApprovalRow, StepRowAppliedEdit, PluginCallStep, StepRow };
 import { HEAVY_WORK, isLightWorkflow, workflowIsVisible, turnSummary, turnMarks, TurnWorkflowSummary } from "./turn-summary";
 export { HEAVY_WORK, isLightWorkflow, workflowIsVisible, turnSummary, turnMarks, TurnWorkflowSummary };

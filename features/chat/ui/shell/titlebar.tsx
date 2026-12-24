@@ -29,7 +29,8 @@ import {
 import { ThreadReplies } from "@/features/agent/sidebar/chats";
 import { cn } from "@/lib/utils";
 import { RevealName } from "@/components/ui/reveal-name";
-import { ActivityOrb } from "@/features/chat/ui/blocks/activity-orb";
+import { parseUserAttachments } from "../../lib/user-attachments";
+import { AgentSnake, activityState } from "@/components/ui/agent-snake";
 
 function isGenericChatTitle(title: string | null | undefined): boolean {
     const value = (title || "").trim().toLowerCase();
@@ -48,7 +49,7 @@ function latestRename(messages: { content?: string }[] | undefined): string | nu
 
 function firstPromptTitle(messages: { role?: string; content?: string }[] | undefined): string | null {
     const user = messages?.find((m) => m.role === "user")?.content || "";
-    const line = user
+    const line = parseUserAttachments(user).text
         .replace(/<[^>]+>/g, " ")
         .replace(/\s+/g, " ")
         .trim();
@@ -194,7 +195,7 @@ export function ChatTitlebar({
                                 : "text-text-secondary",
                         )}
                     >
-                        {busy ? <ActivityOrb label="Working" className="shrink-0" /> : null}
+                        {busy ? <AgentSnake state={activityState("Working")} className="shrink-0" /> : null}
                         <RevealName text={title} className="min-w-0 truncate" />
                     </button>
                 </DropdownMenuTrigger>
@@ -223,14 +224,14 @@ export function ChatTitlebar({
     ) : subagentTitle ? (
         <BreadcrumbItem onClick={() => onCloseSubagent?.()} className="min-w-0 truncate">
             <span className="flex min-w-0 items-center gap-1.5">
-                {busy ? <ActivityOrb label="Working" className="shrink-0" /> : null}
+                {busy ? <AgentSnake state={activityState("Working")} className="shrink-0" /> : null}
                 <RevealName text={title} />
             </span>
         </BreadcrumbItem>
     ) : (
         <BreadcrumbItem current className="min-w-0 truncate">
             <span className="flex min-w-0 items-center gap-1.5">
-                {busy ? <ActivityOrb label="Working" className="shrink-0" /> : null}
+                {busy ? <AgentSnake state={activityState("Working")} className="shrink-0" /> : null}
                 <RevealName text={title} />
             </span>
         </BreadcrumbItem>
@@ -249,7 +250,7 @@ export function ChatTitlebar({
                     {subagentTitle ? (
                         <BreadcrumbItem current className="min-w-0 max-w-[24rem] ">
                             <span className="flex min-w-0 items-center gap-1.5">
-                                {subagentBusy ? <ActivityOrb label="Working" className="shrink-0" /> : null}
+                                {subagentBusy ? <AgentSnake state={activityState("Working")} className="shrink-0" /> : null}
                                 <RevealName text={subagentTitle} appear className="min-w-0 truncate" />
                             </span>
                         </BreadcrumbItem>
@@ -259,7 +260,7 @@ export function ChatTitlebar({
                             className="min-w-0 max-w-[24rem]"
                         >
                             <span className="flex min-w-0 items-center gap-1.5">
-                                <ActivityOrb label={runningThread.activity || "Working"} className="shrink-0" />
+                                <AgentSnake state={activityState(runningThread.activity || "Working")} className="shrink-0" />
                                 <RevealName text={subagentDisplayTitle(runningThread)} className="min-w-0 truncate" />
                             </span>
                         </BreadcrumbItem>

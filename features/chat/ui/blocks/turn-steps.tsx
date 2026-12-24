@@ -40,7 +40,7 @@ import { PluginLogo } from "@/components/ui/plugin-logo";
 import { ApprovalCard } from "./approval";
 import { humanizeToolName } from "@/lib/mcp/oauth";
 import { BrowseChatCard } from "./browse-frame";
-import { upsertSubagent } from "@/features/agent/subagents/store";
+import { AgentReference } from "@/features/agent/subagents/reference";
 import {
     DropdownMenu,
     DropdownMenuContent,
@@ -89,77 +89,14 @@ export function groupDetail(names: string[]): string | null {
     return `${unique[0]} and more`;
 }
 
-export function openSpawnedAgent(block: Chunk) {
-    const name = block.query || "Thread";
-    const id = block.file || name;
-    upsertSubagent({
-        id,
-        title: name,
-        agent: name,
-        model: block.command,
-        activity: "Working…",
-        task: block.type === "subagent_ref" ? block.content : undefined,
-        transcript: block.type === "subagent" ? block.content : undefined,
-        status: (block.commandStatus as "running" | "done" | "error" | "pending") || "running",
-    });
-    window.dispatchEvent(new CustomEvent("shape-open-subagent", { detail: { id } }));
-}
-
-function SubagentGrip() {
-    return (
-        <span aria-hidden className="grid w-3 shrink-0 grid-cols-2 gap-0.5 text-text-muted/70">
-            {Array.from({ length: 6 }, (_, i) => (
-                <span key={i} className="size-[3px] rounded-full bg-current" />
-            ))}
-        </span>
-    );
-}
-
 export function SubagentMenu({ blocks }: { blocks: Chunk[] }) {
     return (
         <ul className="flex flex-col py-0.5">
-            {blocks.map((block, index) => {
-                const status = block.commandStatus || "running";
-                const done = status === "done" || status === "completed";
-                const failed = status === "error" || status === "failed" || status === "cancelled";
-                const active = !done && !failed;
-                const label = (block.query || "Subagent").trim();
-                return (
-                    <li key={`${block.type}-${block.file || label}-${index}`}>
-                        <button
-                            type="button"
-                            onClick={() => openSpawnedAgent(block)}
-                            className="flex w-full items-center gap-2.5 rounded-md py-1 text-left hover:bg-surface-2"
-                        >
-                            <SubagentGrip />
-                            <span
-                                aria-hidden
-                                className={cn(
-                                    "grid size-4 shrink-0 place-items-center rounded-full border",
-                                    done
-                                        ? "border-accent bg-accent text-white"
-                                        : failed
-                                          ? "border-error"
-                                          : active
-                                            ? "border-accent"
-                                            : "border-white/30",
-                                )}
-                            >
-                                {done ? (
-                                    <svg viewBox="0 0 24 24" className="size-2.5" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
-                                        <path d="M6.5 12.5l3.5 3.5 7.5-8" />
-                                    </svg>
-                                ) : active ? (
-                                    <span className="size-1.5 rounded-full bg-accent" />
-                                ) : null}
-                            </span>
-                            <span className={cn("min-w-0 flex-1 truncate text-sm", done ? "text-text-muted" : "text-text-primary")}>
-                                {label}
-                            </span>
-                        </button>
-                    </li>
-                );
-            })}
+            {blocks.map((block, index) => (
+                <li key={block.file || index} className="py-1 text-sm">
+                    <AgentReference id={block.file || ""}>{block.query || "Thread"}</AgentReference>
+                </li>
+            ))}
         </ul>
     );
 }

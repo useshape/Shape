@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { orbState } from "@/features/chat/ui/blocks/activity-orb";
+import { activityState } from "@/components/ui/agent-snake";
 
 const ALLOWED = ["searching", "solving", "listening"] as const;
 
-describe("thinking orbs", () => {
+describe("agent snake", () => {
     it("never leaves the three states the product is allowed to show", () => {
         const labels = [
             "",
@@ -20,8 +20,8 @@ describe("thinking orbs", () => {
             "Spawning a thread",
         ];
         for (const label of labels) {
-            expect(ALLOWED, label).toContain(orbState(label));
-            expect(ALLOWED, `browse:${label}`).toContain(orbState(label, label ? "https://example.com" : null));
+            expect(ALLOWED, label).toContain(activityState(label));
+            expect(ALLOWED, `browse:${label}`).toContain(activityState(label, label ? "https://example.com" : null));
         }
     });
 });

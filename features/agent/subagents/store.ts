@@ -1,4 +1,4 @@
-export type SubagentStatus = "pending" | "running" | "done" | "error";
+export type SubagentStatus = "pending" | "running" | "done" | "error" | "cancelled";
 export type SubagentPhase = "reviewing" | "editing" | "working";
 export type SubagentRead = { path: string; start?: number; end?: number };
 
@@ -106,7 +106,7 @@ export function extractSubagentsFromText(text: string, parentId?: string): Array
         seen.add(key);
         const raw = (statusRaw || "").toLowerCase();
         const status: SubagentStatus =
-            raw === "error" || raw === "failed"
+            raw === "cancelled" ? "cancelled" : raw === "error" || raw === "failed"
                 ? "error"
                 : raw === "done" || raw === "completed"
                   ? "done"
@@ -174,8 +174,8 @@ export function hydrateSubagentsFromConversations(
                     transcript: item.transcript,
                     status: row.id.startsWith("mock-chat-")
                         ? item.status
-                        : item.status === "error"
-                          ? "error"
+                        : item.status === "error" || item.status === "cancelled"
+                          ? item.status
                           : "done",
                 });
             }
@@ -272,13 +272,7 @@ export function clearFinishedSubagents() {
     emit();
 }
 
-let demoTimer: ReturnType<typeof setInterval> | null = null;
-
 export function resetSubagents() {
-    if (demoTimer) {
-        clearInterval(demoTimer);
-        demoTimer = null;
-    }
     cards = [];
     activeId = null;
     emit();
@@ -315,7 +309,7 @@ export function applySubagentEvent(payload: {
     const existing = cards.find((card) => card.id === payload.id);
     const raw = (payload.status || existing?.status || "running").toLowerCase();
     const status: SubagentStatus =
-        raw === "error" || raw === "failed"
+        raw === "cancelled" ? "cancelled" : raw === "error" || raw === "failed"
             ? "error"
             : raw === "done" || raw === "completed"
               ? "done"
@@ -345,10 +339,6 @@ export function applySubagentEvent(payload: {
     });
 }
 
-export function seedDemoSubagents() {
-    resetSubagents();
-}
-
 export function syncSubagentsFromChunks(
     chunks: Array<{
         type?: string;
@@ -360,15 +350,16 @@ export function syncSubagentsFromChunks(
         isGenerating?: boolean;
     }>,
     generating: boolean,
+    parentId?: string | null,
 ) {
-    const seen = new Set<string>();
     for (const chunk of chunks) {
         if (chunk.type !== "subagent" && chunk.type !== "subagent_ref") continue;
         const id = chunk.file || chunk.query || chunk.content || `sub-${cards.length}`;
-        seen.add(id);
+        // Live events own status. A persisted running tag can be stale.
+        if (cards.some((card) => card.id === id)) continue;
         const raw = (chunk.commandStatus || "").toLowerCase();
         const status: SubagentStatus =
-            raw === "error" || raw === "failed"
+            raw === "cancelled" ? "cancelled" : raw === "error" || raw === "failed"
                 ? "error"
                 : raw === "done" || raw === "completed"
                   ? "done"
@@ -377,25 +368,20 @@ export function syncSubagentsFromChunks(
                     : raw === "running" || chunk.isGenerating || generating
                       ? "running"
                       : "done";
-        const existing = cards.find((c) => c.id === id);
         upsertSubagent({
             id,
-            title: chunk.query || chunk.file || existing?.title || "Subagent",
+            title: chunk.query || "Thread",
             agent: chunk.query,
             model: chunk.command,
-            activity: existing?.activity || "Working…",
-            task: existing?.task,
-            transcript: chunk.type === "subagent" ? chunk.content : existing?.transcript,
-            parentId: parentConversationId ?? existing?.parentId,
-            status,
+            activity: generating ? "Working." : "Done",
+            task: chunk.type === "subagent_ref" ? chunk.content : undefined,
+            transcript: chunk.type === "subagent" ? chunk.content : undefined,
+            parentId: parentId ?? parentConversationId ?? undefined,
+            status: !generating && (status === "running" || status === "pending") ? "done" : status,
         });
     }
-    if (!generating) {
-        cards = cards.map((c) =>
-            seen.has(c.id) || c.status === "done" || c.status === "error"
-                ? c
-                : { ...c, status: "done" as const, updatedAt: Date.now() },
-        );
-        emit();
-    }
+}
+
+export function currentThread(id: string) {
+    return cards.find((card) => card.id === id && (!parentConversationId || card.parentId === parentConversationId));
 }

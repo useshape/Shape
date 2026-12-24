@@ -3,7 +3,7 @@
 import { cn } from "@/lib/utils";
 import { providerIcon } from "@/lib/ui/provider-icon";
 import { formatMessageModelLabel, isLegacyAutoId } from "@/lib/chat/usage-display";
-import { ActivityOrb } from "../blocks/activity-orb";
+import { AgentSnake } from "@/components/ui/agent-snake";
 
 /** Grey rounded card for user messages (no blue, no iMessage tail). */
 export function UserMessageCard({
@@ -39,7 +39,7 @@ export function AssistantMark({
     const badge = Math.max(10, Math.round(size * 0.42));
     return (
         <span className={cn("relative inline-flex shrink-0 items-center justify-center text-text-muted", className)} style={{ width: size, height: size }} role="status" aria-label="Typing">
-            <ActivityOrb label="Thinking" />
+            <AgentSnake state="listening" />
             {showModel ? (
                 <span className="absolute -right-1 -bottom-1" style={{ width: badge, height: badge }}>
                     <span className="relative flex size-full items-center justify-center rounded-full bg-panel">
@@ -58,7 +58,7 @@ export function TypingDots({ className, model }: { className?: string; model?: s
 
 /** Compact spinner for sidebar / chat tabs. */
 export function WorkingDots({ className }: { className?: string }) {
-    return <ActivityOrb label="Working" className={className} />;
+    return <AgentSnake className={className} />;
 }
 
 /** Model mark. Auto uses the frost face. */

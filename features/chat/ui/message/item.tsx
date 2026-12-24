@@ -52,6 +52,8 @@ import { commands } from "@/lib/backend/commands";
 import { parseUserAttachments } from "../../lib/user-attachments";
 import * as Sentry from "@sentry/react";
 import { redactText } from "@/lib/diagnostics/scrub";
+import { MessageAttachmentPill } from "../composer/attachments";
+import { GeneratedMediaCard } from "../blocks/generated-media";
 import { PhotoStack } from "../blocks/photo-stack";
 import { isLooseTalkBubble, talkSegments } from "../../lib/talk-segments";
 import { ContextWindowMenu, hasContextWindowData } from "./context-window";
@@ -495,14 +497,13 @@ function ChatMessageItemInner({
                             </div>
                         </UserMessageCard>
                         ) : null}
-                        {userParts.attachments.some((att) => att.kind !== "image") ? (
-                            <p className="text-xs text-text-muted">
-                                {(() => {
-                                    const count = userParts.attachments.filter((att) => att.kind !== "image").length;
-                                    return `${count} attached file${count === 1 ? "" : "s"}`;
-                                })()}
-                            </p>
-                        ) : null}
+                        {userParts.attachments.map((att, i) => {
+                            if (att.kind === "image" && att.dataUrl) return null;
+                            if (att.kind === "audio" && att.mediaId) {
+                                return <GeneratedMediaCard key={att.mediaId} kind="audio" src="" mediaId={att.mediaId} name={att.name} prompt={att.name} />;
+                            }
+                            return <MessageAttachmentPill key={i} name={att.name} />;
+                        })}
                     </div>
                 </div>
             </div>

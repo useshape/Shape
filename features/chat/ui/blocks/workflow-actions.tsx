@@ -4,6 +4,7 @@ import { Globe20Filled } from "@fluentui/react-icons/headless/svg/globe";
 import { Search20Regular } from "@fluentui/react-icons/headless/svg/search";
 
 import React from "react";
+import { AgentReference } from "@/features/agent/subagents/reference";
 import { Icon } from "@/components/ui/icon";
 import { FileIcon } from "@/components/ui/file-icon";
 import { DropdownMenuContent, DropdownMenuItem } from "@/components/ui/dropdown";
@@ -452,29 +453,10 @@ export function ActionItem({
     }
 
     if (block.type === "subagent" || block.type === "subagent_ref") {
-        const name = block.query || "agent";
-        const id = block.file || name;
-        return (
-            <ActionLine
-                action="Thread"
-                detail={name.length > 40 ? `${name.slice(0, 40).trimEnd()}…` : name}
-                onClick={() => {
-                    void import("@/features/agent/subagents/store").then(({ upsertSubagent }) => {
-                        upsertSubagent({
-                            id,
-                            title: name.length > 40 ? `${name.slice(0, 40).trimEnd()}…` : name,
-                            agent: name,
-                            activity: "Working…",
-                            status: (block.commandStatus as "running" | "done" | "error" | "pending") || "running",
-                        });
-                        window.dispatchEvent(new CustomEvent("shape-open-subagent", { detail: { id } }));
-                    });
-                }}
-            />
-        );
+        return <AgentReference id={block.file || ""}>{block.query || "Thread"}</AgentReference>;
     }
 
-        const useMarkdown =
+    const useMarkdown =
         isThink
         || block.type === "search_result"
         || block.type === "web_result"
