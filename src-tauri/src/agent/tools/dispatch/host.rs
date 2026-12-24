@@ -178,6 +178,9 @@ pub(super) async fn tool_screenshot_desktop(args: &Value, ctx: &ToolCtx<'_>) -> 
     if let Some(denied) = approve(ctx, "screenshot_desktop", &label).await {
         return denied;
     }
+    if ctx.cancel.is_cancelled() {
+        return error_outcome("screenshot_desktop", "Turn cancelled by user.");
+    }
     let shot = if target == "window" {
         host_shot::capture_named_window(query)
     } else {

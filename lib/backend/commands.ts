@@ -763,6 +763,13 @@ export const commands = {
         ),
     stopChatMessage: (conversationId?: string | null) =>
         invokeCommand<void>("stop_chat_message", { conversationId: conversationId ?? null }),
+    steerLiveTurn: (message: string, conversationId?: string | null) =>
+        invokeCommand<void>("steer_live_turn", {
+            message,
+            conversationId: conversationId ?? null,
+        }),
+    storeAudioAttachment: (dataUrl: string, name: string) =>
+        invokeCommand<string>("store_audio_attachment", { dataUrl, name }),
     readMedia: (id: string) =>
         invokeCommand<{
             bytes: number[];

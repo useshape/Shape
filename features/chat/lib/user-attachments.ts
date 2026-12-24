@@ -13,6 +13,8 @@ export type ParsedUserAttachment = {
     size: number;
     /** Present for images (and inlined assets) — used for thumbs / restore. */
     dataUrl?: string;
+    mediaId?: string;
+    text?: string;
 };
 
 /** Drop model-only XML that must never show in the composer or bubbles. */
@@ -39,11 +41,12 @@ export function parseUserAttachments(content: string): {
     const attachments: ParsedUserAttachment[] = [];
     const text = content
         .replace(ATTACHMENT_BLOCK_RE, (_full, tag: string, attrs: string, body: string) => {
-            const name = attrs.match(ATTACHMENT_NAME_RE)?.[1] || "attachment";
+            const name = (attrs.match(ATTACHMENT_NAME_RE)?.[1] || "attachment").replaceAll("&quot;", '"').replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&amp;", "&");
             const mimeType = attrs.match(ATTACHMENT_TYPE_RE)?.[1] || "application/octet-stream";
             const size = Number(attrs.match(ATTACHMENT_SIZE_RE)?.[1] || "0") || 0;
             const trimmed = body.trim();
-            const dataUrl = trimmed.startsWith("data:") ? trimmed : undefined;
+            const dataUrl = tag === "asset" ? trimmed.match(/data:[^\s]+$/)?.[0] : trimmed.startsWith("data:") ? trimmed : undefined;
+            const mediaId = attrs.match(/media_id="([a-f0-9-]+)"/i)?.[1];
 
             let kind: ParsedUserAttachment["kind"] = "file";
             if (mimeType === "text/x-shape-terminal") kind = "terminal";
@@ -53,7 +56,7 @@ export function parseUserAttachments(content: string): {
                 kind = "audio";
             }
 
-            attachments.push({ name, kind, mimeType, size, dataUrl });
+            attachments.push({ name, kind, mimeType, size, dataUrl, mediaId, text: !dataUrl && tag === "file" && kind !== "audio" ? body.replace(/^\n|\n$/g, "") : undefined });
             return "";
         })
         .trim();
@@ -83,7 +86,7 @@ export async function attachmentsToComposer(
                 file = new File([], att.name, { type: att.mimeType });
             }
         } else {
-            file = new File([], att.name, { type: att.mimeType });
+            file = new File([att.text ?? ""], att.name, { type: att.mimeType });
         }
         out.push({
             id: newId(),
@@ -96,7 +99,8 @@ export async function attachmentsToComposer(
                 : att.kind === "code" ? "code"
                 : "file",
             status: "ready",
-            dataUrl: att.kind === "image" ? att.dataUrl : undefined,
+            dataUrl: att.dataUrl,
+            mediaId: att.mediaId,
             mimeType: att.mimeType,
             size: att.size || file.size,
         });

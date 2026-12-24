@@ -592,8 +592,6 @@ pub async fn stream_chat(
     // Previously we deferred whenever tools were *registered*, which meant every
     // agent turn buffered the final answer until SSE ended — text popped in at once.
     let mut defer_content_emit = false;
-    let mut deferred_content = String::new();
-    let mut held_reply = String::new();
 
     // Tool calls are streamed as deltas keyed by `index`. We accumulate by index.
     let mut tool_call_buf: Vec<ToolCallAccumulator> = Vec::new();
@@ -754,13 +752,6 @@ pub async fn stream_chat(
                         leaked_calls.append(&mut parsed);
                         if !clean.is_empty() {
                             content.push_str(&clean);
-                            // Reply text stays off the chat until the stream ends with no
-                            // tool call. A "Let me check…" line before a tool is not a message.
-                            if defer_content_emit {
-                                deferred_content.push_str(&clean);
-                            } else {
-                                held_reply.push_str(&clean);
-                            }
                             token_count += 1;
                         }
                     }
@@ -818,12 +809,8 @@ pub async fn stream_chat(
                         leaked_calls.append(&mut parsed);
                         if !tail.is_empty() {
                             content.push_str(&tail);
-                            held_reply.push_str(&tail);
                         }
                         leak_parser = LeakedToolCallParser::new();
-                        // The sentence before the tool call is not a user-visible message.
-                        held_reply.clear();
-                        deferred_content.clear();
                         defer_content_emit = true;
                     }
                 }
@@ -922,11 +909,6 @@ pub async fn stream_chat(
     leaked_calls.append(&mut final_leaked);
     if !final_clean.is_empty() {
         content.push_str(&final_clean);
-        if defer_content_emit {
-            deferred_content.push_str(&final_clean);
-        } else {
-            held_reply.push_str(&final_clean);
-        }
     }
 
     let structured_calls = finalize_tool_calls(tool_call_buf);
@@ -953,21 +935,7 @@ pub async fn stream_chat(
             .collect()
     };
 
-    // A tool call means the prose in this response was a status line. Keep it
-    // for the model transcript (`content`) and out of the chat.
-    let reply = chat_text_for_response(&held_reply, !tool_calls.is_empty());
-    if !reply.is_empty() {
-        emit_stream_token(app_handle, proxy_ctx, reply);
-    } else if !held_reply.is_empty() || !deferred_content.is_empty() {
-        logging::debug(
-            "stream",
-            &format!(
-                "Suppressed {} chars of mid-tool narration from reply UI",
-                held_reply.len() + deferred_content.len()
-            ),
-        );
-    }
-
+    // The turn loop emits the final reply once it has joined any delegated work.
     if !tool_calls.is_empty()
         && finish_reason.as_deref() == Some("stop")
     {

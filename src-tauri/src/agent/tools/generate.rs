@@ -12,10 +12,6 @@ pub async fn tool_generate_image(args: &Value, ctx: &ToolCtx<'_>) -> ToolOutcome
     generate_media("image", args, ctx).await
 }
 
-pub async fn tool_generate_audio(args: &Value, ctx: &ToolCtx<'_>) -> ToolOutcome {
-    generate_media("audio", args, ctx).await
-}
-
 pub async fn tool_edit_image(args: &Value, ctx: &ToolCtx<'_>) -> ToolOutcome {
     generate_media("edit", args, ctx).await
 }
@@ -124,7 +120,6 @@ async fn generate_media(kind: &str, args: &Value, ctx: &ToolCtx<'_>) -> ToolOutc
 
     let tag = match kind {
         "svg" => "generated_svg",
-        "audio" => "generated_audio",
         _ => "generated_image",
     };
 
@@ -145,14 +140,8 @@ async fn generate_media(kind: &str, args: &Value, ctx: &ToolCtx<'_>) -> ToolOutc
         let mut handles = Vec::new();
         for ordinal in batch {
             let mut body = json!({ "kind": kind, "prompt": prompt, "model": model });
-            if kind == "audio" {
-                if let Some(voice) = args.get("voice").and_then(|v| v.as_str()).map(str::trim).filter(|s| !s.is_empty()) {
-                    body["voice"] = json!(voice);
-                }
-            }
             if let Some(img) = &reference {
                 body["image"] = json!(img);
-                body["input_image"] = json!(img);
             }
             let api_key = ctx.api_key.to_string();
             let turn = ctx.turn_id.clone();
@@ -229,7 +218,6 @@ async fn generate_media(kind: &str, args: &Value, ctx: &ToolCtx<'_>) -> ToolOutc
 
     let label = match kind {
         "svg" => "SVG",
-        "audio" => "audio clip",
         "edit" => "edited image",
         _ => "image",
     };
@@ -302,7 +290,6 @@ async fn stash_generated(
                     .and_then(|v| v.to_str().ok())
                     .unwrap_or(match kind {
                         "svg" => "image/svg+xml",
-                        "audio" => "audio/mpeg",
                         _ => "image/png",
                     })
                     .to_string();
@@ -451,7 +438,6 @@ fn fail_with_prompt(
 ) -> ToolOutcome {
     let name = match kind {
         "svg" => "generate_svg",
-        "audio" => "generate_audio",
         "edit" => "edit_image",
         _ => "generate_image",
     };
@@ -459,7 +445,7 @@ fn fail_with_prompt(
     let extra = if configured {
         String::new()
     } else {
-        " Generation is unavailable. Tell the user that. Do not retry generate_svg, generate_image, generate_audio, or edit_image. Do not create, edit, or write media files as a substitute. Asking to generate media is not asking for a project file."
+        " Generation is unavailable. Tell the user that. Do not retry generate_svg, generate_image, or edit_image. Do not create, edit, or write media files as a substitute. Asking to generate media is not asking for a project file."
             .to_string()
     };
     let alias = match model {

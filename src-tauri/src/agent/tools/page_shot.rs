@@ -253,10 +253,12 @@ mod tests {
     }
 
     #[test]
-    fn resolve_rejects_remote() {
+    fn resolve_validates_public_urls_and_rejects_unsafe_schemes() {
         let _guard = TEST_LOCK.lock().unwrap();
         clear_preview_url();
-        assert!(resolve_page_url(Some("https://example.com/"), None).is_err());
+        assert_eq!(resolve_page_url(Some("https://example.com/"), None).unwrap(), "https://example.com/");
+        assert!(resolve_page_url(Some("file:///private"), None).is_err());
+        assert!(resolve_page_url(Some("http://169.254.169.254/"), None).is_err());
     }
 
     #[test]

@@ -187,6 +187,11 @@ pub fn push_mail(id: &str, text: String) {
     if let Ok(mut mail) = MAIL.lock() {
         mail.entry(id.to_string()).or_default().push(text);
     }
+    crate::agent::parent_resume::wake_waiters();
+}
+
+pub fn has_mail(id: &str) -> bool {
+    MAIL.lock().is_ok_and(|mail| mail.contains_key(id))
 }
 
 pub fn take_mail(id: &str) -> Vec<String> {
@@ -253,7 +258,7 @@ fn word_number(word: &str) -> Option<usize> {
     }
 }
 
-/// How many threads this user message asked for. One, unless they named a count.
+/// Respect explicit counts. Independent work may otherwise use the bounded pool.
 pub fn requested_spawn_budget(user: &str) -> usize {
     let t = user.to_ascii_lowercase();
     const NOUNS: &[&str] = &[
@@ -276,15 +281,7 @@ pub fn requested_spawn_budget(user: &str) -> usize {
             return n.clamp(1, MAX_SUBAGENTS);
         }
     }
-    if t.contains("several")
-        || t.contains("multiple")
-        || t.contains("parallel")
-        || t.contains(" a few ")
-        || t.contains(" each ")
-    {
-        return 4.min(MAX_SUBAGENTS);
-    }
-    1
+    MAX_SUBAGENTS
 }
 
 /// Reserve one spawn for this turn. Refuses once the request's budget is used.
@@ -299,7 +296,7 @@ pub fn claim_turn_spawn(turn_id: &str, budget: usize) -> Result<(), String> {
     let n = map.entry(turn_id.to_string()).or_insert(0);
     if *n >= budget {
         return Err(format!(
-            "This request already started {n} thread(s). Do not call spawn_subagent again. Finish your reply using the thread that is running."
+            "This request already started {n} thread(s). Do not call spawn_subagent again. Continue independently and incorporate existing results."
         ));
     }
     *n += 1;
@@ -315,6 +312,12 @@ pub fn release_turn_spawn(turn_id: &str) {
     };
     if let Some(n) = map.get_mut(turn_id) {
         *n = n.saturating_sub(1);
+    }
+}
+
+pub fn clear_turn_spawns(turn_id: &str) {
+    if let Ok(mut map) = TURN_SPAWNS.lock() {
+        map.remove(turn_id);
     }
 }
 
@@ -359,10 +362,12 @@ pub fn cancel_children(parent_id: &str) -> Vec<String> {
         return Vec::new();
     };
     let mut ids = Vec::new();
-    for (id, thread) in g.iter() {
-        if thread.parent == parent_id {
+    let mut parents = vec![parent_id];
+    while let Some(parent) = parents.pop() {
+        for (id, thread) in g.iter().filter(|(_, thread)| thread.parent == parent) {
             thread.cancel.cancel();
             ids.push(id.clone());
+            parents.push(id);
         }
     }
     ids
@@ -384,6 +389,7 @@ fn unregister_live(id: &str) {
     if let Ok(mut g) = LIVE.lock() {
         g.remove(id);
     }
+    crate::agent::parent_resume::wake_waiters();
 }
 
 fn emit_card(app: &AppHandle, payload: Value) {
@@ -545,7 +551,6 @@ pub fn spawn(
         .catch_unwind()
         .await;
 
-        unregister_live(&spawn_id);
         let agent_state = app.state::<AgentState>();
         agent_state.clear_in_flight_conversation(&spawn_id);
 
@@ -638,6 +643,7 @@ pub fn spawn(
                 clipped,
             );
         }
+        unregister_live(&spawn_id);
     });
 
     Ok(SpawnedThread {
@@ -936,7 +942,6 @@ pub fn resume_finished_thread(
         ))
         .catch_unwind()
         .await;
-        unregister_live(&id_owned);
         let agent_state = app.state::<AgentState>();
         agent_state.clear_in_flight_conversation(&id_owned);
         let (status, activity, transcript) = match outcome {
@@ -975,6 +980,7 @@ pub fn resume_finished_thread(
                 format!("Thread \"{title_owned}\" ({id_owned}) {status}.\n\n{transcript}"),
             );
         }
+        unregister_live(&id_owned);
     });
     Ok(())
 }
@@ -1089,7 +1095,9 @@ mod tests {
     }
 
     #[test]
-    fn one_request_gets_one_thread_unless_a_count_is_named() {
+    fn independent_work_can_fan_out_but_explicit_counts_are_respected() {
+        assert_eq!(requested_spawn_budget("Audit the app and website"), MAX_SUBAGENTS);
+        assert_eq!(requested_spawn_budget("swarm with 30 subagents"), MAX_SUBAGENTS);
         assert_eq!(requested_spawn_budget("use a subagent to audit the repo"), 1);
         assert_eq!(requested_spawn_budget("make a thread that writes a fable"), 1);
         assert_eq!(requested_spawn_budget("spawn 3 threads to review this"), 3);
@@ -1139,6 +1147,41 @@ mod tests {
         assert!(is_thread_id("thread-abc"));
         assert!(is_thread_id("sub-run-old"));
         assert!(!is_thread_id("12345"));
+    }
+
+    #[test]
+    fn stopped_parent_cancels_descendants_but_not_neighbours() {
+        let token = CancellationToken::new();
+        let nested = CancellationToken::new();
+        let other = CancellationToken::new();
+        register_live("thread-parent", "cancel-test", token.clone());
+        register_live("thread-child", "thread-parent", nested.clone());
+        register_live("thread-neighbour", "other-test", other.clone());
+        assert_eq!(cancel_children("cancel-test").len(), 2);
+        assert!(token.is_cancelled() && nested.is_cancelled() && !other.is_cancelled());
+        for id in ["thread-parent", "thread-child", "thread-neighbour"] {
+            unregister_live(id);
+        }
+    }
+
+    #[tokio::test]
+    async fn parent_waits_for_its_worker_and_can_be_interrupted() {
+        use crate::agent::parent_resume::{needs_attention, wait_for_update};
+        use tokio::time::{timeout, Duration};
+        let cancel = CancellationToken::new();
+        register_live("thread-join-test", "join-test", CancellationToken::new());
+        assert!(needs_attention("join-test"));
+        assert!(timeout(Duration::from_millis(10), wait_for_update("join-test", &cancel)).await.is_err());
+        cancel.cancel();
+        timeout(Duration::from_secs(1), wait_for_update("join-test", &cancel)).await.unwrap();
+        let next = CancellationToken::new();
+        let release = async {
+            tokio::task::yield_now().await;
+            unregister_live("thread-join-test");
+        };
+        let (result, _) = tokio::join!(timeout(Duration::from_secs(1), wait_for_update("join-test", &next)), release);
+        result.unwrap();
+        assert!(!needs_attention("join-test"));
     }
 
     #[test]

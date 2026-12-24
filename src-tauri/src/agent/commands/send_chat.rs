@@ -51,6 +51,22 @@ fn title_for_snapshot(state: &AgentState, store: &str, id: &str, provisional: &s
 const MODEL_DEFAULT: &str = model_router::MODEL_FAST;
 const MODEL_TITLE_GEN: &str = model_router::MODEL_FAST;
 
+fn push_finished_turn(
+    hist: &mut Vec<crate::agent::models::ChatMessage>,
+    assistant: crate::agent::models::ChatMessage,
+    marks: &[(usize, String)],
+) {
+    if marks.is_empty() {
+        history::replace_or_push_assistant(hist, assistant);
+        return;
+    }
+    let full = assistant.content.clone();
+    if hist.last().is_some_and(|m| m.role == "assistant") {
+        hist.pop();
+    }
+    hist.extend(history::messages_with_steers(&full, marks, assistant));
+}
+
 #[tauri::command]
 pub async fn send_chat_message(
     message: String,
@@ -130,7 +146,8 @@ pub async fn send_chat_message(
             }
         },
     };
-    let client = Client::new();
+    static CLIENT: std::sync::LazyLock<Client> = std::sync::LazyLock::new(Client::new);
+    let client = CLIENT.clone();
     let current_proj_path = app_state.0.lock()?.project_path.clone();
     // The open thread is whatever the user is looking at. A late metadata
     // refresh must not leave the backend on the previous chat.
@@ -1039,6 +1056,7 @@ pub async fn send_chat_message(
         }
     };
 
+    let steer_marks = turn_outcome.steer_marks.clone();
     let mut final_full_response = crate::agent::tools::browse::scrub_transcript_screenshots(
         &crate::agent::tools::browse::finish_browse_markup(turn_outcome.response_text).await,
     );
@@ -1144,7 +1162,7 @@ pub async fn send_chat_message(
         .await;
         {
             let mut hist = state.history.lock()?;
-            history::replace_or_push_assistant(&mut hist, assistant_message.clone());
+            push_finished_turn(&mut hist, assistant_message.clone(), &steer_marks);
         }
 
         let _ = app_handle.emit(
@@ -1186,7 +1204,7 @@ pub async fn send_chat_message(
                 .map(|c| c.history.clone())
                 .unwrap_or_default()
         };
-        history::replace_or_push_assistant(&mut hist, assistant_message.clone());
+        push_finished_turn(&mut hist, assistant_message.clone(), &steer_marks);
         let _ = history::upsert_conversation_snapshot(
             &state,
             &turn_store,
@@ -1225,7 +1243,7 @@ pub async fn send_chat_message(
             if still_current {
                 {
                     let mut hist = state.history.lock()?;
-                    history::replace_or_push_assistant(&mut hist, assistant_message);
+                    push_finished_turn(&mut hist, assistant_message, &steer_marks);
                 }
                 let _ = history::save_current_conversation(&state, &turn_store);
             } else {
@@ -1237,7 +1255,7 @@ pub async fn send_chat_message(
                         .map(|c| c.history.clone())
                         .unwrap_or_default()
                 };
-                history::replace_or_push_assistant(&mut hist, assistant_message);
+                push_finished_turn(&mut hist, assistant_message, &steer_marks);
                 let _ = history::upsert_conversation_snapshot(
                     &state,
                     &turn_store,

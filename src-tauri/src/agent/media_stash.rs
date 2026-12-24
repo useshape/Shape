@@ -94,7 +94,7 @@ fn ext_for(mime: &str, kind: &str) -> &'static str {
         "jpg"
     } else if m.contains("webp") {
         "webp"
-    } else if m.contains("mpeg") || m.contains("mp3") || kind == "audio" {
+    } else if m.contains("mpeg") || m.contains("mp3") {
         "mp3"
     } else if m.contains("wav") {
         "wav"
@@ -273,6 +273,14 @@ pub fn payload(id: &str) -> Result<MediaPayload, String> {
         parent_id: entry.parent_id,
         bytes,
     })
+}
+
+#[tauri::command]
+pub async fn store_audio_attachment(data_url: String, name: String) -> Result<String, String> {
+    if data_url.len() > 16_000_100 || !data_url.starts_with("data:audio/") {
+        return Err("Choose an audio attachment up to 12 MB.".into());
+    }
+    stash_data_url(&data_url, "audio", None, None, Some(&name)).map(|entry| entry.id)
 }
 
 #[tauri::command]

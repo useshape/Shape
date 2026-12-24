@@ -2,7 +2,7 @@
 
 import { ArrowDownload20Regular } from "@fluentui/react-icons/headless/svg/arrow-download";
 import { ArrowMaximize20Regular } from "@fluentui/react-icons/headless/svg/arrow-maximize";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
@@ -12,12 +12,10 @@ import {
     DropdownMenuItem,
     DropdownMenuTrigger,
 } from "@/components/ui/dropdown";
-import { cn } from "@/lib/utils";
 import { commands } from "@/lib/backend/commands";
 import { saveDownloadBytesOrNotify, saveDownloadOrNotify } from "@/lib/ui/save-download";
 import { LightboxOrigin, MediaLightbox, useLightboxHandle } from "./lightbox";
 import { GeneratingMediaFrame } from "./border-glow";
-import { WaveIn } from "./activity-orb";
 
 export type GeneratedMediaKind = "svg" | "image" | "audio";
 
@@ -51,10 +49,8 @@ function usableSrc(value?: string): string {
     return "";
 }
 
-function bytesToUrl(bytes: Uint8Array, mime: string): string {
-    const copy = new Uint8Array(bytes.byteLength);
-    copy.set(bytes);
-    return URL.createObjectURL(new Blob([copy.buffer], { type: mime }));
+function bytesToUrl(bytes: Uint8Array<ArrayBuffer>, mime: string): string {
+    return URL.createObjectURL(new Blob([bytes], { type: mime }));
 }
 
 export function GeneratedMediaCard({
@@ -80,11 +76,12 @@ export function GeneratedMediaCard({
     const [missing, setMissing] = useState(false);
     const [open, setOpen] = useState(false);
     const lightbox = useLightboxHandle();
-    const hasMedia = useRef(Boolean(mediaId));
-    hasMedia.current = Boolean(mediaId);
 
     useEffect(() => {
         const given = usableSrc(src);
+        setBytes(null);
+        setFileName(defaultName(kind, prompt, name));
+        setMime(mimeFor(kind));
         if (!mediaId) {
             setResolvedSrc(given);
             setMissing(!given);
@@ -92,6 +89,7 @@ export function GeneratedMediaCard({
             return;
         }
         let cancelled = false;
+        let ownedUrl: string | undefined;
         setLoading(true);
         setMissing(false);
         void commands
@@ -103,7 +101,8 @@ export function GeneratedMediaCard({
                 setBytes(next);
                 setMime(nextMime);
                 setFileName(defaultName(kind, prompt || payload.prompt || undefined, name || payload.name || undefined));
-                setResolvedSrc(bytesToUrl(next, nextMime));
+                ownedUrl = bytesToUrl(next, nextMime);
+                setResolvedSrc(ownedUrl);
                 setLoading(false);
             })
             .catch(() => {
@@ -118,10 +117,11 @@ export function GeneratedMediaCard({
             });
         return () => {
             cancelled = true;
+            if (ownedUrl) URL.revokeObjectURL(ownedUrl);
         };
     }, [kind, mediaId, name, prompt, src]);
 
-    if (failed || missing) return null;
+    if (failed || missing) return <span className="text-sm text-text-muted">{failed ? "Generation failed" : "Preview unavailable"}</span>;
     if (loading) {
         return <GeneratingMediaFrame />;
     }
@@ -165,7 +165,7 @@ export function GeneratedMediaCard({
                 preload="metadata"
                 aria-label={prompt || "Generated audio"}
                 onError={() => {
-                    if (!hasMedia.current) setMissing(true);
+                    setMissing(true);
                 }}
             />
         ) : (
@@ -175,12 +175,9 @@ export function GeneratedMediaCard({
                         ref={imageRef}
                         src={resolvedSrc}
                         alt={prompt || ""}
-                        className={cn(
-                            "block h-auto w-full max-w-[360px] cursor-zoom-in rounded-[18px]",
-                            kind === "svg" ? "max-h-[420px] object-contain" : "max-h-[420px] object-contain",
-                        )}
+                        className="block h-auto max-h-[420px] w-full max-w-[360px] cursor-zoom-in rounded-[18px] object-contain"
                         onError={() => {
-                            if (!hasMedia.current) setMissing(true);
+                            setMissing(true);
                         }}
                     />
                 )}
@@ -228,9 +225,7 @@ export function GeneratedMediaCard({
     );
     return (
         <>
-            <WaveIn token={mediaId || "shown"}>
-                {frame}
-            </WaveIn>
+            {frame}
             <MediaLightbox
                 handle={lightbox}
                 open={open}

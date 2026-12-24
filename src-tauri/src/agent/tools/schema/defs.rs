@@ -562,7 +562,7 @@ pub(super) fn save_plan() -> Value {
 pub(super) fn spawn_subagent() -> Value {
     tool(
         "spawn_subagent",
-        "Start one background thread and return immediately. If the user wants a second question for that same helper, the next call is message_subagent with the returned id. Do not finish first and do not start a second thread. shared uses this checkout. worktree uses a separate directory and branch.",
+        "Proactively delegate an independent task and keep working. If the user wants a second question for that same helper, the next call is message_subagent with the returned id. Do not finish first and do not start a second thread. shared uses this checkout. worktree uses a separate directory and branch.",
         json!({
             "type": "object",
             "properties": {
@@ -609,6 +609,19 @@ pub(super) fn stop_subagent() -> Value {
             "properties": {
                 "id": {"type": "string", "description": "Thread id from spawn_subagent. Omit to stop every thread in this chat."}
             },
+            "additionalProperties": false
+        }),
+    )
+}
+
+pub(super) fn report_progress() -> Value {
+    tool(
+        "report_progress",
+        "Share a short milestone in chat and keep working. Reference helpers as [Name](agent:thread-id).",
+        json!({
+            "type": "object",
+            "properties": {"message": {"type": "string", "maxLength": 480}},
+            "required": ["message"],
             "additionalProperties": false
         }),
     )
@@ -671,7 +684,7 @@ pub(super) fn list_chats() -> Value {
         json!({
             "type": "object",
             "properties": {
-                "query": {"type": "string", "description": "Optional filter matched against chat title or id."},
+                "query": {"type": "string", "description": "Optional filter matched against chat title, id or message text. Use a distinctive phrase."},
                 "limit": {"type": "integer", "description": "Max chats to return (default 20, max 50)."}
             },
             "additionalProperties": false
@@ -743,7 +756,7 @@ pub(super) fn plugin_list() -> Value {
 pub(super) fn plugin_search() -> Value {
     tool(
         "plugin_search",
-        "Find the one connected-app action for this request. It returns a recommended slug and that slug's arguments. Then plugin_run that slug once. Do not search again.",
+        "Pass the named app and action together directly, skipping plugin_list. Reuse a known slug without searching. It returns a recommended slug and that slug's arguments. Use plugin_run if appropriate. Search again only for a different action.",
         json!({
             "type": "object",
             "properties": {
@@ -822,29 +835,13 @@ pub(super) fn generate_svg() -> Value {
 pub(super) fn generate_image() -> Value {
     tool(
         "generate_image",
-        "A picture, photo, or raster image. An icon or chart is generate_svg. Spoken audio is generate_audio. Changing an existing picture is edit_image. Writing the result into the project is save_media with the media_id. Call load_tools with the media pack first if this tool is not listed. “Four options” means count=4. Cap 4. Default model is klein. Use klein9 for likeness edits via edit_image. If they named an @alias, pass that model.",
+        "A picture, photo, or raster image. An icon or chart is generate_svg. Changing an existing picture is edit_image. Writing the result into the project is save_media with the media_id. Call load_tools with the media pack first if this tool is not listed. “Four options” means count=4. Cap 4. Default model is klein. Use klein9 for likeness edits via edit_image. If they named an @alias, pass that model.",
         json!({
             "type": "object",
             "properties": {
                 "prompt": {"type": "string", "description": "What to generate. Be specific about subject, style, and framing."},
                 "count": {"type": "integer", "minimum": 1, "maximum": 4, "description": "How many images. Default 1. Use 4 for four options."},
                 "model": {"type": "string", "description": "klein, klein9, or mini. Omit for auto routing."}
-            },
-            "required": ["prompt"],
-            "additionalProperties": false
-        }),
-    )
-}
-
-pub(super) fn generate_audio() -> Value {
-    tool(
-        "generate_audio",
-        "Generate a short speech audio clip from text (budget TTS). Preview plays in chat. Media is stashed locally as media_id — use save_media to put it in the project. Do not ask the user to download first.",
-        json!({
-            "type": "object",
-            "properties": {
-                "prompt": {"type": "string", "description": "Text to speak."},
-                "voice": {"type": "string", "description": "Optional voice id (provider-specific)."}
             },
             "required": ["prompt"],
             "additionalProperties": false
@@ -942,12 +939,12 @@ pub(super) fn show_map() -> Value {
 pub(super) fn save_media() -> Value {
     tool(
         "save_media",
-        "Write a real file into the project. Prefer `media_id` from generate_image, generate_svg, generate_audio, or edit_image. Also accepts an attachment name, a data: URL, or the exact http(s) URL of an image, font, or file a page actually served (from browse or an img/src). Downloads are capped at 25 MB. Do not invent a URL. Never ask the user to download it first.",
+        "Write a real file into the project. Prefer `media_id` from generate_image, generate_svg, or edit_image. Also accepts an attachment name, a data: URL, or the exact http(s) URL of an image, font, or file a page actually served (from browse or an img/src). Downloads are capped at 25 MB. Do not invent a URL. Never ask the user to download it first.",
         json!({
             "type": "object",
             "properties": {
                 "path": {"type": "string", "description": "Project-relative destination, e.g. public/hero.png or notes/brief.pdf."},
-                "media_id": {"type": "string", "description": "Id returned by generate_svg, generate_image, generate_audio, or edit_image."},
+                "media_id": {"type": "string", "description": "Id returned by generate_svg, generate_image, or edit_image."},
                 "attachment": {"type": "string", "description": "Filename of a user-attached image in this chat."},
                 "url": {"type": "string", "description": "https or data: URL from generation."}
             },
@@ -1054,12 +1051,12 @@ Needs a running local preview or debug port. Pass `path` (e.g. /stats) or `url` 
 pub(super) fn mcp_search() -> Value {
     tool(
         "mcp_search",
-        "Find tools on connected MCP servers. Returns names, descriptions, and argument schemas. Call this before mcp_call. Individual MCP tools are not listed up front. The result includes matched, next_offset, and a line when more tools were not shown. Pass that offset to see the rest. An empty query pages every connected tool.",
+        "Find tools on connected MCP servers. Returns names, descriptions, and argument schemas. Search once with server and action words together. Reuse known names with mcp_call. Individual MCP tools are not listed up front. The result includes matched, next_offset, and a line when more tools were not shown. Pass that offset to see the rest. An empty query pages every connected tool.",
         json!({
             "type": "object",
             "properties": {
                 "query": {"type": "string", "description": "Words to match against tool name or description. Empty pages every connected tool."},
-                "limit": {"type": "integer", "description": "Max tools to return (default 8, max 25)."},
+                "limit": {"type": "integer", "description": "Max tools to return (default 3, max 25)."},
                 "offset": {"type": "integer", "description": "Skip this many matches. Use next_offset from the previous result."}
             },
             "required": ["query"],

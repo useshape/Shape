@@ -23,6 +23,46 @@ pub fn get_chat_title(state: tauri::State<'_, AgentState>) -> Result<String, App
         .unwrap_or_else(|| "New Chat".to_string()))
 }
 
+/// A comment typed while this chat is already generating. It shows up as its
+/// own message and the same turn reads it after the current step. It does not
+/// stop the agent or start another run.
+#[tauri::command]
+pub async fn steer_live_turn(
+    message: String,
+    conversation_id: Option<String>,
+    state: tauri::State<'_, AgentState>,
+) -> Result<(), AppError> {
+    leave_webview().await;
+    let text = message.trim().to_string();
+    if text.is_empty() {
+        return Err(AppError::Message("Empty message".to_string()));
+    }
+    let id = conversation_id
+        .filter(|s| !s.is_empty())
+        .or_else(|| {
+            state
+                .current_conversation_id
+                .lock()
+                .ok()
+                .and_then(|g| g.clone())
+        })
+        .ok_or_else(|| AppError::Message("No chat".to_string()))?;
+    let generating = state
+        .in_flight
+        .lock()
+        .ok()
+        .map(|g| g.contains_key(&id))
+        .unwrap_or(false);
+    if !generating {
+        return Err(AppError::Message("not generating".to_string()));
+    }
+    if crate::agent::parent_resume::is_silenced(&id) {
+        return Err(AppError::Message("stopped".to_string()));
+    }
+    crate::agent::parent_resume::enqueue_user_steer(&id, text);
+    Ok(())
+}
+
 #[tauri::command]
 pub fn get_current_conversation_id(state: tauri::State<'_, AgentState>) -> Result<Option<String>, AppError> {
     Ok(state.current_conversation_id.lock()?.clone())

@@ -24,6 +24,10 @@ fn main() {
             println!("cargo:rustc-env=NEXT_PUBLIC_SHAPE_WEBSITE_URL={}", url);
         }
     }
+    if env::var("TARGET").is_ok_and(|t| t.ends_with("windows-msvc")) {
+        // Make Tauri's manifest resource available to the lib test binary.
+        println!("cargo:rustc-link-search=native={}", env::var("OUT_DIR").unwrap());
+    }
     tauri_build::build()
 }
 

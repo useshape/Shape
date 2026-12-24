@@ -1,3 +1,8 @@
+// The Windows test harness also imports TaskDialogIndirect (Common Controls v6).
+#[cfg(all(test, windows, target_env = "msvc"))]
+#[link(name = "resource", kind = "static")]
+extern "C" {}
+
 mod agent;
 mod app_state;
 mod browser;
@@ -349,6 +354,7 @@ pub fn run() {
             agent::commands::send_chat::update_turn_policy,
             agent::subagents::message_thread,
             agent::commands::send_chat::resolve_access_request,
+            agent::commands::conversation::steer_live_turn,
             agent::commands::conversation::get_chat_history,
             agent::commands::conversation::get_chat_generation_state,
             agent::commands::conversation::clear_chat_history,
@@ -369,6 +375,7 @@ pub fn run() {
             agent::tools::browse::agent_browse_stop,
             agent::tools::browse::agent_browse_pointer,
             agent::tools::browse::list_browse_wallpapers,
+            agent::media_stash::store_audio_attachment,
             agent::media_stash::read_media,
             agent::scratch::clear_shape_local_data,
             agent::commands::conversation::set_conversation_archived,

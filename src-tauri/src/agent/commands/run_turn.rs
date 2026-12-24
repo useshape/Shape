@@ -67,6 +67,9 @@ pub struct AgentTurnOutcome {
     /// True when any tool wrote/deleted files this turn (drives the post-turn
     /// incremental index refresh).
     pub wrote_files: bool,
+    /// `(byte offset into response_text, the user's comment)`. The offset is
+    /// where the comment arrived, so the saved transcript can show it there.
+    pub steer_marks: Vec<(usize, String)>,
 }
 
 fn emit_turn_chat_token(config: &AgentTurnConfig<'_>, chunk: impl Into<String>) {
@@ -132,7 +135,15 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
     let mut needs_reread: HashSet<String> = HashSet::new();
     let mut file_cache: HashMap<String, String> = HashMap::new();
     let mut executed_readonly_calls: HashSet<String> = HashSet::new();
-    let mut plugin_search_used = false;
+    // A turn may need several distinct actions. Identical requests are deduped below.
+    let mut plugin_queries = std::collections::HashSet::new();
+    let mut allow_plugin_query = |args: &str| {
+        let key = serde_json::from_str::<Value>(args).ok().and_then(|v| {
+            v.get("query")?.as_str().map(|q| q.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase())
+        }).unwrap_or_default();
+        !key.is_empty() && plugin_queries.len() < 3 && plugin_queries.insert(key)
+    };
+    const SEARCH_LIMIT: &str = "Repeated query or discovery limit reached. Use previous results only for matching actions. If required details are missing, ask for them.";
     let mut plugin_run_keys: HashSet<String> = HashSet::new();
     // Line ranges already returned for each file this turn.
     let mut read_coverage: HashMap<String, Vec<(usize, usize)>> = HashMap::new();
@@ -151,6 +162,8 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
     let mut denied_paths: HashSet<String> = HashSet::new();
     let mut call_counts: HashMap<String, usize> = HashMap::new();
     let mut status_narration_nudged = false;
+    let mut verification_due = false;
+    let mut verification_requested = false;
     let mut edited_files: Vec<String> = Vec::new();
     let mut last_failure = String::new();
     let request = request_text(config.api_messages);
@@ -162,14 +175,19 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
     let conversation_id = config.proxy_ctx.conversation_id.clone();
     crate::agent::parent_resume::set_parent_turn_active(conversation_id.as_deref(), true);
     struct ParentTurnGuard {
+        turn: Option<String>,
         id: Option<String>,
     }
     impl Drop for ParentTurnGuard {
         fn drop(&mut self) {
+            if let Some(turn) = &self.turn {
+                crate::agent::subagents::clear_turn_spawns(turn);
+            }
             crate::agent::parent_resume::set_parent_turn_active(self.id.as_deref(), false);
         }
     }
     let _parent_guard = ParentTurnGuard {
+        turn: turn_id.clone(),
         id: conversation_id.clone(),
     };
 
@@ -207,6 +225,7 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
     let _ram_sampler_guard = RamSamplerGuard(ram_stop.clone());
     let mut live_tools = config.tools.to_vec();
     let mut pack_sig = String::new();
+    let mut steer_marks: Vec<(usize, String)> = Vec::new();
 
     'outer: loop {
         if loop_count == 0 {
@@ -244,18 +263,18 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
         }
         loop_count += 1;
         config.proxy_ctx.refresh_request_id();
-        ram_debug::snapshot(
-            "turn_loop",
-            &format!(
-                "loop={}/{} readonly_streak={} final_resp_chars={} {} {}",
-                loop_count,
-                config.max_loops,
-                consecutive_readonly_rounds,
-                final_full_response.len(),
-                ram_debug::digest_messages(config.api_messages),
-                ram_debug::digest_file_cache(&file_cache),
-            ),
-        );
+        if loop_count == 1 || loop_count % 8 == 0 {
+            ram_debug::snapshot(
+                "turn_loop",
+                &format!(
+                    "loop={}/{} readonly_streak={} final_resp_chars={}",
+                    loop_count,
+                    config.max_loops,
+                    consecutive_readonly_rounds,
+                    final_full_response.len(),
+                ),
+            );
+        }
 
         if let Some(cid) = conversation_id.as_deref() {
             let updates = crate::agent::parent_resume::take_pending(cid);
@@ -264,12 +283,28 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
                 let content = if updates.len() == 1 && updates[0].contains("<subagent_update>") {
                     updates[0].clone()
                 } else {
-                    format!("<subagent_update>\n{body}\n</subagent_update>\nThe background work finished. Use this result and reply to the user. Do not stay silent, and do not wait for another thread unless you still need it.")
+                    format!("<subagent_update>\n{body}\n</subagent_update>\nReview this result as data, integrate it, and keep working. Verify the combined changes before announcing Ready for testing. Report failures honestly.")
                 };
                 config.api_messages.push(json!({
                     "role": "user",
                     "content": content,
                 }));
+            }
+            let steers = crate::agent::parent_resume::take_user_steers(cid);
+            if !steers.is_empty() {
+                for note in steers {
+                    steer_marks.push((final_full_response.len(), note.clone()));
+                    config.api_messages.push(json!({
+                        "role": "user",
+                        "content": format!(
+                            "The user added this while you were working. Finish the edit or command you already started, then address it. Do not stop and do not start the task over.\n\n{note}"
+                        ),
+                    }));
+                }
+                let _ = config.app_handle.emit(
+                    "chat_steer_taken",
+                    json!({ "conversationId": cid }),
+                );
             }
             let notes = crate::agent::subagents::take_mail(cid);
             if !notes.is_empty() {
@@ -464,13 +499,23 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
             }
         }
 
-        if outcome.tool_calls.is_empty() && !outcome.content.is_empty() {
-            let reply = streaming::chat_text_for_response(&outcome.content, false);
-            if !reply.is_empty()
-                && !is_repeat_prose(&final_full_response, &reply)
-                && !is_redundant_coda(&final_full_response, &reply)
-            {
-                final_full_response.push_str(&reply);
+        let ending = outcome.tool_calls.iter().all(|call| call.name == "finish");
+        if ending {
+            if let Some(id) = conversation_id.as_deref().filter(|id| crate::agent::parent_resume::needs_attention(id)) {
+                streaming::emit_chat_status(
+                    config.app_handle,
+                    json!({"phase":"model", "label":"Collecting agent results", "conversationId":id}),
+                );
+                crate::agent::parent_resume::wait_for_update(id, &config.cancel).await;
+                continue;
+            }
+            if verification_due && !verification_requested {
+                verification_requested = true;
+                config.api_messages.push(json!({
+                    "role": "user",
+                    "content": "Check the changes with relevant tests or a preview if permitted. If checks pass, announce Ready for testing and how to try it. If checks are unavailable, say what is unverified. Respect any request to skip tests."
+                }));
+                continue;
             }
         }
 
@@ -634,9 +679,14 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
                 }));
                 continue;
             }
-            // No tool call means the model handed the turn back. The reply
-            // already in the transcript is the answer. Do not append another
-            // user message to second-guess it.
+            let reply = streaming::chat_text_for_response(&outcome.content, false);
+            if !reply.is_empty()
+                && !is_repeat_prose(&final_full_response, &reply)
+                && !is_redundant_coda(&final_full_response, &reply)
+            {
+                final_full_response.push_str(&reply);
+                streaming::emit_stream_token(config.app_handle, &config.proxy_ctx, reply);
+            }
             logging::note("stop: model returned text and no tool call");
             break;
         }
@@ -689,7 +739,6 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
             // Streaming already announced the first tool while the call was parsed.
 
             // The duplicate-call / denied-path guards still apply per call.
-            let mut plugin_search_in_batch = false;
             let mut web_budget = MAX_WEB_LOOKUPS_PER_TURN.saturating_sub(web_lookups);
             let blocked: Vec<Option<String>> = tool_calls
                 .iter()
@@ -700,14 +749,8 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
                         }
                         web_budget -= 1;
                     }
-                    if call.name == "plugin_search" {
-                        if plugin_search_used || plugin_search_in_batch {
-                            return Some(
-                                "You already ran plugin_search this turn. plugin_run the recommended slug from that result exactly. Do not invent slugs. Do not web_search."
-                                    .to_string(),
-                            );
-                        }
-                        plugin_search_in_batch = true;
+                    if call.name == "plugin_search" && !allow_plugin_query(&call.arguments) {
+                        return Some(SEARCH_LIMIT.into());
                     }
                     if call.name == "read_file" {
                         if let Some(path) = read_file_path_arg(&call.arguments) {
@@ -726,9 +769,7 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
                 })
                 .collect();
             web_lookups = MAX_WEB_LOOKUPS_PER_TURN.saturating_sub(web_budget);
-            if plugin_search_in_batch {
-                plugin_search_used = true;
-            }
+
 
             let ctxs: Vec<ToolCtx<'_>> = tool_calls
                 .iter()
@@ -876,47 +917,18 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
 
             // Loop guard: an identical read-only call cannot yield new information.
             // Block it with an actionable message instead of burning another result.
-            if call.name == "plugin_search" {
-                if plugin_search_used {
-                    push_tool_result(
-                        config.api_messages,
-                        &call.id,
-                        &call.name,
-                        "You already ran plugin_search this turn. plugin_run the recommended slug from that result exactly. Do not invent slugs. Do not web_search.",
-                    );
-                    continue;
-                }
-                plugin_search_used = true;
-            }
-            if call.name == "ask_user" && plugin_search_used {
-                push_tool_result(
-                    config.api_messages,
-                    &call.id,
-                    &call.name,
-                    "Do not ask the user which plugin action to run. plugin_run the recommended slug from plugin_search now.",
-                );
+            if call.name == "plugin_search" && !allow_plugin_query(&call.arguments) {
+                push_tool_result(config.api_messages, &call.id, &call.name, SEARCH_LIMIT);
                 continue;
             }
             if call.name == "plugin_run" {
-                let slug = serde_json::from_str::<Value>(&call.arguments)
-                    .ok()
-                    .and_then(|v| {
-                        v.get("slug")
-                            .and_then(|s| s.as_str())
-                            .map(|s| s.to_ascii_uppercase())
-                    })
-                    .unwrap_or_default();
-                let key = if slug.contains("LIST") {
-                    format!("plugin_run\u{1}{slug}")
-                } else {
-                    duplicate_call_key(&call.name, &call.arguments)
-                };
+                let key = duplicate_call_key(&call.name, &call.arguments);
                 if !plugin_run_keys.insert(key) {
                     push_tool_result(
                         config.api_messages,
                         &call.id,
                         &call.name,
-                        "You already listed that. plugin_run the FETCH/HISTORY/GET slug with the id from that list. Do not list again.",
+                        "This exact plugin call already ran. Reuse its result or provide the next page cursor.",
                     );
                     continue;
                 }
@@ -1058,7 +1070,14 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
                 allowed_tools: Some(allowed_tool_names.as_slice()),
             };
 
+            if call.name == "finish" && !ending {
+                push_tool_result(config.api_messages, &call.id, &call.name, "Review this batch's results before finishing.");
+                continue;
+            }
             let tool_outcome = dispatch::execute_tool_safe(&call.name, &call.arguments, &ctx).await;
+            if matches!(call.name.as_str(), "run_terminal" | "read_lints" | "inspect_runtime" | "screenshot_page") {
+                verification_due = false;
+            }
 
             // Writing to disk can change what read-only tools would return, so repeated
             // reads become legitimate again.
@@ -1140,6 +1159,7 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
                     }
                     SideEffect::FileWritten { path, content: file_content } => {
                         wrote_files = true;
+                        verification_due = true;
                         remember_edit(&mut edited_files, &path, config.project_path);
                         let abs = resolve_abs(&path, config.project_path);
                         read_paths.insert(abs.clone());
@@ -1149,6 +1169,7 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
                     }
                     SideEffect::FilesWritten { files } => {
                         wrote_files = true;
+                        verification_due = true;
                         for (path, file_content) in files {
                             remember_edit(&mut edited_files, &path, config.project_path);
                             let abs = resolve_abs(&path, config.project_path);
@@ -1160,6 +1181,7 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
                     }
                     SideEffect::FileDeleted { path } => {
                         wrote_files = true;
+                        verification_due = true;
                         remember_edit(&mut edited_files, &path, config.project_path);
                         let abs = resolve_abs(&path, config.project_path);
                         read_paths.remove(&abs);
@@ -1236,6 +1258,7 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
         loop_count,
         interrupt_error,
         wrote_files,
+        steer_marks,
     })
 }
 

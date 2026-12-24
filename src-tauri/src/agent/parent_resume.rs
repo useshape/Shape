@@ -8,6 +8,10 @@ use tauri::{AppHandle, Emitter};
 static ACTIVE: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(|| Mutex::new(HashSet::new()));
 static PENDING: LazyLock<Mutex<HashMap<String, Vec<String>>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
+/// Comments typed while this chat is already generating. The live turn reads
+/// them between steps. They are not a second run.
+static STEER: LazyLock<Mutex<HashMap<String, Vec<String>>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
 static WAKING: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(|| Mutex::new(HashSet::new()));
 /// User pressed Stop. Queued thread updates and follow-ups stay dropped until
 /// the next message they actually typed.
@@ -69,6 +73,25 @@ pub fn enqueue_parent_message(conversation_id: &str, text: String) {
     if let Ok(mut g) = PENDING.lock() {
         g.entry(conversation_id.to_string()).or_default().push(text);
     }
+    wake_waiters();
+}
+
+pub fn enqueue_user_steer(conversation_id: &str, text: String) {
+    if !is_parent_chat(conversation_id) || text.trim().is_empty() || is_silenced(conversation_id) {
+        return;
+    }
+    if let Ok(mut g) = STEER.lock() {
+        g.entry(conversation_id.to_string()).or_default().push(text);
+    }
+    wake_waiters();
+}
+
+pub fn take_user_steers(conversation_id: &str) -> Vec<String> {
+    STEER
+        .lock()
+        .ok()
+        .and_then(|mut g| g.remove(conversation_id))
+        .unwrap_or_default()
 }
 
 pub fn take_pending(conversation_id: &str) -> Vec<String> {
@@ -79,16 +102,39 @@ pub fn take_pending(conversation_id: &str) -> Vec<String> {
         .unwrap_or_default()
 }
 
-fn peek_pending(conversation_id: &str) -> Vec<String> {
-    PENDING
-        .lock()
-        .ok()
-        .and_then(|g| g.get(conversation_id).cloned())
-        .unwrap_or_default()
+pub fn has_pending(conversation_id: &str) -> bool {
+    PENDING.lock().is_ok_and(|g| g.contains_key(conversation_id))
 }
 
-pub fn has_pending(conversation_id: &str) -> bool {
-    !peek_pending(conversation_id).is_empty()
+static UPDATES: tokio::sync::Notify = tokio::sync::Notify::const_new();
+
+pub fn wake_waiters() {
+    UPDATES.notify_waiters();
+}
+
+pub fn needs_attention(id: &str) -> bool {
+    crate::agent::subagents::has_children(id)
+        || has_pending(id)
+        || has_steer(id)
+}
+
+fn has_steer(id: &str) -> bool {
+    STEER.lock().is_ok_and(|g| g.contains_key(id)) || crate::agent::subagents::has_mail(id)
+}
+
+/// Keep the current turn alive without model polling. Subscribe before checking
+/// the queues so a fast completion cannot be lost between the check and await.
+pub async fn wait_for_update(id: &str, cancel: &tokio_util::sync::CancellationToken) {
+    loop {
+        let changed = UPDATES.notified();
+        if !crate::agent::subagents::has_children(id) || has_pending(id) || has_steer(id) {
+            return;
+        }
+        tokio::select! {
+            _ = cancel.cancelled() => return,
+            _ = changed => {}
+        }
+    }
 }
 
 pub fn is_silenced(conversation_id: &str) -> bool {
@@ -107,6 +153,9 @@ pub fn silence_parent(conversation_id: &str) {
     if let Ok(mut g) = PENDING.lock() {
         g.remove(conversation_id);
     }
+    if let Ok(mut g) = STEER.lock() {
+        g.remove(conversation_id);
+    }
     if let Ok(mut g) = SILENCED.lock() {
         g.insert(conversation_id.to_string());
     }
@@ -121,6 +170,10 @@ pub fn clear_parent_silence(conversation_id: &str) {
 /// Queue an update and, if the parent is idle, nudge the UI. The queue stays
 /// until a parent turn claims it.
 pub fn notify_parent_finished(app: &AppHandle, conversation_id: Option<&str>, text: String) {
+    if let Some(id) = conversation_id.filter(|id| crate::agent::subagents::thread_is_live(id)) {
+        crate::agent::subagents::push_mail(id, text);
+        return;
+    }
     let Some(id) = conversation_id.filter(|s| is_parent_chat(s)) else {
         return;
     };
@@ -174,10 +227,10 @@ fn schedule_wake(app: AppHandle, id: String) {
             }
             return;
         }
-        let updates = take_pending(&id);
         if let Ok(mut waking) = WAKING.lock() {
             waking.remove(&id);
         }
+        let updates = take_pending(&id);
         if updates.is_empty() {
             return;
         }

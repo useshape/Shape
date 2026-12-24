@@ -26,6 +26,7 @@ export type ComposerAttachment = {
     status: "processing" | "ready" | "error";
     /** Prepared data URL for vision (compressed). */
     dataUrl?: string;
+    mediaId?: string;
     mimeType: string;
     size: number;
     error?: string;
@@ -75,8 +76,11 @@ async function compressImageFile(file: File): Promise<{ dataUrl: string; mimeTyp
         const dataUrl = await readAsDataUrl(file);
         return { dataUrl, mimeType: file.type || "image/jpeg" };
     }
-    ctx.drawImage(bitmap, 0, 0, w, h);
-    bitmap.close();
+    try {
+        ctx.drawImage(bitmap, 0, 0, w, h);
+    } finally {
+        bitmap.close();
+    }
 
     const preferPng = file.type === "image/png" || ext === "png" || ext === "webp";
     const mimeType = preferPng ? "image/png" : "image/jpeg";
@@ -84,7 +88,7 @@ async function compressImageFile(file: File): Promise<{ dataUrl: string; mimeTyp
     return { dataUrl, mimeType };
 }
 
-function readAsDataUrl(file: File): Promise<string> {
+export function readAsDataUrl(file: File): Promise<string> {
     return new Promise((resolve, reject) => {
         const reader = new FileReader();
         reader.onload = () => resolve(reader.result as string);

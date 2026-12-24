@@ -265,6 +265,8 @@ export interface ChatMessage {
         turnId?: string;
     };
     feedback?: "up" | "down" | null;
+    /** Typed during the live turn. Tokens keep filling the assistant above it until the turn reads the comment. */
+    pendingSteer?: boolean;
     hidden?: boolean;
 }
 

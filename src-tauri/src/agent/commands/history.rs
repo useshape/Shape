@@ -60,6 +60,14 @@ pub fn project_paths_equal(a: &Option<String>, b: &Option<String>) -> bool {
     }
 }
 
+fn history_dir() -> std::path::PathBuf {
+    #[cfg(not(test))]
+    let base = dirs::data_local_dir().unwrap_or_else(|| std::path::PathBuf::from("."));
+    #[cfg(test)]
+    let base = std::env::temp_dir().join(format!("shape-tests-{}", std::process::id()));
+    base.join("Shape").join("chat_history")
+}
+
 pub fn get_chat_history_path(proj_path: &str) -> std::path::PathBuf {
     use std::collections::hash_map::DefaultHasher;
     use std::hash::{Hash, Hasher};
@@ -67,9 +75,7 @@ pub fn get_chat_history_path(proj_path: &str) -> std::path::PathBuf {
     proj_path.hash(&mut hasher);
     let hash = hasher.finish();
 
-    let mut path = dirs::data_local_dir().unwrap_or_else(|| std::path::PathBuf::from("."));
-    path.push("Shape");
-    path.push("chat_history");
+    let mut path = history_dir();
     let _ = std::fs::create_dir_all(&path);
     path.push(format!("{:x}.json", hash));
     path
@@ -111,9 +117,7 @@ pub fn save_conversations_checkpoint(proj_path: &str, convs: &[Conversation]) {
 /// Remove one chat from every history file. Path spelling differs between
 /// saves, so deleting only the "current" file leaves the row on screen.
 pub fn forget_conversation_on_disk(id: &str) {
-    let mut root = dirs::data_local_dir().unwrap_or_else(|| std::path::PathBuf::from("."));
-    root.push("Shape");
-    root.push("chat_history");
+    let root = history_dir();
     let Ok(entries) = std::fs::read_dir(&root) else {
         return;
     };
@@ -227,9 +231,7 @@ pub fn find_conversation_by_id(id: &str, preferred_proj: Option<&str>) -> Option
         }
     }
 
-    let mut root = dirs::data_local_dir().unwrap_or_else(|| std::path::PathBuf::from("."));
-    root.push("Shape");
-    root.push("chat_history");
+    let root = history_dir();
 
     let Ok(entries) = std::fs::read_dir(root) else {
         return None;
@@ -624,6 +626,57 @@ pub fn replace_or_push_assistant(hist: &mut Vec<ChatMessage>, msg: ChatMessage) 
     hist.push(msg);
 }
 
+/// Split one assistant transcript where the user typed during the turn.
+/// `marks` are `(byte offset, comment)` in order.
+pub fn messages_with_steers(
+    full: &str,
+    marks: &[(usize, String)],
+    assistant: ChatMessage,
+) -> Vec<ChatMessage> {
+    if marks.is_empty() {
+        return vec![assistant];
+    }
+    let mut out = Vec::new();
+    let mut cursor = 0usize;
+    let mut gave_stats = false;
+    for (at, text) in marks {
+        let at = (*at).min(full.len());
+        if at > cursor {
+            let mut msg = assistant.clone();
+            msg.content = full[cursor..at].to_string();
+            if gave_stats {
+                msg.stats = None;
+            }
+            gave_stats = true;
+            out.push(msg);
+        }
+        let note = text.trim();
+        if !note.is_empty() {
+            out.push(ChatMessage {
+                role: "user".to_string(),
+                content: note.to_string(),
+                timestamp: assistant.timestamp,
+                stats: None,
+                model: None,
+                feedback: None,
+                hidden: false,
+            });
+        }
+        cursor = at;
+    }
+    if cursor < full.len() {
+        let mut msg = assistant;
+        msg.content = full[cursor..].to_string();
+        if gave_stats {
+            msg.stats = None;
+        }
+        out.push(msg);
+    } else if out.is_empty() {
+        out.push(assistant);
+    }
+    out
+}
+
 /// Drop consecutive assistant messages left by snapshot-then-append races.
 pub fn collapse_duplicate_assistants(hist: &mut Vec<ChatMessage>) {
     let mut i = 1;
@@ -661,6 +714,22 @@ pub(crate) fn project_conversation_list<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn steer_comments_land_between_the_reply_halves() {
+        let assistant = msg("assistant", "unused");
+        let parts = messages_with_steers(
+            "before after",
+            &[(6, "look at the button".into())],
+            assistant,
+        );
+        assert_eq!(parts.len(), 3);
+        assert_eq!(parts[0].role, "assistant");
+        assert_eq!(parts[0].content, "before");
+        assert_eq!(parts[1].role, "user");
+        assert_eq!(parts[1].content, "look at the button");
+        assert_eq!(parts[2].content, " after");
+    }
 
     fn msg(role: &str, content: &str) -> ChatMessage {
         ChatMessage {

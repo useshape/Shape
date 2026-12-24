@@ -4,6 +4,7 @@ import React from "react";
 import { listen } from "@tauri-apps/api/event";
 import { commands, useProjectState } from "@/lib/backend";
 import type { ChatMessage } from "@/lib/backend/types";
+import { ChatSnapshots } from "./snapshots";
 import { setChatGenerating } from "./generating-chats";
 import { NEW_CHAT_TAB_ID } from "../ui/shell/tabs";
 import { upsertTaggedBlockInContent } from "./upsert-stream-blocks";
@@ -131,6 +132,10 @@ type ChatStreamContextValue = ChatStreamState & {
     startDraftChat: () => void;
     /** Last messages shown for a conversation, so a tab switch can paint before disk. */
     peekSnapshot: (id: string) => ChatMessage[] | null;
+    /** Show a comment under the live reply without starting another turn. */
+    appendLiveSteer: (userMsg: string) => void;
+    /** Drop that comment if the turn had already finished. */
+    dropLastSteer: () => void;
 };
 
 const defaultState: ChatStreamState = {
@@ -169,20 +174,32 @@ function clearApprovalInMessages(messages: ChatMessage[], id: string | undefined
     });
 }
 
+function hasMidTurnNote(messages: ChatMessage[]) {
+    let sawAssistant = false;
+    for (const message of messages) {
+        if (message.role === "assistant" && message.content) sawAssistant = true;
+        else if (sawAssistant && message.role === "user") return true;
+    }
+    return false;
+}
+
 function appendAssistantChunk(prev: ChatMessage[], chunk: string): ChatMessage[] {
-    const latest = prev[prev.length - 1];
+    let idx = prev.length - 1;
+    while (idx >= 0 && prev[idx]?.pendingSteer) idx -= 1;
+    const latest = idx >= 0 ? prev[idx] : undefined;
     if (latest && latest.role === "assistant") {
         const updated = [...prev];
-        updated[updated.length - 1] = {
+        updated[idx] = {
             ...latest,
             content: upsertTaggedBlockInContent(latest.content, chunk),
         };
         return updated;
     }
-    return [
-        ...prev,
-        { role: "assistant", content: chunk, timestamp: Date.now() / 1000 },
-    ];
+    const assistant: ChatMessage = { role: "assistant", content: chunk, timestamp: Date.now() / 1000 };
+    if (idx === prev.length - 1) return [...prev, assistant];
+    const next = [...prev];
+    next.splice(idx + 1, 0, assistant);
+    return next;
 }
 
 function phaseFromTool(tool: string | undefined): TurnPhase {
@@ -224,7 +241,7 @@ export function ChatStreamProvider({ children }: { children: React.ReactNode }) 
     const viewingIdRef = React.useRef<string | null>(null);
     /** Which chat the current `messages` state belongs to. A switch updates the view before React replaces the list. */
     const displayedForRef = React.useRef<string | null>(null);
-    const snapshotsRef = React.useRef(new Map<string, ChatMessage[]>());
+    const snapshotsRef = React.useRef(new ChatSnapshots(8));
     const liveTurnsRef = React.useRef<Map<string, LiveTurn>>(new Map());
     const messagesRef = React.useRef<ChatMessage[]>(messages);
     const turnIdRef = React.useRef<string | null>(null);
@@ -456,6 +473,42 @@ export function ChatStreamProvider({ children }: { children: React.ReactNode }) 
         setActivityLabel("Thinking");
     }, []);
 
+    const appendLiveSteer = React.useCallback((userMsg: string) => {
+        const text = userMsg.trim();
+        if (!text) return;
+        const id = viewingIdRef.current;
+        const unbound = isPlaceholderView(id);
+        const key = unbound ? PENDING_KEY : id || PENDING_KEY;
+        const live = liveTurnsRef.current.get(key);
+        const base = live?.messages ?? messagesRef.current;
+        const next = [
+            ...base,
+            { role: "user" as const, content: text, timestamp: Date.now() / 1000, pendingSteer: true },
+        ];
+        if (live) live.messages = next;
+        else {
+            liveTurnsRef.current.set(key, {
+                conversationId: unbound ? null : id,
+                turnId: turnIdRef.current,
+                messages: next,
+                activityLabel: "Thinking",
+                turnPhase: "thinking",
+                originView: id,
+            });
+        }
+        setMessages(next);
+    }, []);
+
+    const dropLastSteer = React.useCallback(() => {
+        const trim = (list: ChatMessage[]) =>
+            list.length > 0 && list[list.length - 1]?.pendingSteer ? list.slice(0, -1) : list;
+        const id = viewingIdRef.current;
+        const key = !id || isPlaceholderView(id) ? PENDING_KEY : id;
+        const live = liveTurnsRef.current.get(key);
+        if (live) live.messages = trim(live.messages);
+        setMessages((prev) => trim(prev));
+    }, []);
+
     React.useEffect(() => {
         let disposed = false;
         const unlisteners: (() => void)[] = [];
@@ -471,9 +524,11 @@ export function ChatStreamProvider({ children }: { children: React.ReactNode }) 
         const resolveLiveKey = (conversationId?: string | null) =>
             resolveLiveTurnKey(conversationId, liveTurnsRef.current.keys(), viewingIdRef.current, PENDING_KEY);
 
-        let paintFrame = 0;
+        let paintTimer = 0;
+        let lastPaint = 0;
         const paintLive = () => {
-            paintFrame = 0;
+            paintTimer = 0;
+            lastPaint = performance.now();
             const live = liveForView();
             if (!live) return;
             displayedForRef.current = viewingIdRef.current;
@@ -482,6 +537,11 @@ export function ChatStreamProvider({ children }: { children: React.ReactNode }) 
             setActivityLabel(live.activityLabel);
             setTurnPhase(live.turnPhase);
             setTurnId(live.turnId);
+        };
+        const schedulePaint = () => {
+            if (paintTimer) return;
+            const wait = Math.max(0, 80 - (performance.now() - lastPaint));
+            paintTimer = window.setTimeout(paintLive, wait);
         };
         const patchLive = (conversationId: string | null | undefined, update: (live: LiveTurn) => void) => {
             const key = resolveLiveKey(conversationId);
@@ -503,8 +563,8 @@ export function ChatStreamProvider({ children }: { children: React.ReactNode }) 
             ) {
                 viewingIdRef.current = live.conversationId;
             }
-            if (!shown || paintFrame) return;
-            paintFrame = requestAnimationFrame(paintLive);
+            if (!shown) return;
+            schedulePaint();
         };
 
         register(
@@ -576,6 +636,9 @@ export function ChatStreamProvider({ children }: { children: React.ReactNode }) 
                 replaceLiveSessionIds(liveTurnsRef.current.keys());
                 const stayOnThisTurn = viewingIdRef.current === convId || claimPending;
                 if (stayOnThisTurn) {
+                    if (paintTimer) window.clearTimeout(paintTimer);
+                    paintTimer = 0;
+                    lastPaint = -Infinity;
                     if (convId) viewingIdRef.current = convId;
                     turnIdRef.current = tid;
                     setIsLoading(true);
@@ -608,6 +671,8 @@ export function ChatStreamProvider({ children }: { children: React.ReactNode }) 
                         return;
                     }
                     if (ignoredIdsRef.current.has(convId)) return;
+                    const activeTurn = liveTurnsRef.current.get(convId)?.turnId;
+                    if (activeTurn && meta?.turnId && activeTurn !== meta.turnId) return;
                     const key = convId;
                     if (!liveTurnsRef.current.has(key)) {
                         const pending = liveTurnsRef.current.get(PENDING_KEY);
@@ -671,7 +736,10 @@ export function ChatStreamProvider({ children }: { children: React.ReactNode }) 
                 const { stats, model, error, conversationId, content, turnId } =
                     event.payload ?? {};
                 if (isForeignConversation(conversationId)) return;
-                if (turnId) finishedTurns.add(turnId);
+                if (turnId) {
+                    finishedTurns.add(turnId);
+                    if (finishedTurns.size > 128) finishedTurns.delete(finishedTurns.values().next().value!);
+                }
                 if (!error && stats) {
                     void import("@/lib/cloud/store").then(({ refreshShapeAuth }) => {
                         void refreshShapeAuth();
@@ -691,7 +759,7 @@ export function ChatStreamProvider({ children }: { children: React.ReactNode }) 
                     const live = liveTurnsRef.current.get(conversationId);
                     const base = live?.messages ?? snapshotsRef.current.get(conversationId) ?? [];
                     const stamped = stats ? { ...stats, turnId: stats.turnId ?? turnId ?? undefined } : stats;
-                    if (typeof content === "string" && content.length > 0) {
+                    if (typeof content === "string" && content.length > 0 && !hasMidTurnNote(base)) {
                         snapshotsRef.current.set(
                             conversationId,
                             withFinalAssistant(base, content, stamped, model),
@@ -706,6 +774,7 @@ export function ChatStreamProvider({ children }: { children: React.ReactNode }) 
                 replaceLiveSessionIds(liveTurnsRef.current.keys());
                 setChatGenerating(NEW_CHAT_TAB_ID, false);
                 const viewing = viewingIdRef.current;
+                if (isThreadConversationId(conversationId) && viewing !== conversationId) return;
                 const shown = !!conversationId && (
                     viewing === conversationId || isPlaceholderView(viewing)
                 );
@@ -770,6 +839,7 @@ export function ChatStreamProvider({ children }: { children: React.ReactNode }) 
                 setMessages((prev) => {
                     const snap = conversationId ? snapshotsRef.current.get(conversationId) : undefined;
                     const base = prev.some((message) => message.role === "assistant") ? prev : (snap ?? prev);
+                    if (hasMidTurnNote(base)) return stampLastAssistant(base, stats, model);
                     const latest = base[base.length - 1];
                     if (!latest || latest.role !== "assistant") {
                         if (typeof content === "string" && content.length > 0) {
@@ -892,6 +962,21 @@ export function ChatStreamProvider({ children }: { children: React.ReactNode }) 
         );
 
         register(
+            listen<{ conversationId?: string }>("chat_steer_taken", (event) => {
+                const id = event.payload?.conversationId;
+                const clear = (list: ChatMessage[]) =>
+                    list.map((message) => (message.pendingSteer ? { ...message, pendingSteer: false } : message));
+                if (id) {
+                    const live = liveTurnsRef.current.get(id);
+                    if (live) live.messages = clear(live.messages);
+                }
+                if (!id || viewingIdRef.current === id || isPlaceholderView(viewingIdRef.current)) {
+                    setMessages((prev) => clear(prev));
+                }
+            }),
+        );
+
+        register(
             listen<{ phase?: string; tool?: string; label?: string; conversationId?: string }>("chat_status", (event) => {
                 const { phase, tool, label, conversationId } = event.payload ?? {};
                 let nextPhase: TurnPhase | null = null;
@@ -932,9 +1017,9 @@ export function ChatStreamProvider({ children }: { children: React.ReactNode }) 
             liveTurnsRef.current.delete(id);
             snapshotsRef.current.delete(id);
             setChatGenerating(id, false);
-            if (paintFrame) {
-                cancelAnimationFrame(paintFrame);
-                paintFrame = 0;
+            if (paintTimer) {
+                window.clearTimeout(paintTimer);
+                paintTimer = 0;
             }
             void Promise.resolve(commands.stopChatMessage(id)).catch(() => {});
             if (viewingIdRef.current !== id) return;
@@ -955,7 +1040,7 @@ export function ChatStreamProvider({ children }: { children: React.ReactNode }) 
         return () => {
             disposed = true;
             window.removeEventListener("shape-chat-tab-closed", onChatTabClosed);
-            if (paintFrame) cancelAnimationFrame(paintFrame);
+            if (paintTimer) window.clearTimeout(paintTimer);
             unlisteners.forEach((fn) => fn());
         };
     }, [syncFromBackend]);
@@ -978,6 +1063,8 @@ export function ChatStreamProvider({ children }: { children: React.ReactNode }) 
         stopLiveTurn,
         startDraftChat,
         peekSnapshot,
+        appendLiveSteer,
+        dropLastSteer,
     };
 
     return (

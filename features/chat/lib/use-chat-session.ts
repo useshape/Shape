@@ -113,6 +113,8 @@ export function useChatSession() {
         setContextSummarized,
         syncFromBackend,
         appendUserOptimistic,
+        appendLiveSteer,
+        dropLastSteer,
         setViewingConversation,
         resumeLiveConversation,
         stopLiveTurn,
@@ -739,33 +741,6 @@ export function useChatSession() {
                 if (!isPlaceholderView(viewAtStart) && conversationIdRef.current !== viewAtStart) return;
                 if (!isPlaceholderView(viewAtStart) && viewAtStart && convId !== viewAtStart) return;
 
-                const listed = convId ? convs.find((chat) => chat.id === convId) : undefined;
-                const sameFolder = (path: string) =>
-                    path.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase()
-                    === storePath!.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
-                let foreignFolder = Boolean(
-                    listed
-                    && storePath
-                    && listed.project_path
-                    && !sameFolder(listed.project_path)
-                    && !isLoadingRef.current,
-                );
-                if (!foreignFolder && storePath && convId && !listed && !isLoadingRef.current && !isPlaceholderView(convId)) {
-                    const disk = await commands.getConversation(convId).catch(() => null);
-                    foreignFolder = Boolean(disk?.project_path && !sameFolder(disk.project_path));
-                }
-                if (foreignFolder) {
-                    setRecentConvs(convs);
-                    setMessages([]);
-                    setConversationId(null);
-                    setChatTitle("");
-                    await commands.newChat(storePath ?? undefined);
-                    const fresh = await commands.getCurrentConversationId();
-                    setConversationId(fresh || null);
-                    setCurrentConversationId(fresh || null);
-                    return;
-                }
-
                 setRecentConvs(convs);
                 setChatTitle(title);
                 setConversationId(convId);
@@ -941,6 +916,8 @@ export function useChatSession() {
             uploadedFilesRef,
             setSendError,
             appendUserOptimistic,
+            appendLiveSteer,
+            dropLastSteer,
             setUploadedFiles,
             shapeAuth,
             setMessages,
@@ -1459,8 +1436,12 @@ export function useChatSession() {
         setOpenChatTabs(dropRetiredTabs(next));
     };
 
+    const screenMessagesRef = React.useRef(messages);
+    screenMessagesRef.current = messages;
+
     const handleSelectChatTab = async (tabId: string) => {
-        if (tabId === activeChatTabId) return;
+        const showingThread = screenMessagesRef.current.length > 0;
+        if (tabId === activeChatTabId && (showingThread || tabId === NEW_CHAT_TAB_ID)) return;
         setSendError(null);
         if (tabId === RETIRED_UI_TAB_ID || tabId === NEW_CHAT_TAB_ID) {
             await handleNewChat();
@@ -1558,13 +1539,10 @@ export function useChatSession() {
     React.useEffect(() => {
         const instant = scrollInstantRef.current;
         scrollInstantRef.current = false;
-        if (isNearBottomRef.current || instant) {
-            messagesEndRef.current?.scrollIntoView({
-                behavior: instant || isLoading ? "auto" : "smooth",
-            });
-        }
-        // Keep top-fade in sync after programmatic scroll (scroll events can lag).
         const el = scrollContainerRef.current;
+        if ((isNearBottomRef.current || instant) && el) {
+            el.scrollTop = el.scrollHeight;
+        }
         if (el) {
             setScrolledFromTop(el.scrollTop > 4);
             setScrolledFromBottom(
@@ -1624,7 +1602,6 @@ export function useChatSession() {
             }
 
             setHistoryLoading(true);
-            setMessages([]);
             const known = recentConvs.find((c) => c.id === id) ?? null;
             const knownTitle = known?.title?.trim() || "Chat";
             conversationIdRef.current = id;
@@ -1649,7 +1626,11 @@ export function useChatSession() {
                     return;
                 }
                 scrollInstantRef.current = true;
-                setMessages(history);
+                if (history.length > 0) setMessages(history);
+                else {
+                    const remembered = peekSnapshot(id);
+                    setMessages(remembered && remembered.length > 0 ? remembered : history);
+                }
                 setHistoryLoading(false);
                 const queued = pendingResumeRef.current.get(id);
                 if (queued && !isLoadingRef.current) {

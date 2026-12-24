@@ -46,7 +46,6 @@ const TRUST_GATED_TOOLS: &[&str] = &[
     "save_media",
     "generate_svg",
     "generate_image",
-    "generate_audio",
     "edit_image",
     "install_skill",
 ];
@@ -173,6 +172,9 @@ pub enum SideEffect {
 }
 
 pub async fn execute_tool(name: &str, args_json: &str, ctx: &ToolCtx<'_>) -> ToolOutcome {
+    if ctx.cancel.is_cancelled() {
+        return blocked_outcome(name, "Turn cancelled by user.");
+    }
     if let Some(allowed) = ctx.allowed_tools {
         if !allowed.iter().any(|n| n == name) {
             return blocked_outcome(
@@ -313,6 +315,7 @@ pub async fn execute_tool(name: &str, args_json: &str, ctx: &ToolCtx<'_>) -> Too
         "spawn_subagent" => subagent::tool_spawn_subagent(&args, ctx).await,
         "message_subagent" => subagent::tool_message_subagent(&args, ctx),
         "stop_subagent" => subagent::tool_stop_subagent(&args, ctx),
+        "report_progress" => meta::tool_report_progress(&args),
         "update_todos" => meta::tool_update_todos(&args, ctx),
         "screenshot_page" => meta::tool_screenshot_page(&args, ctx).await,
         "browse" => crate::agent::tools::browse::tool_browse(&args, ctx).await,
@@ -325,7 +328,6 @@ pub async fn execute_tool(name: &str, args_json: &str, ctx: &ToolCtx<'_>) -> Too
         "schedule_followup" => meta::tool_schedule_followup(&args, ctx),
         "generate_svg" => crate::agent::tools::generate::tool_generate_svg(&args, ctx).await,
         "generate_image" => crate::agent::tools::generate::tool_generate_image(&args, ctx).await,
-        "generate_audio" => crate::agent::tools::generate::tool_generate_audio(&args, ctx).await,
         "edit_image" => crate::agent::tools::generate::tool_edit_image(&args, ctx).await,
         "render_design_previews" => meta::tool_render_design_previews(&args, ctx).await,
         "finish" => meta::tool_finish(&args),

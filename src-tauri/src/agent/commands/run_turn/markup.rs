@@ -167,7 +167,6 @@ pub(super) fn upsert_terminal_ui_chunk(accumulated: &mut String, chunk: &str) {
     }
     if chunk.contains("<generated_svg")
         || chunk.contains("<generated_image")
-        || chunk.contains("<generated_audio")
     {
         upsert_media_chunk(accumulated, chunk);
         return;
@@ -218,15 +217,11 @@ pub(super) fn upsert_media_chunk(accumulated: &mut String, chunk: &str) {
     };
     let start_tag = if chunk.contains("<generated_svg") {
         "<generated_svg"
-    } else if chunk.contains("<generated_audio") {
-        "<generated_audio"
     } else {
         "<generated_image"
     };
     let end_tag = if chunk.contains("<generated_svg") {
         "</generated_svg>"
-    } else if chunk.contains("<generated_audio") {
-        "</generated_audio>"
     } else {
         "</generated_image>"
     };
