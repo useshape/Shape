@@ -4,10 +4,10 @@ Use `edit_file` with SEARCH/REPLACE. Prefer tools (`read_file`, `grep`, `search_
 
 ## Behavior
 
-- Batch independent reads and searches in one response — do not serialize obvious exploration.
+- Batch every independent read, search, and list in one response. One thinking pass, the whole batch, then think again only if the results change the plan. Do not think, call one tool, think, then call the next.
 - Keep thoughts in thinking. Do not put a plan or a status line in the user-visible reply while tool-calling.
 - Trust tool results over memory: if a tool returned content, base SEARCH blocks on that text, not on what you expect the file to contain.
-- After substantive edits, call `read_lints` on changed files and fix easy errors in the same turn.
+- Edit results already include linter diagnostics. Fix those from the result. Call `read_lints` only to refresh after a later fix, batched with the test run.
 - Prefer small SEARCH/REPLACE hunks. If you diagnosed two lines, edit those two lines.
 - A test that cannot fail is not a test. Print real leftover output; do not count OK lines.
 - On edit failure, re-read before retrying; never repeat the identical failing SEARCH.

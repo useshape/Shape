@@ -14,7 +14,7 @@ import { type IconGlyph, Icon } from "@/components/ui/icon";
 
 import { cn } from "@/lib/utils";
 import { Tooltip } from "@/components/ui/tooltip";
-import { fileExtension, isAudioFile, isImageFile } from "./files";
+import { fileExtension, isAudioFile, isImageFile, zipAttachError } from "./files";
 
 export type AttachmentKind = "image" | "audio" | "file" | "terminal" | "code";
 
@@ -141,6 +141,10 @@ export function Waveform({
 
 export async function processAttachment(att: ComposerAttachment): Promise<ComposerAttachment> {
         try {
+        const zipError = zipAttachError(att.file);
+        if (zipError) {
+            return { ...att, status: "error", error: zipError };
+        }
         let result: ComposerAttachment;
         if (att.kind === "image") {
             const { dataUrl, mimeType } = await compressImageFile(att.file);
@@ -225,12 +229,14 @@ function RemoveButton({ name, onRemove }: { name: string; onRemove: () => void }
     );
 }
 
-/** Composer chip: icon and filename, same treatment for photos and other files. */
+const TILE =
+    "relative flex size-24 shrink-0 flex-col overflow-hidden rounded-2xl bg-surface-3 text-text-primary";
+
+/** Composer tile: square preview, filename along the bottom. */
 export function ComposerFileTile({
     kind,
     name,
     src,
-    size,
     peaks,
     busy,
     failed,
@@ -246,34 +252,22 @@ export function ComposerFileTile({
     if (!busy && !failed && kind === "image" && src) {
         return (
             // eslint-disable-next-line @next/next/no-img-element
-            <img src={src} alt="" className="size-16 rounded-xl object-cover" />
-        );
-    }
-    if (!busy && !failed && kind === "audio") {
-        return (
-            <div className="flex h-14 w-28 items-center justify-center rounded-xl bg-surface-3 px-3">
-                <Waveform peaks={peaks ?? []} />
-            </div>
+            <img src={src} alt="" className="size-24 rounded-2xl object-cover" />
         );
     }
     return (
-        <div
-            className={cn(
-                "inline-flex h-14 max-w-56 items-center gap-2 rounded-xl bg-surface-3 px-3 text-sm text-text-primary",
-                failed && "text-error",
-            )}
-            title={name}
-        >
-            {busy ? (
-                <span className="size-4 shrink-0 animate-spin rounded-full border-2 border-current border-t-transparent" />
-            ) : (
-                <KindIcon kind={kind === "image" ? "file" : kind} name={name} />
-            )}
-            <span className="min-w-0">
-                <span className="block truncate">{failed ? "Failed" : name}</span>
-                {size != null ? (
-                    <span className="block text-xs text-text-muted">{formatAttachmentSize(size)}</span>
-                ) : null}
+        <div className={cn(TILE, failed && "text-error")} title={name}>
+            <div className="flex min-h-0 flex-1 items-center justify-center px-2 pt-2">
+                {busy ? (
+                    <span className="size-5 shrink-0 animate-spin rounded-full border-2 border-current border-t-transparent" />
+                ) : kind === "audio" ? (
+                    <Waveform peaks={peaks ?? []} />
+                ) : (
+                    <KindIcon kind={kind === "image" ? "file" : kind} name={name} />
+                )}
+            </div>
+            <span className="truncate px-2 pb-2 text-xs text-text-secondary">
+                {failed ? "Failed" : name}
             </span>
         </div>
     );
@@ -330,7 +324,7 @@ export function ComposerAttachments({
     if (attachments.length === 0) return null;
 
     return (
-        <div className="flex flex-wrap gap-1.5 overflow-visible px-3 pt-2">
+        <div className="flex flex-wrap gap-2 overflow-visible px-3 pt-3">
             {attachments.map((att) => (
                 <AttachmentPill
                     key={att.id}

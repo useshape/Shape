@@ -15,9 +15,6 @@ import { getReviewSnapshot, subscribeReview } from "./review-store";
 import { FileEditor } from "./editor";
 import { FileTree } from "./tree";
 import { commitFileDiffTabId, SingleFileDiffEditor, type FileDiffTabInfo } from "./file-diff";
-import Graph from "@/features/git/ui/graph/graph";
-import { PullRequestsPanel } from "@/features/chat/ui/prs/view";
-import { subscribePrUi, getPrUi } from "@/features/chat/ui/prs/store";
 import { isBrowserTab } from "@/lib/window/browser-tab";
 import { NewWorkspaceTabButton, WorkspaceTabs } from "./tabs";
 import { FileBar } from "./file-bar";
@@ -52,7 +49,7 @@ export function AgentWorkspace({
     const review = useSyncExternalStore(subscribeReview, getReviewSnapshot, getReviewSnapshot);
     const macos = useChromeKind() === "macos";
     const [tabs, setTabs] = useState<WorkspaceTab[]>(DEFAULT_TABS);
-    const [activeId, setActiveId] = useState("graph");
+    const [activeId, setActiveId] = useState("files");
     const [barQuery, setBarQuery] = useState("");
 
     // Tab mutations read the latest list synchronously so a new tab and its
@@ -75,20 +72,13 @@ export function AgentWorkspace({
 
     const addTab = useCallback((kind: TabKind, opts?: { expand?: boolean }) => {
         if (kind === "plan" || kind === "file" || kind === "diff" || kind === "agents") return;
+        if (kind !== "files" && kind !== "changes" && kind !== "todos") return;
         const title =
             kind === "files"
                 ? "Explorer"
                 : kind === "changes"
                   ? "Changes"
-                  : kind === "todos"
-                    ? "Tasks"
-                : kind === "graph"
-                  ? "Commits"
-                  : kind === "prs"
-                    ? "Pull requests"
-                    : kind === "browser"
-                      ? "New tab"
-                      : kind;
+                  : "Tasks";
         const prev = tabsRef.current;
         const existing = prev.find((t) => t.kind === kind);
         if (existing) commitTabs(prev, existing.id);
@@ -186,11 +176,8 @@ export function AgentWorkspace({
             if (tabId === "preview" || tabId === "browser") {
                 addTab("files", { expand: true });
             }
-            if (tabId === "graph" || tabId === "git") {
-                addTab("graph", { expand: true });
-            }
-            if (tabId === "prs" || tabId === "pulls" || tabId === "pull-requests") {
-                addTab("prs", { expand: true });
+            if (tabId === "graph" || tabId === "git" || tabId === "prs" || tabId === "pulls" || tabId === "pull-requests") {
+                addTab("changes", { expand: true });
             }
             if (tabId === "files" || tabId === "explorer") {
                 addTab("files", { expand: true });
@@ -282,15 +269,6 @@ export function AgentWorkspace({
     }, [active_file, addTab, openDiff, openFile, projectPath]);
 
     useEffect(() => {
-        const openDetail = () => {
-            if (!getPrUi().selectedId) return;
-            addTab("prs", { expand: true });
-        };
-        openDetail();
-        return subscribePrUi(openDetail);
-    }, [addTab]);
-
-    useEffect(() => {
         if (review.todos.length > 0 && !tabsRef.current.some((tab) => tab.kind === "todos")) {
             addTab("todos", { expand: true });
         }
@@ -356,8 +334,6 @@ export function AgentWorkspace({
                             onQuery={setBarQuery}
                             hideFilter
                         />
-                    ) : active?.kind === "graph" ? (
-                        <Graph hideHeader surface="panel" active />
                     ) : active?.kind === "changes" ? (
                         <div className="h-full min-h-0 overflow-y-auto bg-sidebar" style={SIDEBAR_SURFACE}>
                             <ChangesRail projectPath={projectPath} />
@@ -372,10 +348,6 @@ export function AgentWorkspace({
                             activePath={active_file}
                             onOpenFile={openFile}
                         />
-                    ) : active?.kind === "prs" ? (
-                        <div className="h-full min-h-0 bg-sidebar" style={SIDEBAR_SURFACE}>
-                            <PullRequestsPanel pane="full" />
-                        </div>
                     ) : active?.kind === "plan" && (active.path || active.markdown) ? (
                         <div className="h-full min-h-0 bg-sidebar" style={SIDEBAR_SURFACE}>
                             <PlanTabView path={active.path || ""} markdown={active.markdown} />

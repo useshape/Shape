@@ -431,7 +431,8 @@ pub(super) fn is_repeat_prose(existing: &str, incoming: &str) -> bool {
     if incoming.chars().count() < 48 {
         return false;
     }
-    let existing = strip_tool_markup(existing);
+    // Hidden reasoning and tool output may contain the answer verbatim.
+    let existing = strip_tool_markup(&crate::agent::commands::messages::compact_talk_history(existing));
     if existing.contains(&incoming) {
         return true;
     }

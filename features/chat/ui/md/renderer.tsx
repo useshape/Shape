@@ -17,7 +17,6 @@ import type { DesignPreviewItem } from '../blocks/gallery';
 import { GeneratedMediaCard } from '../blocks/generated-media';
 import { PhotoStack } from '../blocks/photo-stack';
 import { SentFileCard } from '../blocks/sent-file';
-import { EditedFileChip } from '../blocks/file-chip';
 import { AccessRequestCard } from '../blocks/access-request';
 import { ReviewDebatePanel } from '../blocks/debate';
 import { BrowseChatCard } from '../blocks/browse-frame';
@@ -314,15 +313,7 @@ export function MessageRenderer({
             );
         }
         if (chunk.type === 'file_chip') {
-            const extra = Number(chunk.query);
-            return (
-                <EditedFileChip
-                    key={`chip-${index}`}
-                    name={chunk.file || "file"}
-                    path={chunk.content}
-                    extra={Number.isFinite(extra) ? extra : 0}
-                />
-            );
+            return null;
         }
         if (chunk.type === 'access_request') {
             return (

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { composerAcceptAttribute, isAllowedComposerFile } from "@/features/chat/ui/composer/files";
+import { composerAcceptAttribute, isAllowedComposerFile, zipAttachError } from "@/features/chat/ui/composer/files";
 
 function file(name: string, type = ""): File {
     return new File(["x"], name, { type });
@@ -27,5 +27,18 @@ describe("composer attachments", () => {
         expect(isAllowedComposerFile(file("Dockerfile"))).toBe(true);
         expect(isAllowedComposerFile(file("Makefile"))).toBe(true);
         expect(isAllowedComposerFile(file("notes.docx"))).toBe(false);
+    });
+
+    it("accepts zip archives in the filter and picker", () => {
+        expect(isAllowedComposerFile(file("pack.zip", "application/zip"))).toBe(true);
+        expect(composerAcceptAttribute().includes(".zip")).toBe(true);
+    });
+
+    it("rejects zips over the attach cap", () => {
+        const huge = new File([new Uint8Array(20 * 1024 * 1024 + 1)], "huge.zip", {
+            type: "application/zip",
+        });
+        expect(zipAttachError(huge)).toMatch(/20 MB/);
+        expect(zipAttachError(file("ok.zip", "application/zip"))).toBeNull();
     });
 });

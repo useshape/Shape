@@ -770,6 +770,8 @@ export const commands = {
         }),
     storeAudioAttachment: (dataUrl: string, name: string) =>
         invokeCommand<string>("store_audio_attachment", { dataUrl, name }),
+    storeFileAttachment: (dataUrl: string, name: string) =>
+        invokeCommand<{ id: string; path: string }>("store_file_attachment", { dataUrl, name }),
     readMedia: (id: string) =>
         invokeCommand<{
             bytes: number[];

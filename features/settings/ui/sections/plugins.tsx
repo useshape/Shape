@@ -50,9 +50,9 @@ import { Skeleton } from "@/features/git/ui/shared/skeletons";
 import { SphereOrbit } from "@/features/chat/ui/shell/sphere-orbit";
 
 const APPROVAL_OPTIONS: Array<{ value: AutoRunModeSetting; label: string }> = [
-    { value: "ask", label: "Ask every time" },
-    { value: "auto", label: "Auto (safe actions)" },
-    { value: "always", label: "Run everything" },
+    { value: "ask", label: "Ask for approval" },
+    { value: "auto", label: "Approve for me" },
+    { value: "always", label: "Full access" },
 ];
 
 const CATEGORY_ORDER = [

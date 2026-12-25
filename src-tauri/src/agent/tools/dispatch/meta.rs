@@ -938,7 +938,7 @@ pub(super) fn tool_finish(args: &Value) -> ToolOutcome {
     let summary = args
         .get("summary")
         .and_then(|v| v.as_str())
-        .map(|s| s.to_string());
+        .map(streaming::visible_reply);
     let ui_chunk = match &summary {
         Some(s) if !s.trim().is_empty() => format!("\n{}\n", s),
         _ => String::new(),
@@ -970,6 +970,16 @@ pub(super) fn design_gate_blocks_tool(name: &str, ctx: &ToolCtx<'_>) -> bool {
 #[cfg(test)]
 mod tests {
     use super::{validate_plan_todos_section, validate_update_todos_in_progress};
+
+    #[test]
+    fn finish_emits_and_saves_only_the_visible_answer() {
+        let outcome = super::tool_finish(&serde_json::json!({"summary":"<result>Slack</result>"}));
+        assert_eq!(outcome.ui_chunk.trim(), "Slack");
+        assert!(matches!(
+            outcome.side_effect,
+            Some(super::SideEffect::Finished { summary: Some(text) }) if text == "Slack"
+        ));
+    }
 
     #[test]
     fn plan_todos_requires_heading_and_checkbox() {

@@ -218,7 +218,6 @@ const PANE_KINDS = [
     ["files", "Explorer"],
     ["changes", "Changes"],
     ["todos", "Tasks"],
-    ["graph", "Commits"],
 ] as const;
 
 export function NewWorkspaceTabButton({ onNew }: { onNew: (kind: TabKind) => void }) {

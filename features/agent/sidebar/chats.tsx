@@ -297,7 +297,7 @@ function ChatRow({
                             "group/chat relative z-10 flex h-10 w-full items-center gap-1 pr-2 text-sm",
                             !color && "squircle-2xl",
                             "transition-colors duration-[var(--transition-fast)] ease-[var(--ease-out)]",
-                            !color && (active ? "bg-panel-hover text-text-primary" : "bg-sidebar text-text-primary hover:bg-panel-hover"),
+                            !color && (active ? "bg-panel-hover text-text-primary" : "text-text-primary hover:bg-panel-hover"),
                             color && "bg-[color-mix(in_oklch,var(--chat-tint)_22%,var(--sidebar))] text-text-primary hover:bg-[color-mix(in_oklch,var(--chat-tint)_30%,var(--sidebar))]",
                         )}
                     >
@@ -459,7 +459,7 @@ function SessionRow({
 }
 
 export function ChatList({
-    onNewChat: _onNewChat,
+    onNewChat,
 }: {
     onNewChat: () => void;
     /** @deprecated unified Sessions list — ignored */
@@ -712,14 +712,27 @@ export function ChatList({
                     </button>
                 ) : (
                     <div className="relative flex flex-col">
-                        {sections.map((section) => (
-                            <div key={section.name} className="mb-2">
-                                <div className="px-2 pb-1 pt-2 text-xs text-text-muted">{section.name}</div>
-                                {section.chats.map((chat) => (
-                                    <SessionRow key={chat.id} {...rowProps(chat)} />
-                                ))}
-                            </div>
-                        ))}
+                        {filtered.length === 0 ? (
+                            <button
+                                type="button"
+                                onClick={onNewChat}
+                                className={cn(
+                                    "mt-1 flex h-10 w-full items-center rounded-lg px-2.5 text-left text-sm text-text-primary",
+                                    activeId ? "hover:bg-panel-hover" : "bg-panel-hover",
+                                )}
+                            >
+                                New chat
+                            </button>
+                        ) : (
+                            sections.map((section) => (
+                                <div key={section.name} className="mb-2">
+                                    <div className="px-2 pb-1 pt-2 text-xs text-text-muted">{section.name}</div>
+                                    {section.chats.map((chat) => (
+                                        <SessionRow key={chat.id} {...rowProps(chat)} />
+                                    ))}
+                                </div>
+                            ))
+                        )}
                     </div>
                 )}
             </ScrollArea>

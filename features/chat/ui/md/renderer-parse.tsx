@@ -17,7 +17,6 @@ import type { DesignPreviewItem } from '../blocks/gallery';
 import { GeneratedMediaCard } from '../blocks/generated-media';
 import { PhotoStack } from '../blocks/photo-stack';
 import { SentFileCard } from '../blocks/sent-file';
-import { EditedFileChip } from '../blocks/file-chip';
 import { AccessRequestCard } from '../blocks/access-request';
 import { ReviewDebatePanel } from '../blocks/debate';
 import { BrowseChatCard } from '../blocks/browse-frame';
@@ -32,6 +31,9 @@ import type { Chunk } from "./renderer-chunk";
 
 export function parseMessageContent(text: string): Chunk[] {
     text = stripLeakedToolCode(text);
+    // Older transcripts may have saved the model's outer result wrapper.
+    const prose = (raw: string) => stripOrphanThinkTags(raw)
+        .replace(/^\s*<result>([\s\S]*?)<\/result>\s*$/i, "$1");
     const chunks: Chunk[] = [];
     let currentIndex = 0;
 
@@ -524,7 +526,7 @@ function unescapeXml(s: string): string {
         }
 
         if (!firstMatch) {
-            let tail = stripOrphanThinkTags(text.slice(currentIndex));
+            let tail = prose(text.slice(currentIndex));
             const dangling = tail.lastIndexOf("<");
             if (dangling >= 0 && !tail.slice(dangling).includes(">")) {
                 tail = tail.slice(0, dangling);
@@ -534,7 +536,7 @@ function unescapeXml(s: string): string {
         }
 
         if (firstMatch.index > currentIndex) {
-            const segment = stripOrphanThinkTags(text.slice(currentIndex, firstMatch.index));
+            const segment = prose(text.slice(currentIndex, firstMatch.index));
             if (segment) chunks.push({ type: 'text', content: segment });
         }
 

@@ -5,6 +5,13 @@ import { workflowIsVisible } from "@/features/chat/ui/blocks/turn";
 import { preprocessChatMarkdown, repairStreamGlitches } from "@/features/chat/ui/md/stream";
 
 describe("parseMessageContent", () => {
+    it("shows the answer inside a saved result wrapper and keeps literal examples", () => {
+        const chunks = parseMessageContent("<think>Checking</think>\n<result>Slack and Gmail</result>");
+        expect(chunks.filter(c => c.type === "text").map(c => c.content)).toEqual(["Slack and Gmail"]);
+        const example = "Example: <result>data</result>";
+        expect(parseMessageContent(example)[0]?.content).toBe(example);
+    });
+
     it("parses redacted_thinking blocks instead of leaking closing tags", () => {
         const chunks = parseMessageContent(
             "Hello\n<think>Checking project layout</think>\n\nReady.",

@@ -705,22 +705,9 @@ async fn run_thread_inner(
     let parent_id = parent_conversation_id.clone().unwrap_or_default();
     let parent_packs = agent_state.session_packs(&parent_id);
     let steer = if talk {
-        schema::SteerPacks::talk()
+        crate::agent::decide::Packs::talk()
     } else {
-        schema::SteerPacks {
-            workspace: parent_packs.workspace,
-            plugins: parent_packs.plugins,
-            browse: parent_packs.browse,
-            web: parent_packs.web,
-            git: parent_packs.git,
-            terminal: parent_packs.terminal,
-            media: parent_packs.media,
-            reverse: parent_packs.reverse,
-            mods: parent_packs.mods,
-            explore: parent_packs.explore,
-            git_write: parent_packs.git_write,
-            hint: String::new(),
-        }
+        parent_packs
     };
     let mode = if ask_like {
         "Ask"
@@ -731,11 +718,11 @@ async fn run_thread_inner(
     };
     let mut tools = schema::assemble_tools(
         family,
-        &steer,
+        &steer.into(),
         mode,
         agent_state.chat_memory_enabled(),
     );
-    if talk {
+    if talk && ask_like {
         tools = schema::apply_talk_tools(tools);
     }
     if spawn_depth(Some(&id)) >= 2 || is_thread_id(&parent_id) {
@@ -823,6 +810,7 @@ async fn run_thread_inner(
         proxy_ctx,
         max_loops: run_turn::max_loops_for_mode(mode),
         emit_complete: true,
+        known_files: Vec::new(),
     })
     .await
     .map_err(|e| e.to_string())?;

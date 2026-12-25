@@ -1,163 +1,108 @@
 "use client";
 
-import { Checkmark20Regular } from "@fluentui/react-icons/headless/svg/checkmark";
-import { Dismiss20Regular } from "@fluentui/react-icons/headless/svg/dismiss";
-
-
-import React, { useMemo } from "react";
-import { Icon } from "@/components/ui/icon";
+import React, { useMemo, useState } from "react";
+import { FileIcon } from "@/components/ui/file-icon";
 import { countChangedLines } from "@/lib/ui/diff-count";
-
 import { Button } from "@/components/ui/button";
-import {
-    DropdownMenu,
-    DropdownMenuContent,
-    DropdownMenuTrigger,
-} from "@/components/ui/dropdown";
-import { openProjectFile } from "@/lib/window/open-project-file";
-import { resolveProjectFilePath } from "@/lib/path/utils";
-import { getProjectPath } from "@/lib/backend";
-import { Tooltip } from "@/components/ui/tooltip";
+import { openFileEdit } from "../blocks/workflow-parse";
 
 function countDiff(original: string, replacement: string): { add: number; del: number } {
     return countChangedLines(original, replacement);
 }
 
-export function PendingEditsPanel({
+export type PendingEdit = {
+    id: string;
+    file: string;
+    original: string;
+    replacement: string;
+    baseline?: string;
+};
+
+export function EditedFilesCard({
     edits,
-    onAcceptAll,
     onRejectAll,
-    onAccept,
-    onReject,
+    onAcceptAll,
 }: {
-    edits: { id: string; file: string; original: string; replacement: string; baseline?: string }[];
-    onAcceptAll: () => void;
+    edits: PendingEdit[];
     onRejectAll: () => void;
-    onAccept?: (id: string) => void;
-    onReject?: (id: string) => void;
-    embedded?: boolean;
+    onAcceptAll?: () => void;
 }) {
+    const [expanded, setExpanded] = useState(false);
     const withStats = useMemo(
         () =>
             edits.map((edit) => ({
                 ...edit,
-                ...countDiff(edit.original, edit.replacement),
+                ...countDiff(edit.baseline ?? edit.original, edit.replacement),
             })),
         [edits],
     );
 
-    if (edits.length === 0) {
-        return (
-            <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                    <button
-                        type="button"
-                        className="flex h-6 shrink-0 items-center gap-1.5 rounded-md px-1.5 text-sm text-text-secondary hover:bg-panel-hover hover:text-text-primary"
-                    >
-                        Edited files
-                    </button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="start" className="w-72 p-1">
-                    <div className="px-2 py-2 text-sm text-text-muted">No edited files</div>
-                </DropdownMenuContent>
-            </DropdownMenu>
-        );
-    }
+    if (edits.length === 0) return null;
 
-    const addTotal = withStats.reduce((s, e) => s + e.add, 0);
+    const addTotal = withStats.reduce((sum, edit) => sum + edit.add, 0);
+    const delTotal = withStats.reduce((sum, edit) => sum + edit.del, 0);
+    const visible = expanded ? withStats : withStats.slice(0, 3);
+    const hidden = withStats.length - visible.length;
+
+    const viewChanges = () => {
+        window.dispatchEvent(new CustomEvent("shape-set-active-tab", { detail: "changes" }));
+    };
 
     return (
-        <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-                <button
-                    type="button"
-                    className="flex h-6 shrink-0 items-center gap-1.5 rounded-md px-1.5 text-sm text-text-secondary hover:bg-panel-hover hover:text-text-primary"
-                >
-                    Changes
-                    {addTotal > 0 ? (
-                        <span className="tabular-nums text-success">+{addTotal}</span>
-                    ) : (
-                        <span className="tabular-nums text-text-muted">{edits.length}</span>
-                    )}
-                </button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="start" className="w-72 p-1">
-                <div className="flex items-center justify-between gap-2 px-2 py-1.5">
-                    <span className="text-sm text-text-muted">
-                        {edits.length} file{edits.length === 1 ? "" : "s"}
-                    </span>
-                    <div className="flex items-center gap-1">
-                        <Button variant="ghost" size="xs" onClick={onRejectAll}>
-                            Undo
-                        </Button>
-                        <Button variant="ghost" size="xs" onClick={onAcceptAll}>
-                            Keep
-                        </Button>
+        <div className="mt-3 w-full min-w-0 rounded-xl border border-border-subtle bg-surface-2">
+            <div className="flex items-center gap-2 px-3 py-2">
+                <div className="min-w-0 flex-1">
+                    <div className="text-sm text-text-primary">
+                        Edited {edits.length} file{edits.length === 1 ? "" : "s"}
+                    </div>
+                    <div className="text-xs tabular-nums">
+                        {addTotal > 0 ? <span className="text-success">+{addTotal}</span> : null}
+                        {addTotal > 0 && delTotal > 0 ? " " : null}
+                        {delTotal > 0 ? <span className="text-error">-{delTotal}</span> : null}
                     </div>
                 </div>
-                {withStats.map((edit) => {
+                <Button variant="ghost" size="xs" onClick={onRejectAll}>
+                    Undo
+                </Button>
+                {onAcceptAll ? (
+                    <Button variant="ghost" size="xs" onClick={onAcceptAll}>
+                        Keep
+                    </Button>
+                ) : null}
+                <Button variant="secondary" size="xs" onClick={viewChanges}>
+                    View changes
+                </Button>
+            </div>
+            <div className="border-t border-border-subtle px-1 py-1">
+                {visible.map((edit) => {
                     const fileName = edit.file.split(/[\\/]/).pop() || edit.file;
                     return (
                         <button
                             key={edit.id}
                             type="button"
-                            onClick={() => {
-                                const resolved = resolveProjectFilePath(edit.file, getProjectPath());
-                                void openProjectFile(edit.file, fileName).then((ok) => {
-                                    if (!ok) return;
-                                    setTimeout(() => {
-                                        window.dispatchEvent(
-                                            new CustomEvent("shape-editor-preview-diff", {
-                                                detail: {
-                                                    path: resolved,
-                                                    original: edit.original,
-                                                    replacement: edit.replacement,
-                                                },
-                                            }),
-                                        );
-                                    }, 150);
-                                });
-                            }}
-                            className="group flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-panel-hover"
+                            onClick={() => openFileEdit(edit.file, edit.baseline ?? edit.original, edit.replacement)}
+                            className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm hover:bg-panel-hover"
                         >
+                            <FileIcon name={fileName} className="size-4 shrink-0" />
                             <span className="min-w-0 flex-1 truncate text-text-primary">{fileName}</span>
                             <span className="shrink-0 tabular-nums text-xs">
                                 {edit.add > 0 ? <span className="text-success">+{edit.add}</span> : null}
                                 {edit.add > 0 && edit.del > 0 ? " " : null}
                                 {edit.del > 0 ? <span className="text-error">-{edit.del}</span> : null}
                             </span>
-                            {onAccept ? (
-                                <Tooltip content="Keep">
-                                    <span
-                                        role="button"
-                                        className="text-text-muted hover:text-success"
-                                        onClick={(e) => {
-                                            e.stopPropagation();
-                                            onAccept(edit.id);
-                                        }}
-                                    >
-                                        <Icon icon={Checkmark20Regular} />
-                                    </span>
-                                </Tooltip>
-                            ) : null}
-                            {onReject ? (
-                                <Tooltip content="Undo">
-                                    <span
-                                        role="button"
-                                        className="text-text-muted hover:text-error"
-                                        onClick={(e) => {
-                                            e.stopPropagation();
-                                            onReject(edit.id);
-                                        }}
-                                    >
-                                        <Icon icon={Dismiss20Regular} />
-                                    </span>
-                                </Tooltip>
-                            ) : null}
                         </button>
                     );
                 })}
-            </DropdownMenuContent>
-        </DropdownMenu>
+                {hidden > 0 ? (
+                    <button
+                        type="button"
+                        onClick={() => setExpanded(true)}
+                        className="w-full rounded-lg px-2 py-1.5 text-left text-sm text-text-muted hover:bg-panel-hover hover:text-text-primary"
+                    >
+                        Show {hidden} more file{hidden === 1 ? "" : "s"}
+                    </button>
+                ) : null}
+            </div>
+        </div>
     );
 }

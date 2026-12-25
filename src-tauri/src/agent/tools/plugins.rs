@@ -56,6 +56,9 @@ pub(crate) async fn plugin_request(
     turn_id: Option<&str>,
     conversation_id: Option<&str>,
 ) -> Result<Value, String> {
+    if access_token.trim().is_empty() {
+        return Err("Sign in to Shape to use plugins.".into());
+    }
     let base = crate::core::website_url::shape_website_base();
     let url = format!("{}{}", base.trim_end_matches('/'), path);
 
@@ -97,16 +100,30 @@ pub(crate) async fn plugin_request(
 
 pub async fn execute_plugin_list(access_token: &str) -> String {
     match plugin_request("GET", "/api/plugins/connected", access_token, None, None, None).await {
-        Ok(data) => {
-            if data.get("configured") == Some(&json!(false)) {
-                return "Plugins are not configured on the Shape server.".to_string();
-            }
-            let names = data.get("connected").and_then(Value::as_array).into_iter().flatten()
-                .filter_map(|p| p.get("toolkit")?.as_str()).collect::<Vec<_>>().join(", ");
-            if names.is_empty() { "No connected plugins.".into() } else { names }
-        }
-        Err(e) => e,
+        Ok(data) => connected_plugins(&data),
+        Err(e) => format!("ERROR: Could not check connected plugins. {e}"),
     }
+}
+
+fn connected_plugins(data: &Value) -> String {
+    if data.get("configured") == Some(&json!(false)) {
+        return "Plugins are not configured on the Shape server.".into();
+    }
+    let Some(plugins) = data.get("connected").and_then(Value::as_array) else {
+        return "ERROR: Could not read the list of connected plugins.".into();
+    };
+    if plugins.is_empty() {
+        return "No connected plugins.".into();
+    }
+    let mut names = Vec::new();
+    for plugin in plugins {
+        let name = plugin.get("toolkit").and_then(Value::as_str).map(str::trim);
+        let Some(name) = name.filter(|name| !name.is_empty()) else {
+            return "ERROR: Could not read the list of connected plugins.".into();
+        };
+        names.push(name);
+    }
+    names.join(", ")
 }
 
 pub async fn execute_plugin_tools(toolkit: &str, query: Option<&str>, access_token: &str) -> String {
@@ -285,6 +302,16 @@ pub(crate) fn plugin_slug_lines(tools: &[Value], limit: usize) -> (Vec<String>, 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn plugin_list_distinguishes_no_connections_from_an_unavailable_list() {
+        let data = json!({"connected": [{"toolkit": "gmail"}, {"toolkit": "slack"}]});
+        assert_eq!(connected_plugins(&data), "gmail, slack");
+        assert_eq!(connected_plugins(&json!({"connected": []})), "No connected plugins.");
+        assert!(connected_plugins(&json!({"configured": false})).contains("not configured"));
+        assert!(connected_plugins(&json!({})).starts_with("ERROR"));
+        assert!(connected_plugins(&json!({"connected": [{}]})).starts_with("ERROR"));
+    }
 
     #[test]
     fn plugin_search_reports_slugs_past_the_page() {

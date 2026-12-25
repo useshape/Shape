@@ -1,6 +1,7 @@
 "use client";
 
 import { readAsDataUrl } from "../ui/composer/attachments";
+import { isZipFile, MAX_ZIP_ATTACH_BYTES } from "../ui/composer/files";
 import { listen } from "@tauri-apps/api/event";
 import type React from "react";
 import { commands } from "@/lib/backend";
@@ -249,6 +250,26 @@ export async function sendChatMessage(
 
                         attachmentBlocks.push(
                             `<attached_file name="${name}" type="${att.mimeType || "text/plain"}" size="${att.size}">\n${content}\n</attached_file>`,
+                        );
+                    } else if (isZipFile(att.file) || ext === "zip") {
+                        if (att.size > MAX_ZIP_ATTACH_BYTES) {
+                            throw new Error("This zip is too large to attach (20 MB max).");
+                        }
+                        let id = att.mediaId;
+                        let storedPath = "";
+                        if (!id && !isIncognitoChat() && att.file.size) {
+                            const data = (await readAsDataUrl(att.file)).replace(
+                                /^data:[^;]*;/,
+                                "data:application/zip;",
+                            );
+                            const stored = await commands.storeFileAttachment(data, att.name);
+                            id = stored.id;
+                            storedPath = stored.path;
+                        }
+                        attachmentBlocks.push(
+                            `<attached_file name="${name}" type="application/zip" size="${att.size}" media_id="${id ?? ""}">\n` +
+                                `[Zip archive${storedPath ? ` stored at ${storedPath}` : ""}. Call inspect_archive to list it, then extract_archive to unpack it into the project.]\n` +
+                                `</attached_file>`,
                         );
                     } else if (BINARY_ASSET_EXT.has(ext) || att.mimeType.startsWith("font/")) {
                         // Usable binary — instruct the agent to write/use the file, not just describe it.

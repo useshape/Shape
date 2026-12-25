@@ -46,7 +46,6 @@ import {
 } from "@/components/ui/context";
 import { providerIcon } from "@/lib/ui/provider-icon";
 import { MentionPicker } from "../mentions";
-import { PendingEditsPanel } from "../edits";
 import { composerGhost, composerSpell, loadComposerPrompts, rememberComposerPrompt } from "@/lib/chat/composer-complete";
 import {
     ComposerTasksStrip,
@@ -100,13 +99,15 @@ export const COMPOSER_HINTS = [
     "Paste a stack trace to debug",
 ] as const;
 
-export function SlideChevron({ group }: { group: "model" | "effort" }) {
+export function SlideChevron({ group }: { group: "model" | "effort" | "permission" }) {
     return (
         <span
             className={cn(
                 "inline-flex w-0 shrink-0 items-center justify-end overflow-hidden opacity-0 transition-[width,opacity] duration-150",
                 group === "model"
                     ? "group-hover/model:ml-1 group-hover/model:w-5 group-hover/model:opacity-100 group-data-[state=open]/model:ml-1 group-data-[state=open]/model:w-5 group-data-[state=open]/model:opacity-100"
+                    : group === "permission"
+                    ? "group-hover/permission:ml-1 group-hover/permission:w-5 group-hover/permission:opacity-100 group-data-[state=open]/permission:ml-1 group-data-[state=open]/permission:w-5 group-data-[state=open]/permission:opacity-100"
                     : "group-hover/effort:ml-1 group-hover/effort:w-5 group-hover/effort:opacity-100 group-data-[state=open]/effort:ml-1 group-data-[state=open]/effort:w-5 group-data-[state=open]/effort:opacity-100",
             )}
         >

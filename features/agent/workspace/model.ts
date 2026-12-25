@@ -40,8 +40,9 @@ export function fileDisplayName(path: string) {
 }
 
 export const DEFAULT_TABS: WorkspaceTab[] = [
-    { id: "graph", kind: "graph", title: "Commits" },
     { id: "files", kind: "files", title: "Explorer" },
+    { id: "changes", kind: "changes", title: "Changes" },
+    { id: "todos", kind: "todos", title: "Tasks" },
 ];
 
 export function iconFor(kind: TabKind): IconGlyph {

@@ -67,6 +67,24 @@ fn push_finished_turn(
     hist.extend(history::messages_with_steers(&full, marks, assistant));
 }
 
+fn prepare_talk_turn(
+    state: &AgentState,
+    id: &str,
+    resume: bool,
+    policy: &TurnPolicy,
+) -> schema::SteerPacks {
+    let packs = decide::packs_for_user_turn(state.session_packs(id), decide::Packs::talk(), resume)
+        .clamp(
+            policy.browse_enabled,
+            policy.shell_automation,
+            policy.reverse_enabled,
+            policy.web_search_enabled,
+        );
+    // The turn loop and load_tools both rebuild their schemas from this session.
+    state.set_session_packs(id, packs);
+    packs.into()
+}
+
 #[tauri::command]
 pub async fn send_chat_message(
     message: String,
@@ -547,8 +565,12 @@ pub async fn send_chat_message(
 
     let review_hint = mode.as_deref().is_some_and(|m| m.eq_ignore_ascii_case("review"));
     let policy_now = state.turn_policy_for(Some(&owned_conversation_id));
-    let (steer, skill_notes) = if talk {
-        (schema::SteerPacks::talk(), String::new())
+    let (mut steer, skill_notes, steer_task) = if talk {
+        (
+            prepare_talk_turn(&state, &owned_conversation_id, system_resume, &policy_now),
+            String::new(),
+            None,
+        )
     } else {
         if opening_chat {
             streaming::emit_chat_status(
@@ -575,7 +597,7 @@ pub async fn send_chat_message(
             decision.skills.insert(0, "review");
             decision.skills.truncate(2);
         }
-        let mut packs = decide::packs_for_user_turn(
+        let packs = decide::packs_for_user_turn(
             state.session_packs(&owned_conversation_id),
             decision.packs,
             system_resume,
@@ -586,8 +608,11 @@ pub async fn send_chat_message(
                 policy_now.reverse_enabled,
                 policy_now.web_search_enabled,
             );
-        let mut steer_hint = String::new();
-        if !decision.confident {
+        // Classify-1 can take up to 1.5s. Start it now and finish the project
+        // snapshot while it runs. Kernel packs already include the everyday tools.
+        let steer_task = if !decision.confident
+            && matches!(&llm_provider, streaming::LlmProvider::Shape)
+        {
             if opening_chat {
                 streaming::emit_chat_status(
                     &app_handle,
@@ -598,43 +623,29 @@ pub async fn send_chat_message(
                     }),
                 );
             }
-            let reply = if matches!(&llm_provider, streaming::LlmProvider::Shape) {
+            let token = auth_token.clone();
+            let steer_message = message.clone();
+            let mode = decision.capability.as_str().to_string();
+            let turn = turn_id.clone();
+            let conv = conversation_id.clone();
+            Some(tokio::spawn(async move {
                 crate::agent::steer::fetch(
-                    &auth_token,
-                    &message,
-                    decision.capability.as_str(),
-                    Some(&turn_id),
-                    conversation_id.as_deref(),
+                    &token,
+                    &steer_message,
+                    &mode,
+                    Some(&turn),
+                    conv.as_deref(),
                 )
                 .await
-            } else {
-                None
-            };
-            if let Some(hint) = reply.as_ref().map(|r| r.hint.clone()).filter(|h| !h.is_empty()) {
-                steer_hint = hint;
-            }
-            packs = crate::agent::steer::apply_unconfident(
-                packs,
-                decision.capability,
-                locks,
-                reply.as_ref(),
-            );
-        }
+            }))
+        } else {
+            None
+        };
         state.set_capability(&owned_conversation_id, decision.capability);
         state.set_session_packs(&owned_conversation_id, packs);
         let steer = schema::SteerPacks {
-            workspace: packs.workspace,
-            plugins: packs.plugins,
-            browse: packs.browse,
-            web: packs.web,
-            git: packs.git,
-            terminal: packs.terminal,
-            media: packs.media,
-            reverse: packs.reverse,
-            mods: packs.mods,
-            explore: packs.explore,
-            git_write: packs.git_write,
-            hint: steer_hint,
+            hint: String::new(),
+            ..packs.into()
         };
         let mut notes = String::new();
         for name in &decision.skills {
@@ -646,7 +657,7 @@ pub async fn send_chat_message(
                 notes.push_str(body);
             }
         }
-        (steer, notes)
+        (steer, notes, steer_task)
     };
     let mut context_opts = context_options_for_query(message.clone(), (*index_state).clone());
     let read_only_turn = mode_to_use.eq_ignore_ascii_case("ask") || mode_to_use.eq_ignore_ascii_case("plan");
@@ -666,7 +677,7 @@ pub async fn send_chat_message(
         );
     }
     let ctx_res = build_context_with_options(&app_state, context_opts).await;
-    let (context_string, _active_file, project_root) = ctx_res?;
+    let (context_string, active_file, project_root) = ctx_res?;
     logging::debug(
         "chat",
         &format!(
@@ -675,9 +686,6 @@ pub async fn send_chat_message(
         ),
     );
     logging::debug("chat", &format!("Context built: {} chars", context_string.len()));
-    if !talk && steer.media {
-        state.begin_design_turn(None, &message);
-    }
 
     let system_md = if talk {
         prompts::TALK_MD
@@ -762,7 +770,9 @@ pub async fn send_chat_message(
         snapshot
     };
     let mut api_history = messages::build_api_history(&history_snapshot);
-    if prompt_optimize_on && super::prompt_optimize::should_optimize(&stored_user_message, true) {
+    if prompt_optimize_on
+        && super::prompt_optimize::should_optimize(&stored_user_message, true)
+    {
         if let Some(rewrite) = super::prompt_optimize::tighten_message(
             &client,
             &auth_token,
@@ -845,8 +855,79 @@ pub async fn send_chat_message(
             if let Some(snapshot) = crate::agent::tools::files::small_project_snapshot(root) {
                 turn_context.push('\n');
                 turn_context.push_str(&snapshot);
+                let named = crate::agent::tools::files::mentioned_file_bodies(root, &message, &snapshot);
+                if !named.is_empty() {
+                    turn_context.push('\n');
+                    turn_context.push_str(&named);
+                }
+                let mut open_paths = Vec::new();
+                if let Some(active) = active_file.clone() {
+                    open_paths.push(active);
+                }
+                if let Ok(proj) = app_state.0.lock() {
+                    for file in &proj.open_files {
+                        if !open_paths.iter().any(|path| path == &file.path) {
+                            open_paths.push(file.path.clone());
+                        }
+                    }
+                }
+                let open = crate::agent::tools::files::open_file_bodies(root, &open_paths, &turn_context);
+                if !open.is_empty() {
+                    turn_context.push('\n');
+                    turn_context.push_str(&open);
+                }
             }
         }
+    }
+    if let Some(task) = steer_task {
+        let reply = task.await.ok().flatten();
+        if let Some(hint) = reply.as_ref().map(|r| r.hint.clone()).filter(|h| !h.is_empty()) {
+            steer.hint = hint;
+        }
+        let locks = decide::Locks {
+            browse_enabled: policy_now.browse_enabled,
+            shell_enabled: policy_now.shell_automation,
+            allow_upgrade: policy_now.allow_capability_upgrade,
+            reverse_enabled: policy_now.reverse_enabled,
+            web_enabled: policy_now.web_search_enabled,
+        };
+        let capability = state
+            .sticky_capability(&owned_conversation_id)
+            .unwrap_or(decide::Capability::Code);
+        let packs = crate::agent::steer::apply_unconfident(
+            decide::Packs {
+                workspace: steer.workspace,
+                plugins: steer.plugins,
+                browse: steer.browse,
+                web: steer.web,
+                git: steer.git,
+                terminal: steer.terminal,
+                media: steer.media,
+                reverse: steer.reverse,
+                mods: steer.mods,
+                explore: steer.explore,
+                git_write: steer.git_write,
+            },
+            capability,
+            locks,
+            reply.as_ref(),
+        );
+        state.set_session_packs(&owned_conversation_id, packs);
+        let hint = steer.hint.clone();
+        steer = schema::SteerPacks {
+            hint,
+            ..packs.into()
+        };
+        logging::debug(
+            "chat",
+            &format!(
+                "Steer packs: workspace={} plugins={} browse={} web={} git={} terminal={} media={}",
+                steer.workspace, steer.plugins, steer.browse, steer.web, steer.git, steer.terminal, steer.media
+            ),
+        );
+    }
+    if !talk && steer.media {
+        state.begin_design_turn(None, &message);
     }
     if let Some(scratch) = crate::agent::scratch::ensure_for(&owned_conversation_id) {
         std::env::set_var("SHAPE_SCRATCH", &scratch);
@@ -899,16 +980,12 @@ pub async fn send_chat_message(
     turn_context.push_str(&crate::agent::subagents::policy_line(&state));
     messages::append_turn_context(&mut api_messages, &turn_context);
 
-    let mut tools = if talk {
-        schema::apply_talk_tools(schema::apply_steer_packs(schema::stable_tools(family), &steer))
-    } else {
-        schema::assemble_tools(
-            family,
-            &steer,
-            &mode_to_use,
-            state.chat_memory_enabled(),
-        )
-    };
+    let mut tools = schema::assemble_tools(
+        family,
+        &steer,
+        &mode_to_use,
+        state.chat_memory_enabled(),
+    );
     if !talk && decide::wants_plan_document(&message) {
         schema::include_save_plan(&mut tools);
     }
@@ -1007,6 +1084,7 @@ pub async fn send_chat_message(
         proxy_ctx: proxy_base.clone(),
         max_loops: run_turn::max_loops_for_mode(&mode_to_use),
         emit_complete: true,
+        known_files: crate::agent::tools::files::bodies_from_handover(&turn_context),
     }))
     .catch_unwind()
     .await
@@ -1174,6 +1252,7 @@ pub async fn send_chat_message(
                     "tokens": billed_tokens,
                     "inputTokens": total_input_tokens,
                     "outputTokens": total_output_tokens,
+                    "loopCount": loop_count,
                     "creditsCharged": null,
                     "usedAuto": used_auto,
                     "reasoningEffort": &effort_norm,
@@ -1223,6 +1302,7 @@ pub async fn send_chat_message(
                     "tokens": billed_tokens,
                     "inputTokens": total_input_tokens,
                     "outputTokens": total_output_tokens,
+                    "loopCount": loop_count,
                     "creditsCharged": null,
                     "usedAuto": used_auto,
                     "reasoningEffort": &effort_norm,
@@ -1274,6 +1354,7 @@ pub async fn send_chat_message(
                     "tokens": billed_tokens,
                     "inputTokens": total_input_tokens,
                     "outputTokens": total_output_tokens,
+                    "loopCount": loop_count,
                     "creditsCharged": null,
                     "usedAuto": used_auto,
                     "reasoningEffort": &effort_norm,
@@ -1504,3 +1585,33 @@ fn panic_message(payload: &Box<dyn std::any::Any + Send>) -> String {
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn chat_turn_keeps_plugins_when_rebuilding_tools_and_respects_settings() {
+        let state = AgentState::new();
+        let policy = TurnPolicy {
+            web_search_enabled: false,
+            shell_automation: false,
+            ..TurnPolicy::default()
+        };
+        let mut stored = decide::Packs::default();
+        stored.media = true;
+        state.set_session_packs("chat", stored);
+        assert!(prepare_talk_turn(&state, "chat", true, &policy).media);
+        let initial = prepare_talk_turn(&state, "chat", false, &policy);
+        assert!(!initial.media);
+        let live = state.session_packs("chat");
+        assert!(live.plugins && initial.plugins);
+        assert!(!live.terminal && !live.web && !live.media);
+        assert!(!state.session_packs("other").plugins);
+        let tools = schema::assemble_tools(
+            model_router::ModelFamily::DeepSeek, &live.into(), "Agent", false,
+        );
+        let names = schema::listed_tool_names(&tools);
+        assert!(names.iter().any(|name| name == "plugin_list"));
+        assert!(names.iter().any(|name| name == "load_tools"));
+    }
+}

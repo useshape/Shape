@@ -8,8 +8,9 @@ test.describe("tabs", () => {
     await app.open("/");
 
     await screen.getByRole("button", "New chat").waitFor();
-    await expect(screen.getByRole("tab", "Commits")).toBeVisible();
     await expect(screen.getByRole("tab", "Explorer")).toBeVisible();
+    await expect(screen.getByRole("tab", "Changes")).toBeVisible();
+    await expect(screen.getByRole("tab", "Tasks")).toBeVisible();
 
     await screen.getByRole("tab", "Explorer").tap();
     await expect(screen.getByRole("textbox", "Filter files")).toBeVisible();

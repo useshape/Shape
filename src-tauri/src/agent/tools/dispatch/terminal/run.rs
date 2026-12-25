@@ -38,7 +38,7 @@ pub(in crate::agent::tools::dispatch) async fn tool_run_terminal(args: &Value, c
 
     // In a Linux task container, `ls`/`cat` must see the real filesystem (`/etc`,
     // `/usr`, bind mounts). On the host, translate those into file tools instead.
-    let command = strip_redundant_sudo(&command);
+    let command = rewrite_windows_chain(&strip_redundant_sudo(&command));
     if let Some(msg) = shell_uses_native_tool(&command) {
         logging::note(&format!("shell kept on the tool path: {command} — {msg}"));
         return error_outcome("run_terminal", &msg);
@@ -225,6 +225,39 @@ pub(in crate::agent::tools::dispatch) async fn execute_terminal_session(command:
             side_effect: None,
         }
     }
+}
+
+/// Windows PowerShell 5.1 treats `&&` as a parse error. Models still emit bash
+/// chaining, so rewrite it to `;` on the host. Leave `&&` alone in a Linux
+/// task container, and leave quoted `&&` alone.
+pub(super) fn rewrite_windows_chain(command: &str) -> String {
+    if !cfg!(windows) || crate::commands::pty::agent_container().is_some() {
+        return command.to_string();
+    }
+    let mut out = String::with_capacity(command.len());
+    let mut chars = command.chars().peekable();
+    let mut quote: Option<char> = None;
+    while let Some(ch) = chars.next() {
+        if let Some(q) = quote {
+            out.push(ch);
+            if ch == q {
+                quote = None;
+            }
+            continue;
+        }
+        if ch == '"' || ch == '\'' {
+            quote = Some(ch);
+            out.push(ch);
+            continue;
+        }
+        if ch == '&' && chars.peek() == Some(&'&') {
+            chars.next();
+            out.push(';');
+            continue;
+        }
+        out.push(ch);
+    }
+    out
 }
 
 /// Harbor/TB containers already run as root. `sudo` is blocked on the host;
@@ -591,7 +624,7 @@ pub(super) fn shell_uses_native_tool(command: &str) -> Option<String> {
         return Some("A sqlite file is inspect_sqlite. Call load_tools with the media pack.".into());
     }
     if has("expand-archive") || has("unzip") || word("tar") {
-        return Some("An archive is inspect_archive. Call load_tools with the media pack.".into());
+        return Some("An archive is inspect_archive to list it, or extract_archive to unpack a zip. Call load_tools with the media pack.".into());
     }
     if has(".ttf") || has(".otf") {
         return Some("A font file is inspect_font. Call load_tools with the media pack.".into());
@@ -888,7 +921,7 @@ async fn run_with_approval_in(
 
 #[cfg(test)]
 mod tests {
-    use super::shell_uses_native_tool;
+    use super::{rewrite_windows_chain, shell_uses_native_tool};
 
     #[test]
     fn clone_runs_in_the_shell_even_with_a_branch_flag() {
@@ -904,5 +937,19 @@ mod tests {
         assert!(shell_uses_native_tool("git fetch origin").is_some());
         assert!(shell_uses_native_tool("git checkout main").is_some());
         assert!(shell_uses_native_tool("git checkout -- lib/application.js").is_none());
+    }
+
+    #[test]
+    fn windows_rewrites_bash_and_chain() {
+        let rewritten = rewrite_windows_chain("cd chess_game && python -m unittest test_chess_game");
+        if cfg!(windows) {
+            assert_eq!(rewritten, "cd chess_game ; python -m unittest test_chess_game");
+        } else {
+            assert_eq!(rewritten, "cd chess_game && python -m unittest test_chess_game");
+        }
+        assert_eq!(
+            rewrite_windows_chain("echo \"a && b\""),
+            "echo \"a && b\""
+        );
     }
 }

@@ -46,7 +46,6 @@ import {
 } from "@/components/ui/context";
 import { providerIcon } from "@/lib/ui/provider-icon";
 import { MentionPicker } from "../mentions";
-import { PendingEditsPanel } from "../edits";
 import { composerGhost, composerSpell, loadComposerPrompts, rememberComposerPrompt } from "@/lib/chat/composer-complete";
 import {
     ComposerTasksStrip,
@@ -71,7 +70,7 @@ import { planComposerKeyDown } from "@/lib/chat/composer-keydown";
 import { revealComposerCaret, syncComposerOverlayScroll, withCaretPreserved } from "@/lib/chat/composer-scroll";
 import { listSkills, subscribeSkills, type Skill } from "@/lib/chat/skills";
 import { modelMenuNotice } from "@/lib/catalog/menu";
-import { defaultFreeModelId, getVisibleModels, isApiModel, resolveChatModels, sanitizeEnabledModels, type ModelInfo } from "@/lib/settings/models";
+import { defaultFreeModelId, getVisibleModels, isApiModel, isIncludedModel, resolveChatModels, sanitizeEnabledModels, type ModelInfo } from "@/lib/settings/models";
 import {
     getCatalogDefaultEnabledIds,
     getCatalogModels,
@@ -98,6 +97,28 @@ import { COMPOSER_HINTS, SlideChevron, RotatingComposerHint, EdgeFadeRow } from 
 
 const builtins = BUILTIN_COMMANDS.map(({ id, name }) => ({ id, name, trigger: id, prompt: "" }));
 
+const PERMISSION_OPTIONS = [
+    {
+        id: "ask" as const,
+        label: "Ask for approval",
+        description: "Always ask before edits and commands.",
+    },
+    {
+        id: "auto" as const,
+        label: "Approve for me",
+        description: "Only ask when an action looks unsafe.",
+    },
+    {
+        id: "always" as const,
+        label: "Full access",
+        description: "Unrestricted files and commands.",
+    },
+];
+
+function permissionLabel(mode: string): string {
+    return PERMISSION_OPTIONS.find((option) => option.id === mode)?.label ?? "Ask for approval";
+}
+
 type SurfaceProps = {
     setUploadedFiles: React.Dispatch<React.SetStateAction<ComposerAttachment[]>>;
     skills: { id: string; name: string }[];
@@ -111,7 +132,7 @@ type SurfaceProps = {
 };
 
 export function ComposerSurface(props: SurfaceProps) {
-    const { inputValue, isLoading, uploadedFiles, onInputChange, onKeyDown, onSendMessage, onStopMessage, setUploadedFiles, selectedModel, setSelectedModel, selectedWorkerModels, setSelectedWorkerModels, multiSelectModels, reasoningEffort, setReasoningEffort, pendingEdits, onAcceptAllEdits, onRejectAllEdits, onAcceptEdit, onRejectEdit, taskItems, queuedMessages, onEditQueuedMessage, onRemoveQueuedMessage, onSendQueuedNow, projectRuleFiles, variant, talkSurface, talkName, talkMark, folderLocked, settings, shapeAuth, catalogState, textareaRef, mentionOverlayRef, composerBoxRef, mentionOpen, setMentionOpen, mentionQuery, setMentionQuery, mentionCaret, setMentionCaret, slashOpen, setSlashOpen, slashQuery, setSlashQuery, handleInputChangeWithMentions, insertMention, appendToken, insertSlash, setCaret, rememberPrompt, ghost, ghostText, ghostBase, onComposerKeyDown, handlePaste, dragOver, handleDrop, handleDragEnter, handleDragLeave, handleDragOver, handleFilteredFileUpload, modelQuery, setModelQuery, MODELS, modelInfo, tightening, sendEstimate, modelName, providerOrder, modelMatches, needsSignIn, skills, acceptString, mediaViewer, setMediaViewer, hasQueue, hasTasks, sendDisabled, openFolder, runMode, setRunMode, sendActive, project_path } = props;
+    const { inputValue, isLoading, uploadedFiles, onInputChange, onSendMessage, onStopMessage, setUploadedFiles, selectedModel, setSelectedModel, selectedWorkerModels, setSelectedWorkerModels, multiSelectModels, reasoningEffort, setReasoningEffort, taskItems, queuedMessages, onEditQueuedMessage, onRemoveQueuedMessage, onSendQueuedNow, projectRuleFiles, variant, talkSurface, talkName, talkMark, folderLocked, settings, shapeAuth, catalogState, textareaRef, mentionOverlayRef, composerBoxRef, mentionOpen, setMentionOpen, mentionQuery, setMentionQuery, mentionCaret, setMentionCaret, slashOpen, setSlashOpen, slashQuery, setSlashQuery, handleInputChangeWithMentions, insertMention, insertSlash, setCaret, rememberPrompt, ghostText, ghostBase, onComposerKeyDown, handlePaste, dragOver, handleDrop, handleDragEnter, handleDragLeave, handleDragOver, handleFilteredFileUpload, modelQuery, setModelQuery, MODELS, modelInfo, tightening, sendEstimate, modelName, modelMatches, needsSignIn, acceptString, mediaViewer, setMediaViewer, hasQueue, hasTasks, sendDisabled, openFolder, runMode, setRunMode, sendActive } = props;
     return (
         <div
             className={cn(
@@ -358,7 +379,7 @@ export function ComposerSurface(props: SurfaceProps) {
                         </ContextMenu>
                         </div>
                         </div>
-                        <div className="flex min-w-0 items-center gap-1">
+                        <div className="flex min-w-0 items-center gap-2">
                         <input
                             type="file"
                             id="chat-media-upload"
@@ -367,100 +388,92 @@ export function ComposerSurface(props: SurfaceProps) {
                             accept={acceptString}
                             onChange={handleFilteredFileUpload}
                         />
-                        <input
-                            type="file"
-                            id="chat-folder-upload"
-                            className="hidden"
-                            multiple
-                            {...{ webkitdirectory: "", directory: "" }}
-                            onChange={handleFilteredFileUpload}
-                        />
+                        <button
+                            type="button"
+                            className={cn(
+                                "inline-flex size-9 shrink-0 items-center justify-center p-0",
+                                "text-text-muted hover:text-text-primary",
+                                "rounded-full bg-panel-hover hover:bg-panel-active",
+                            )}
+                            aria-label="Add"
+                            disabled={needsSignIn}
+                            onClick={() => document.getElementById("chat-media-upload")?.click()}
+                        >
+                            <Icon icon={Add20Filled} />
+                        </button>
                         <DropdownMenu>
                             <DropdownMenuTrigger asChild>
-                                <button
-                                    className={cn(
-                                        "inline-flex size-9 shrink-0 items-center justify-center p-0",
-                                        "text-text-muted hover:text-text-primary",
-                                        "rounded-full bg-panel-hover hover:bg-panel-active",
-                                    )}
-                                    aria-label="Add"
+                                <Button
+                                    variant="ghost"
+                                    size="xs"
                                     disabled={needsSignIn}
+                                    className={cn(
+                                        "group/permission h-8 min-w-0 px-2 font-normal hover:bg-transparent",
+                                        runMode === "always"
+                                            ? "text-warning hover:text-warning"
+                                            : "text-text-muted hover:text-text-primary",
+                                    )}
+                                    aria-label={permissionLabel(runMode)}
                                 >
-                                    <Icon icon={Add20Filled} />
-                                </button>
+                                    <span className="text-sm">{permissionLabel(runMode)}</span>
+                                    <SlideChevron group="permission" />
+                                </Button>
                             </DropdownMenuTrigger>
-                            <DropdownMenuContent align="start" className="w-66">
-                                <DropdownMenuSub>
-                                    <DropdownMenuSubTrigger>
-                                        <Icon icon={Shield20Regular} />
-                                        Permission
-                                    </DropdownMenuSubTrigger>
-                                    <DropdownMenuSubContent className="w-52">
-                                        {([
-                                            ["ask", "Ask every time"],
-                                            ["auto", "Auto"],
-                                            ["always", "Run everything"],
-                                        ] as const).map(([id, label]) => (
-                                            <DropdownMenuItem key={id} onClick={() => setRunMode(id)}>
-                                                <span className="min-w-0 flex-1">{label}</span>
-                                                {runMode === id ? <Icon icon={Checkmark20Regular} /> : null}
-                                            </DropdownMenuItem>
-                                        ))}
-                                        <DropdownMenuItem
-                                            onClick={() => {
-                                                void import("@/lib/window/open-settings").then(({ openSettingsWindow }) =>
-                                                    openSettingsWindow({ category: "ai" }),
-                                                );
-                                            }}
-                                        >
-                                            Global setting
-                                        </DropdownMenuItem>
-                                    </DropdownMenuSubContent>
-                                </DropdownMenuSub>
+                            <DropdownMenuContent align="start" side="top" className="w-120 p-1.5">
+                                <div className="flex items-center justify-between gap-3 px-2 py-1.5">
+                                    <span className="text-sm text-text-primary">How should Shape actions be approved?</span>
+                                    <button
+                                        type="button"
+                                        className="shrink-0 text-xs text-text-muted underline-offset-2 hover:text-text-primary hover:underline"
+                                        onClick={() => {
+                                            void import("@/lib/window/open-settings").then(({ openSettingsWindow }) =>
+                                                openSettingsWindow({ category: "ai" }),
+                                            );
+                                        }}
+                                    >
+                                        Learn more
+                                    </button>
+                                </div>
+                                {PERMISSION_OPTIONS.map((option) => (
+                                    <DropdownMenuItem
+                                        key={option.id}
+                                        onClick={() => setRunMode(option.id)}
+                                        className="items-start py-1.5"
+                                    >
+                                        <span className="min-w-0 flex-1">
+                                            <span
+                                                className={cn(
+                                                    "block text-sm",
+                                                    option.id === "always" ? "text-warning" : "text-text-primary",
+                                                )}
+                                            >
+                                                {option.label}
+                                            </span>
+                                            <span className="mt-0.5 block text-xs leading-snug text-text-muted">
+                                                {option.description}
+                                            </span>
+                                        </span>
+                                        {runMode === option.id ? <Icon icon={Checkmark20Regular} className="mt-0.5" /> : null}
+                                    </DropdownMenuItem>
+                                ))}
                                 <DropdownMenuItem
-                                    onClick={() => document.getElementById("chat-media-upload")?.click()}
+                                    onClick={() => {
+                                        void import("@/lib/window/open-settings").then(({ openSettingsWindow }) =>
+                                            openSettingsWindow({ category: "ai" }),
+                                        );
+                                    }}
+                                    className="items-start py-1.5"
                                 >
-                                    Upload photos & files
+                                    <span className="min-w-0 flex-1">
+                                        <span className="block text-sm text-text-primary">Custom</span>
+                                        <span className="mt-0.5 block text-xs leading-snug text-text-muted">
+                                            Uses permissions defined in settings.
+                                        </span>
+                                    </span>
                                 </DropdownMenuItem>
-                                {talkSurface ? null : (
-                                <DropdownMenuItem
-                                    onClick={() => document.getElementById("chat-folder-upload")?.click()}
-                                >
-                                    Attach folder
-                                </DropdownMenuItem>
-                                )}
-                                <DropdownMenuSub>
-                                    <DropdownMenuSubTrigger>
-                                        <Icon icon={DocumentEdit24Regular} />
-                                        Skills
-                                    </DropdownMenuSubTrigger>
-                                    <DropdownMenuSubContent className="w-56">
-                                        {skills.length === 0 ? (
-                                            <DropdownMenuItem disabled>No skills yet</DropdownMenuItem>
-                                        ) : (
-                                            skills.map((skill) => (
-                                                <DropdownMenuItem
-                                                    key={skill.id}
-                                                    onClick={() =>
-                                                        appendToken(
-                                                            formatMentionToken({
-                                                                kind: "skill",
-                                                                id: skill.id,
-                                                                path: skill.id,
-                                                                label: skill.name,
-                                                            }),
-                                                        )
-                                                    }
-                                                >
-                                                    <Icon icon={DocumentText20Regular} />
-                                                    <span className="min-w-0 flex-1 truncate">{skill.name}</span>
-                                                </DropdownMenuItem>
-                                            ))
-                                        )}
-                                    </DropdownMenuSubContent>
-                                </DropdownMenuSub>
                             </DropdownMenuContent>
                         </DropdownMenu>
+                        <div className="flex-1" />
                         {!talkSurface && (
                         <div className="flex min-w-0 items-center">
                         <DropdownMenu
@@ -482,9 +495,14 @@ export function ComposerSurface(props: SurfaceProps) {
                                     </div>
                                 </Button>
                             </DropdownMenuTrigger>
-                            <DropdownMenuContent align="end" className="w-70">
+                            <DropdownMenuContent
+                                align="end"
+                                className="w-70"
+                                menuClassName="max-h-[min(28rem,var(--radix-dropdown-menu-content-available-height,80vh))]"
+                            >
                                         <SearchInput
                                             borderless
+                                            hideIcon
                                             placeholder="Search models"
                                             autoFocus
                                             value={modelQuery}
@@ -493,23 +511,23 @@ export function ComposerSurface(props: SurfaceProps) {
                                             onKeyUp={(e) => e.stopPropagation()}
                                             onPointerDown={(e) => e.stopPropagation()}
                                         />
-                                        <div className="custom-scrollbar max-h-[280px] overflow-y-auto">
+                                        <div className="custom-scrollbar max-h-[22rem] overflow-y-auto">
                                             {multiSelectModels ? (
                                                 <div className="px-2.5 py-1.5 text-xs text-text-muted">
                                                     Orchestrator uses the primary model. Extra picks become the worker pool.
                                                 </div>
                                             ) : null}
-                                            {providerOrder.map((provider) => {
-                                                const providerModels = MODELS.filter(
-                                                    (m) => m.provider === provider && modelMatches(m),
+                                            {(["Free", "Paid"] as const).map((group) => {
+                                                const groupModels = MODELS.filter(
+                                                    (m) => modelMatches(m) && (group === "Free" ? isIncludedModel(m) : !isIncludedModel(m)),
                                                 );
-                                                if (providerModels.length === 0) return null;
+                                                if (groupModels.length === 0) return null;
                                                 return (
-                                                    <div key={provider}>
+                                                    <div key={group}>
                                                         <DropdownMenuLabel className="text-xs font-regular text-text-muted">
-                                                            {provider}
+                                                            {group}
                                                         </DropdownMenuLabel>
-                                                        {providerModels.map((m) => {
+                                                        {groupModels.map((m) => {
                                                             const allowed =
                                                                 Boolean(shapeAuth.loggedIn && !shapeAuth.offline) &&
                                                                 (isCatalogModelAllowed(m.id) || isApiModel(m));
@@ -522,6 +540,7 @@ export function ComposerSurface(props: SurfaceProps) {
                                                                         key={m.id}
                                                                         checked={inPool}
                                                                         disabled={!allowed}
+                                                                        className="py-2"
                                                                         onCheckedChange={(checked) => {
                                                                             if (!allowed) return;
                                                                             if (checked) {
@@ -543,10 +562,7 @@ export function ComposerSurface(props: SurfaceProps) {
                                                                             }
                                                                         }}
                                                                     >
-                                                                        <span className="flex min-w-0 items-center gap-1.5">
-                                                                            {providerIcon(m.id, 18)}
-                                                                            <span className="truncate">{m.name}</span>
-                                                                        </span>
+                                                                        <span className="truncate">{m.name}</span>
                                                                     </DropdownMenuCheckboxItem>
                                                                 );
                                                             }
@@ -608,7 +624,6 @@ export function ComposerSurface(props: SurfaceProps) {
                         </DropdownMenu>
                         </div>
                         )}
-                        <div className="flex-1" />
                         {(() => {
                             const sendButton = (
                         <button
@@ -639,7 +654,7 @@ export function ComposerSurface(props: SurfaceProps) {
                             }
                         >
                             {tightening ? (
-                                <AgentSnake size={16} />
+                                <AgentSnake />
                             ) : isLoading && !inputValue.trim() ? (
                                 <span role="status" aria-label="Generating" className="imsg-typing imsg-typing-sm text-text-primary">
                                     <span />
@@ -669,15 +684,6 @@ export function ComposerSurface(props: SurfaceProps) {
                 {talkSurface ? null : (
                         <EdgeFadeRow className="order-first justify-between">
                         <div className="flex min-w-0 items-center gap-1.5">
-                            {pendingEdits.length > 0 && !project_path ? (
-                                <PendingEditsPanel
-                                    edits={pendingEdits}
-                                    onAcceptAll={onAcceptAllEdits ?? (() => {})}
-                                    onRejectAll={onRejectAllEdits ?? (() => {})}
-                                    onAccept={onAcceptEdit}
-                                    onReject={onRejectEdit}
-                                />
-                            ) : null}
                             {hasQueue ? (
                                 <QueuedMessagesPanel
                                     items={queuedMessages}

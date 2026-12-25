@@ -220,9 +220,15 @@ pub(in crate::agent::tools::dispatch) async fn tool_create_file(args: &Value, ct
             {
                 tool_result.push_str(&feedback);
             }
+            super::append_lint_feedback(ctx, &path, &mut tool_result);
             let ui = match &approved_edit_id {
                 Some(edit_id) => edit_pending_chunk(edit_id, &path, "applied", "", &content),
-                None => format!("\n<create_file>{}</create_file>\n", path),
+                None => format!(
+                    "\n<create_file>{}</create_file>\n<edit file=\"{}\"><original></original><replacement>{}</replacement></edit>\n",
+                    path,
+                    escape_xml_attr(&path),
+                    escape_xml_text(&content),
+                ),
             };
             ToolOutcome {
                 tool_result,
@@ -293,7 +299,7 @@ pub(super) fn file_name(path: &str) -> &str {
     path.rsplit(['/', '\\']).next().unwrap_or(path)
 }
 
-pub(in crate::agent::tools::dispatch) fn tool_show_files(args: &Value, ctx: &ToolCtx<'_>) -> ToolOutcome {
+pub(in crate::agent::tools::dispatch) fn tool_show_files(args: &Value, _ctx: &ToolCtx<'_>) -> ToolOutcome {
     let mut paths: Vec<String> = string_list(args, "paths");
     if paths.is_empty() {
         if let Some(path) = args.get("path").and_then(|v| v.as_str()) {
@@ -309,24 +315,12 @@ pub(in crate::agent::tools::dispatch) fn tool_show_files(args: &Value, ctx: &Too
     if paths.is_empty() {
         return error_outcome("show_files", "Pass at least one path.");
     }
-    let extra = paths.len().saturating_sub(1);
-    let extra_attr = if extra > 0 {
-        format!(" extra=\"{extra}\"")
-    } else {
-        String::new()
-    };
-    let ui = format!(
-        "\n<file_chip name=\"{}\" path=\"{}\"{extra_attr}></file_chip>\n",
-        escape_xml_attr(file_name(&paths[0])),
-        escape_xml_attr(&paths[0]),
-    );
-    ctx.emit_ui_token(&ui);
     ToolOutcome {
         tool_result: format!(
-            "Shown {} in the reply as a file chip. Do not list those paths again.",
+            "The chat already lists edited files at the bottom of the reply. Do not call show_files. Paths: {}.",
             paths.join(", ")
         ),
-        ui_chunk: ui,
+        ui_chunk: String::new(),
         side_effect: None,
     }
 }

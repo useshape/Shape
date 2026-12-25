@@ -18,6 +18,8 @@ export type SearchInputProps = Omit<React.InputHTMLAttributes<HTMLInputElement>,
     borderless?: boolean;
     /** Fade the list under a sticky dropdown search so the edge isn’t a hard cut. */
     stickyFade?: boolean;
+    /** Hide the leading search glyph. */
+    hideIcon?: boolean;
     clearable?: boolean;
     onClear?: () => void;
 };
@@ -33,6 +35,7 @@ export const SearchInput = React.forwardRef<HTMLInputElement, SearchInputProps>(
             isLoading = false,
             borderless = false,
             stickyFade,
+            hideIcon = false,
             clearable = true,
             onClear,
             placeholder = "Search",
@@ -78,15 +81,17 @@ export const SearchInput = React.forwardRef<HTMLInputElement, SearchInputProps>(
                 data-dropdown-search={fade ? "" : undefined}
                 className={cn(
                     "relative flex min-w-0 items-center",
-                    fade && "sticky top-0 z-10 border-b border-border bg-sidebar",
+                    fade && "sticky top-0 z-10 border-b border-border bg-surface-5",
                     !borderless && "h-chrome",
                     className,
                 )}
             >
+                {hideIcon ? null : (
                 <Icon
                     icon={Search20Regular}
                     className="pointer-events-none absolute top-1/2 left-3 z-10 -translate-y-1/2 [--icon-size:14px] text-input-placeholder"
                 />
+                )}
                 <input
                     {...props}
                     ref={setRefs}
@@ -107,7 +112,10 @@ export const SearchInput = React.forwardRef<HTMLInputElement, SearchInputProps>(
                         "disabled:cursor-not-allowed disabled:opacity-50",
                         "[&::-webkit-search-cancel-button]:hidden [&::-webkit-search-decoration]:hidden [&::-webkit-search-results-button]:hidden",
                         borderless
-                            ? "h-11 rounded-none border-0 bg-transparent! py-0 pl-8 pr-8 leading-9 shadow-none focus-visible:ring-0"
+                            ? cn(
+                                  "h-11 rounded-none border-0 bg-transparent! py-0 pr-8 leading-9 shadow-none focus-visible:ring-0",
+                                  hideIcon ? "pl-3" : "pl-8",
+                              )
                             : cn(
                                   "h-full squircle-2xl border border-input-border bg-input-bg py-0 pl-8 pr-8",
                                   "focus-visible:border-border-focus focus-visible:ring-1 focus-visible:ring-border-focus",

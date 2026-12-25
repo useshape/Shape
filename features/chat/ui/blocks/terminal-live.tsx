@@ -228,9 +228,9 @@ export function LiveTerminalOutput({
 }
 
 const AUTO_RUN_OPTIONS: Array<{ value: AutoRunModeSetting; label: string; description: string }> = [
-    { value: "ask", label: "Ask every time", description: "Approve each command before it runs." },
-    { value: "auto", label: "Auto-review", description: "Run commands Auto-review marks as safe." },
-    { value: "always", label: "Run everything", description: "Run all commands without asking." },
+    { value: "ask", label: "Ask for approval", description: "Always ask before editing files and running commands." },
+    { value: "auto", label: "Approve for me", description: "Only ask for actions detected as potentially unsafe." },
+    { value: "always", label: "Full access", description: "Unrestricted access to files and commands on this computer." },
 ];
 
 function commandSummary(command: string, max = 56): string {
@@ -372,7 +372,7 @@ function AutoRunModePicker({ disabled }: { disabled?: boolean }) {
                     aria-label="Approval mode for future agent commands"
                 >
                     {AUTO_RUN_OPTIONS.find((o) => o.value === settings.ai.autoRunMode)?.label
-                        ?? "Ask every time"}
+                        ?? "Ask for approval"}
                     <Icon icon={ChevronDown20Regular} className="opacity-70" />
                 </Button>
             </DropdownMenuTrigger>

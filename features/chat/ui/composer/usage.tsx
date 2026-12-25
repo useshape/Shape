@@ -79,6 +79,9 @@ export function ContextUsageButton() {
         || (stats?.inputTokens ?? 0) + (stats?.outputTokens ?? 0);
     const percent = limit > 0 ? Math.min(100, Math.round((used / limit) * 100)) : 0;
     const label = limit > 0 ? `${percent}% of context used` : "Context";
+    if (!hasContextWindowData(breakdown, stats?.inputTokens, stats?.outputTokens)) {
+        return null;
+    }
 
     return (
         <Tooltip
@@ -96,10 +99,10 @@ export function ContextUsageButton() {
             className="w-72 max-w-[min(320px,calc(100vw-24px))] p-3"
         >
             <span
-                className="flex h-7 shrink-0 items-center rounded-md px-1 text-text-muted"
+                className="flex size-8 shrink-0 items-center justify-center rounded-full text-text-muted"
                 aria-label={label}
             >
-                <UsageRing percent={percent} size={16} warn={percent >= 90} title={label} />
+                <UsageRing percent={percent} size={18} warn={percent >= 90} title={label} />
             </span>
         </Tooltip>
     );

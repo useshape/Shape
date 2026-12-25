@@ -55,6 +55,8 @@ function parseArgs(argv) {
     focus: false,
     plain: false,
     tools: false,
+    openrouter: false,
+    help: false,
   };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
@@ -67,9 +69,29 @@ function parseArgs(argv) {
     else if (arg === "--focus") out.focus = true;
     else if (arg === "--tools") out.tools = true;
     else if (arg === "--plain") out.plain = true;
+    else if (arg === "--openrouter") out.openrouter = true;
+    else if (arg === "--help" || arg === "-h") out.help = true;
     else if (!arg.startsWith("-")) out.prompt = out.prompt ? `${out.prompt} ${arg}` : arg;
   }
   return out;
+}
+
+function printHelp() {
+  console.error(`Shape validation harness
+
+Usage:
+  npm run validate:prompt -- --focus
+  npm run validate:prompt -- --tools --ids read-note,list-folder
+
+Flags:
+  --focus          simple and small edit checks
+  --tools          one prompt per tool
+  --ids a,b        run only these prompt ids
+  --limit N        first N prompts
+  --openrouter     use OPENROUTER_API_KEY when Shape Auto quota is exhausted
+  --plain          no live progress bar
+  --login          refresh the saved access token
+`);
 }
 
 async function loadIndex() {
@@ -100,7 +122,29 @@ async function selectedPrompts(args) {
   let items = index;
   if (args.ids?.length) {
     const want = new Set(args.ids);
-    items = index.filter((item) => want.has(item.id));
+    const pools = [index];
+    if (!args.tools && !args.focus) {
+      pools.push(
+        JSON.parse(await readFile(path.join(HERE, "prompts", "tools.json"), "utf8")),
+        JSON.parse(await readFile(path.join(HERE, "prompts", "focus.json"), "utf8")),
+      );
+    } else {
+      pools.push(
+        JSON.parse(await readFile(path.join(HERE, "prompts", "index.json"), "utf8")),
+        JSON.parse(await readFile(path.join(HERE, "prompts", "tools.json"), "utf8")),
+        JSON.parse(await readFile(path.join(HERE, "prompts", "focus.json"), "utf8")),
+      );
+    }
+    const seen = new Set();
+    items = [];
+    for (const pool of pools) {
+      for (const item of pool) {
+        if (want.has(item.id) && !seen.has(item.id)) {
+          seen.add(item.id);
+          items.push(item);
+        }
+      }
+    }
   }
   if (args.excludeHoldout) {
     const holdout = JSON.parse(await readFile(path.join(HERE, "prompts", "holdout.json"), "utf8"));
@@ -230,6 +274,10 @@ function runCargo(env, { plain }) {
 }
 
 const args = parseArgs(process.argv.slice(2));
+if (args.help) {
+  printHelp();
+  process.exit(0);
+}
 const session = await resolveToken({ forceLogin: args.login });
 if (args.login && !args.prompt && args.files.length === 0 && !args.ids && args.limit == null) {
   process.exit(0);
@@ -241,10 +289,19 @@ if (!prompts.length) {
   process.exit(2);
 }
 const secret = await buildSecret();
-if (!secret) {
+if (!secret && !args.openrouter) {
   console.error(
     "No SHAPE_CLOUD_BUILD_SECRET found. Cloud AI rejects unsigned debug builds.",
   );
+  process.exit(2);
+}
+const openrouterKey = args.openrouter
+  ? process.env.OPENROUTER_API_KEY?.trim() ||
+    (await envFileValue(path.join(REPO_ROOT, "website", ".env"), "OPENROUTER_API_KEY")) ||
+    (await envFileValue(path.join(REPO_ROOT, "server", ".env"), "OPENROUTER_API_KEY"))
+  : null;
+if (args.openrouter && !openrouterKey) {
+  console.error("No OPENROUTER_API_KEY found for --openrouter.");
   process.exit(2);
 }
 
@@ -346,11 +403,13 @@ const code = await runCargo(
   {
     ...process.env,
     NEXT_PUBLIC_SHAPE_WEBSITE_URL: API_BASE,
-    SHAPE_ACCESS_TOKEN: session.accessToken,
-    SHAPE_CLOUD_BUILD_SECRET: secret,
+    SHAPE_ACCESS_TOKEN: args.openrouter ? "" : session.accessToken,
+    SHAPE_CLOUD_BUILD_SECRET: secret || "",
     SHAPE_PROMPT_MANIFEST: manifestPath,
     SHAPE_VALIDATION_JAIL: jail,
     SHAPE_SUITE_SUMMARY: suitePath,
+    SHAPE_VALIDATION_OPENROUTER: args.openrouter ? "1" : "0",
+    ...(openrouterKey ? { OPENROUTER_API_KEY: openrouterKey } : {}),
   },
   { plain: args.plain },
 );

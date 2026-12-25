@@ -474,6 +474,18 @@ export function useChatSession() {
                 });
                 stepsByFile.set(e.file, list);
             });
+
+            chunks.forEach((c, chunkIdx) => {
+                if (c.type !== "create_file") return;
+                const file = (c.content || "").trim();
+                if (!file || stepsByFile.has(file)) return;
+                stepsByFile.set(file, [{
+                    id: `msg-${msgIdx}-create-${chunkIdx}-${file}`,
+                    file,
+                    original: "",
+                    replacement: "",
+                }]);
+            });
         });
 
         const edits: Pending[] = [];

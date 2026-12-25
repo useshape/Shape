@@ -4,7 +4,6 @@ import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 
 import dynamic from "next/dynamic";
 import { ChevronDown20Regular } from "@fluentui/react-icons/headless/svg/chevron-down";
 import { ChevronRight20Regular } from "@fluentui/react-icons/headless/svg/chevron-right";
-import { Checkmark20Regular } from "@fluentui/react-icons/headless/svg/checkmark";
 import { Icon } from "@/components/ui/icon";
 import { FileIcon } from "@/components/ui/file-icon";
 import { Checkmark } from "@/components/ui/checkmark";
@@ -13,13 +12,6 @@ import { commands, type GitFileParams } from "@/lib/backend";
 import type { ReviewEdit } from "./review-store";
 import { discoverGitRepos, pickDefaultRepo } from "@/lib/git/repos";
 import { notify } from "@/features/notifications";
-import {
-    DropdownMenu,
-    DropdownMenuContent,
-    DropdownMenuTrigger,
-} from "@/components/ui/dropdown";
-import { cn } from "@/lib/utils";
-import { CommitMenu } from "./commit-menu";
 import { getReviewSnapshot, subscribeReview } from "./review-store";
 
 const ChangeDiff = dynamic(
@@ -48,14 +40,11 @@ export function ChangesRail({ projectPath }: { projectPath: string }) {
     const review = useSyncExternalStore(subscribeReview, getReviewSnapshot, getReviewSnapshot);
     const edits = review.edits;
     const [repo, setRepo] = useState<string | null>(null);
-    const [branch, setBranch] = useState("");
-    const [branches, setBranches] = useState<string[]>([]);
     const [files, setFiles] = useState<GitFileParams[]>([]);
     const [query, setQuery] = useState("");
     const [openKey, setOpenKey] = useState<string | null>(null);
     const [patch, setPatch] = useState("");
     const [patchKey, setPatchKey] = useState<string | null>(null);
-    const [composing, setComposing] = useState(false);
 
     const refresh = useCallback(async () => {
         try {
@@ -64,18 +53,9 @@ export function ChangesRail({ projectPath }: { projectPath: string }) {
             setRepo(path);
             if (!path) {
                 setFiles([]);
-                setBranch("");
-                setBranches([]);
                 return;
             }
-            const [list, current, names] = await Promise.all([
-                commands.gitStatus(path),
-                commands.gitCurrentBranch(path).catch(() => ""),
-                commands.gitBranches(path).catch(() => [] as string[]),
-            ]);
-            setFiles(list);
-            setBranch(current || "");
-            setBranches(names);
+            setFiles(await commands.gitStatus(path));
         } catch {
             setRepo(null);
             setFiles([]);
@@ -132,6 +112,7 @@ export function ChangesRail({ projectPath }: { projectPath: string }) {
     }, [files, edits, query]);
 
     const added = rows.reduce((sum, row) => sum + row.add, 0);
+    const reviewIds = edits.map((edit) => edit.id);
 
     useEffect(() => {
         if (!openKey || !repo) return;
@@ -177,66 +158,29 @@ export function ChangesRail({ projectPath }: { projectPath: string }) {
         }
     };
 
-    const switchBranch = async (name: string) => {
-        if (!repo || name === branch) return;
-        try {
-            await commands.gitSwitchBranch(repo, name);
-            window.dispatchEvent(new Event("shape-git-refresh"));
-        } catch (err) {
-            notify.gitError(err);
-        }
-    };
-
     return (
         <div className="flex h-full min-h-0 flex-col bg-panel">
             <div className="flex shrink-0 items-center gap-2 px-3 py-2">
-                {composing ? null : (
-                    <>
-                        <span className="text-sm text-text-primary">Uncommitted</span>
-                        {added > 0 ? <span className="tabular-nums text-sm text-success">+{added}</span> : null}
-                        <DropdownMenu>
-                            <DropdownMenuTrigger asChild>
-                                <button
-                                    type="button"
-                                    className="flex h-8 items-center gap-1 rounded-full border border-border/20 bg-surface-5 px-3 text-sm text-text-primary"
-                                >
-                                    <span className="max-w-28 truncate">{branch || "Branch"}</span>
-                                    <Icon icon={ChevronDown20Regular} className="icon-sm text-text-muted" />
-                                </button>
-                            </DropdownMenuTrigger>
-                            <DropdownMenuContent align="start" className="min-w-64 p-1">
-                                {(branches.length > 0 ? branches : branch ? [branch] : []).map((name) => (
-                                    <button
-                                        key={name}
-                                        type="button"
-                                        className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left hover:bg-panel-hover"
-                                        onClick={() => void switchBranch(name)}
-                                    >
-                                        <span className="min-w-0 flex-1">
-                                            <span className="block truncate text-sm text-text-primary">{name}</span>
-                                            <span className="block text-xs text-text-muted">
-                                                {name === branch ? "Checked out" : "Switch"}
-                                            </span>
-                                        </span>
-                                        {name === branch ? <Icon icon={Checkmark20Regular} className="text-text-primary" /> : null}
-                                    </button>
-                                ))}
-                            </DropdownMenuContent>
-                        </DropdownMenu>
-                    </>
-                )}
-                <div className={cn("flex min-w-0 items-center gap-1", composing ? "w-full flex-1" : "ml-auto")}>
-                <CommitMenu
-                    projectPath={projectPath}
-                    edits={edits}
-                    label="Commit Changes"
-                    onComposingChange={setComposing}
-                    onAcceptAll={() => getReviewSnapshot().onAcceptAll?.()}
-                    onRejectAll={() => getReviewSnapshot().onRejectAll?.()}
-                    onAccept={(id) => getReviewSnapshot().onAccept?.(id)}
-                    onReject={(id) => getReviewSnapshot().onReject?.(id)}
-                />
-                </div>
+                <span className="text-sm text-text-primary">Files</span>
+                {added > 0 ? <span className="tabular-nums text-sm text-success">+{added}</span> : null}
+                {reviewIds.length > 0 ? (
+                    <div className="ml-auto flex items-center gap-1">
+                        <button
+                            type="button"
+                            className="rounded-md px-2 py-1 text-sm text-text-muted hover:bg-panel-hover hover:text-text-primary"
+                            onClick={() => getReviewSnapshot().onRejectAll?.()}
+                        >
+                            Undo
+                        </button>
+                        <button
+                            type="button"
+                            className="rounded-md px-2 py-1 text-sm text-text-muted hover:bg-panel-hover hover:text-text-primary"
+                            onClick={() => getReviewSnapshot().onAcceptAll?.()}
+                        >
+                            Keep
+                        </button>
+                    </div>
+                ) : null}
             </div>
             <div className="px-3 pb-2">
                 <div className="flex h-9 items-center rounded-full border border-border/20 bg-surface-5 px-3">
@@ -281,6 +225,24 @@ export function ChangesRail({ projectPath }: { projectPath: string }) {
                                     {row.add > 0 ? <span className="shrink-0 tabular-nums text-success">+{row.add}</span> : null}
                                     {row.del > 0 ? <span className="shrink-0 tabular-nums text-error">-{row.del}</span> : null}
                                     <span className="shrink-0 text-text-muted">{row.status}</span>
+                                    {row.edit ? (
+                                        <>
+                                            <button
+                                                type="button"
+                                                className="shrink-0 rounded-md px-1.5 py-0.5 text-xs text-text-muted hover:bg-panel-hover hover:text-text-primary"
+                                                onClick={() => getReviewSnapshot().onReject?.(row.edit!.id)}
+                                            >
+                                                Undo
+                                            </button>
+                                            <button
+                                                type="button"
+                                                className="shrink-0 rounded-md px-1.5 py-0.5 text-xs text-text-muted hover:bg-panel-hover hover:text-text-primary"
+                                                onClick={() => getReviewSnapshot().onAccept?.(row.edit!.id)}
+                                            >
+                                                Keep
+                                            </button>
+                                        </>
+                                    ) : null}
                                 </div>
                                 {open ? (
                                     <div className="border-t border-border-subtle">

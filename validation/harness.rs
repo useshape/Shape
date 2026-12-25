@@ -88,6 +88,9 @@ impl Capture {
 }
 
 fn access_token() -> Result<String, String> {
+    if env_flag("SHAPE_VALIDATION_OPENROUTER", false) {
+        return Ok(String::new());
+    }
     std::env::var("SHAPE_ACCESS_TOKEN")
         .map(|s| s.trim().to_string())
         .ok()
@@ -537,7 +540,7 @@ pub async fn run(app: AppHandle) -> i32 {
         let wall = Instant::now();
         let timed = tokio::time::timeout(
             validation_timeout(),
-            send_one(&app, &token, prompt, &model),
+            send_one(&app, &token, prompt.clone(), &model),
         )
         .await;
         let wall_ms = elapsed_ms(wall);
@@ -593,9 +596,10 @@ pub async fn run(app: AppHandle) -> i32 {
             "firstTokenMs": snap.first_token_ms,
             "timeMs": stats.get("timeMs"),
             "tokens": stats.get("tokens"),
-            "inputTokens": stats.get("inputTokens"),
-            "outputTokens": stats.get("outputTokens"),
-            "model": snap.complete.get("model"),
+            "inputTokens": stats.get("inputTokens").cloned().unwrap_or(json!(0)),
+            "outputTokens": stats.get("outputTokens").cloned().unwrap_or(json!(0)),
+            "loopCount": stats.get("loopCount"),
+            "model": snap.complete.get("model").cloned().unwrap_or(json!(model)),
             "tools": serialize_tools(&capture.lock().ok().map(|g| g.tools.clone()).unwrap_or_default(), wall_ms),
             "wroteFiles": wrote_files,
             "files": files,
@@ -644,7 +648,10 @@ pub async fn run(app: AppHandle) -> i32 {
     if let Some(out) = std::env::var("SHAPE_SUITE_SUMMARY").ok().filter(|s| !s.is_empty()) {
         let _ = std::fs::write(
             out,
-            serde_json::to_string_pretty(&json!({ "failed": failed, "jobs": suite })).unwrap_or_default(),
+            serde_json::to_string_pretty(&json!({
+                "failed": failed,
+                "jobs": suite
+            })).unwrap_or_default(),
         );
     }
 

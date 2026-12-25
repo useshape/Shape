@@ -306,7 +306,7 @@ export function AgentLayout({ children }: { children: React.ReactNode }) {
                 persistWorkspace(true);
                 return;
             }
-            if (["preview", "browser", "source", "graph", "git", "prs", "pulls", "agents"].includes(tabId)) {
+            if (["preview", "browser", "source", "graph", "git", "prs", "pulls", "agents", "changes", "todos"].includes(tabId)) {
                 setOverlay(null);
                 persistWorkspace(true);
             }
@@ -348,7 +348,7 @@ export function AgentLayout({ children }: { children: React.ReactNode }) {
                 persistWorkspace(true);
                 window.setTimeout(() => {
                     window.dispatchEvent(
-                        new CustomEvent("shape-set-active-tab", { detail: "graph" }),
+                        new CustomEvent("shape-set-active-tab", { detail: "changes" }),
                     );
                 }, 80);
                 return;
@@ -364,7 +364,7 @@ export function AgentLayout({ children }: { children: React.ReactNode }) {
         const onPrs = () => {
             setOverlay(null);
             persistWorkspace(true);
-            window.dispatchEvent(new CustomEvent("shape-set-active-tab", { detail: "prs" }));
+            window.dispatchEvent(new CustomEvent("shape-set-active-tab", { detail: "changes" }));
         };
         window.addEventListener("shape-set-active-tab", onTab as EventListener);
         window.addEventListener("shape-layout-toggle", onToggle as EventListener);

@@ -44,9 +44,7 @@ import {
     ContextMenuShortcut,
     ContextMenuTrigger,
 } from "@/components/ui/context";
-import { providerIcon } from "@/lib/ui/provider-icon";
 import { MentionPicker } from "../mentions";
-import { PendingEditsPanel } from "../edits";
 import { composerGhost, composerSpell, loadComposerPrompts, rememberComposerPrompt } from "@/lib/chat/composer-complete";
 import {
     ComposerTasksStrip,
@@ -184,7 +182,6 @@ export const ModelTooltip = ({ model }: { model: ModelInfo }) => {
     return (
         <div className="flex min-w-[220px] max-w-[280px] select-none flex-col gap-1.5 p-3">
             <div className="flex items-center gap-1.5 text-sm font-normal leading-tight text-text-primary">
-                {providerIcon(model.id, 16)}
                 <span className="min-w-0">{model.name}</span>
             </div>
             {model.description ? (
@@ -271,13 +268,12 @@ export const ModelItem = ({
                 }}
                 aria-disabled={disabled || undefined}
                 className={cn(
-                    "flex items-center cursor-pointer w-full",
+                    "flex items-center cursor-pointer w-full py-2",
                     isSelected && "bg-panel-hover",
                     disabled && "opacity-40 cursor-not-allowed",
                 )}
             >
                 <div className="flex items-center gap-1.5 w-full">
-                    {providerIcon(model.id, 16)}
                     <span className="flex-1 font-regular text-sm text-text-primary group-hover:text-text-primary transition-colors">
                         {model.name}
                     </span>

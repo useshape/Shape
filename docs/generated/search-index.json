@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "builtAt": "2026-09-25T22:21:14.477Z",
+  "builtAt": "2026-12-24T06:49:18.523Z",
   "pages": [
     {
       "slug": [
@@ -8,23 +8,23 @@
         "quickstart"
       ],
       "title": "Quickstart",
-      "description": "Open a folder and make one change.",
+      "description": "Install Shape, open a folder, and send one task.",
       "order": 1,
       "section": "Get Started",
       "href": "/docs/get-started/quickstart",
-      "body": "Download the installer from useshape.org/download, sign in, and open a folder. Ask is a good way to get familiar with the code. Code can make changes and run commands. When a file changes, review the diff and keep or undo it. Larger changes are easier to start in Plan."
+      "body": "Shape is a desktop app. You open a project folder, describe the work in chat, and review the edits before they stay. 1. Go to useshape.org/download. 2. Run the installer. 3. Open Shape from the Start menu. Shape needs Windows 10 or 11, 64 bit. If Windows SmartScreen appears, choose More info , then Run anyway . Sign in with the account you use for chat and billing. You can still open files without signing in. You cannot send a message until you do. If the browser window never comes back to the app, close it, sign out from Help , and sign in again. See troubleshooting. Use Open folder (or Ctrl+K then Ctrl+O ) and pick the project you want to work on. Shape stays in that folder until you open a different one. Chat, search, and Git all run against this folder. Open the repo root, not a nested package, unless you only want that package in context. Type in the composer at the bottom of chat. Start small so you can see how Shape edits files. Examples that work well: “Rename the primary button on the home page to Get started.” “Explain app/page.tsx in a few sentences.” “Add a loading state to the settings save button.” Press Enter to send. Shape reads the project, answers in the thread, and may edit files. Type @ and pick a file. That file is attached to the message. Use this when you already know which file matters, instead of hoping Shape finds it. Type / to run a saved prompt. See slash commands. When Shape edits a file, the diff shows in the thread. Keep the change if it matches what you asked. Skip it if it is wrong or too broad. Ask a follow up if it is close. Nothing is committed for you. When you want a commit, see Commits. The composer has a mode switch. Use Code for edits. Use Ask when you only want an explanation. Use Plan for a larger change. Use Review when something is broken. Details are on Agent. Check the plan and remaining credits on Billing. Free includes Auto only. Paid plans can pick a named model. See Models."
     },
     {
       "slug": [
         "get-started",
         "models"
       ],
-      "title": "Models and credits",
-      "description": "Plans, and what a named model costs.",
+      "title": "Models",
+      "description": "Auto is included. Named models spend credits on a paid plan.",
       "order": 2,
       "section": "Get Started",
       "href": "/docs/get-started/models",
-      "body": "Auto is included on every plan. A named model spends credits. Unused lasts up to 1 year. Usage is on the usage page. Plan Price Credits / month Models Free $0 Auto only Auto Plus $15 450 Auto and every model below Pro $50 1,500 Auto and every model below Max $150 4,500 Auto and every model below Rates are credits per million tokens. Model Provider Input Cache read Output Context Plan Claude Opus 5 Anthropic 350 35 1,750 1M Plus+ Claude Sonnet 5 Anthropic 210 21 1,050 1M Plus+ Claude Sonnet 4.6 Anthropic 210 21 1,050 200K Plus+ GPT 5.6 Sol OpenAI 350 35 2,100 1M Plus+ GPT 5.5 OpenAI 350 35 2,100 1M Plus+ GPT 5.4 OpenAI 175 17.5 1,050 200K Plus+ Gemini 3.1 Pro Google 140 14 840 2M Plus+ Grok 4.3 xAI 140 70 700 128K Plus+ DeepSeek V3.2 DeepSeek 35 17.5 140 128K Plus+"
+      "body": "Every message uses a model. You pick it from the model menu in chat. Auto is included on every plan, including Free. Use it unless you have a reason to pick a named model. Auto is the default. Leave it there for most work. Paid plans can pick a named model (Claude, GPT, Gemini, Grok, and others in the catalog). Named models spend credits. Harder tasks and longer threads spend more. If a named model is greyed out, the current plan does not include it. Change the plan on Billing. Plan Price What you get Free $0 Auto Plus $15 / month Auto and named models, 450 credits Pro $50 / month Auto and named models, 1,800 credits Max $150 / month Auto and named models, 5,800 credits Change your plan on Billing. Usage is on the same page. Everyday edits: Auto. A large refactor or a long plan: a named model on a paid plan. You are out of credits: Auto still runs while the Auto pool has quota. If send fails, wait for the reset or change plan. A credit is not one message. One turn can spend a fraction of a credit or several, depending on how much context and work the model does. The usage graph on the dashboard shows credits over recent days."
     },
     {
       "slug": [
@@ -32,11 +32,11 @@
         "overview"
       ],
       "title": "Agent",
-      "description": "Chat with the project and let it do the work.",
+      "description": "Chat with the open folder. Shape reads, answers, and can edit files.",
       "order": 1,
       "section": "Agent",
       "href": "/docs/agent/overview",
-      "body": "Chat with your project and let it handle the work. Ask is useful for getting familiar with a codebase. Code can make changes and run commands. Plan helps with larger changes. Visual is for UI, and Review is for tracking down a problem and making a small fix. When a file changes, review the diff and keep or undo it. @ adds a file to the message. / runs a slash command."
+      "body": "Chat sits next to your files. You describe the work. Shape reads the open folder, answers in the thread, and can edit files when you ask it to. You stay in control of what is kept. Every edit shows a diff. You still commit with Git when you want a commit. Switch the mode on the composer before you send. The mode applies to that message. Code edits files and can run commands. This is the default for building. Ask answers without changing the project. Use it to read a file, compare options, or explain an error. Plan writes the approach first and waits. See Plan. Visual works on UI. Describe the screen, or pair it with the in app browser. Review looks for a bug and proposes a small fix. See Review. If you send a Code request that is actually a question, Shape may still try to edit. Switch to Ask when you do not want files to move. Type @ and pick a file or folder. That path goes with the message. Use @ when: You already know the file. The name is common ( button.tsx exists in more than one place). You want Shape to stay inside one package of a monorepo. You can attach more than one. Keep the set small. Extra files add noise. Type / to run a slash command. Use this for work you repeat: a commit message, a PR checklist, a test pass. Every file edit shows a diff in the thread. 1. Read the diff. 2. Keep it, skip it, or say what to change. 3. Repeat until the thread is done. Shape does not push to GitHub on its own. See Commits when you want a commit. Start a new chat when the topic changes. A long thread about one bug will confuse a later request about a different feature. Ctrl+Shift+L opens a new chat. Chat can use a connected plugin (GitHub, Slack, Linear, and similar) or a local MCP server. Connect those first, then mention the task in the message."
     },
     {
       "slug": [
@@ -44,11 +44,11 @@
         "plan"
       ],
       "title": "Plan",
-      "description": "Agree on the approach before the project changes.",
+      "description": "Agree on the steps before Shape edits files.",
       "order": 2,
       "section": "Agent",
       "href": "/docs/agent/plan",
-      "body": "Plan writes the approach to .shape/plans/ before it changes the project. Read it, edit it if you want, then continue to build it."
+      "body": "Use Plan when the work is large enough that you want to see the steps first. A rename in one file does not need Plan. A new settings page across several files does. Plan writes the approach into .shape/plans/ and shows it in the thread. It does not start editing until you continue. The plan is a file you can read and change. If a step is wrong, fix it in the thread before you build. 1. Switch the composer to Plan . 2. Describe the change in the same way you would in Code. Include the goal, the files you know about, and anything that must not change. 3. Wait for the plan in the thread. 4. Edit the plan if a step is off. Say which step and why. 5. Continue when you want Shape to build it. If you already know the change is one file, skip Plan and use Code. Good Plan prompts name the outcome and the limits: “Add a password field to account settings. Do not change billing.” “Split the homepage hero into its own component. Keep the current copy.” Weak prompts skip the limit. Shape will fill in the blanks, and you will spend a turn undoing that. Building uses the plan as the checklist. If the implementation drifts, say so in the same thread. Start a new Plan only if the goal itself changed. When the build is done, read the diffs the same way you would after Code. Keep or skip each file. Commit when you are ready. See Commits."
     },
     {
       "slug": [
@@ -56,11 +56,11 @@
         "review"
       ],
       "title": "Review",
-      "description": "Find the problem, then make a small fix.",
+      "description": "Find the cause, then make a small fix.",
       "order": 3,
       "section": "Agent",
       "href": "/docs/agent/review",
-      "body": "Review looks for the cause of a problem, then makes a small fix. Use it for a bug, a regression, or a pass over something that feels risky."
+      "body": "Use Review when something is broken, or when a change feels risky and you want a second look. It is not for rewriting a feature. The Review mark in the composer is the purple mask icon. There is no separate Debug mode. Review looks for the cause first, then proposes a small fix. You still keep or skip the diff. It works best when you give it a signal: A stack trace from the terminal. A failing test name. @ on the file that throws. The last change you made, in one sentence. “It doesn’t work” is not enough. Shape will guess, and the guess is often the wrong file. 1. Switch the composer to Review . 2. Paste the error or point at the file. 3. Read the finding in the thread. It should name the cause, not only restyle the code. 4. Keep the fix if it is small and correct. Skip it if it refactors past the bug. After a multi file change, you can run Review on the same thread and ask it to list what is actually wrong. That still lands as diffs you can keep or skip. Do not use Review as a formatter. If you want tests written, say that in Code . If you want a second pass on a pull request, say which PR. See GitHub."
     },
     {
       "slug": [
@@ -68,11 +68,11 @@
         "browser"
       ],
       "title": "Browser",
-      "description": "Edit the running page. The source updates.",
+      "description": "Change the running page. The source updates with it.",
       "order": 4,
       "section": "Agent",
       "href": "/docs/agent/browser",
-      "body": "Design mode changes the running page and writes those changes into the source. It does not use a model. Visual mode in chat does. Start the dev server and open the local URL. This works for Next.js, Astro, Vite, and Remix."
+      "body": "Use the in app browser when you want to edit the live page instead of describing the UI in chat. This is not the same as Visual mode in the composer. Visual mode asks the agent to design. The browser lets you click the page in front of you. 1. Run your app the way you usually do ( npm run dev , and so on). 2. Copy the local URL (for example http://localhost:3000 ). 3. Open that URL in Shape’s browser. This works with Next.js, Vite, Astro, and Remix. The app has to be running. Shape does not start it for you. If the preview cannot reach localhost, the dev server is not up, or it is bound to another host. See troubleshooting. Select an element and change it. Shape writes the same change into the source. You still review the diff in the thread. Keep it if the source matches what you changed on the page. Skip it if it touched the wrong file. Layout and copy changes map cleanly when the element is in one component. Shared components update every screen that uses them. That is correct. Read the diff before you keep it. Styles that come from a design token may change the token, not a one off class. You can still send a Visual or Code message while the browser is open. Say which screen you have open if the app has more than one route. When you are done, go back to Code for logic that is not on the page."
     },
     {
       "slug": [
@@ -80,11 +80,11 @@
         "plugins"
       ],
       "title": "Plugins",
-      "description": "Let chat use an outside account.",
+      "description": "Connect an outside account so chat can use it.",
       "order": 1,
       "section": "Customize",
       "href": "/docs/customize/plugins",
-      "body": "Plugins connect an account such as GitHub, Slack, or Linear so chat can use it. Sign in to connect one. Local tool servers are configured as MCP."
+      "body": "Plugins let chat use GitHub, Slack, Linear, Stripe, and similar accounts. You connect the account once, then mention the task in a message. You must be signed in. A plugin is not a local tool. A tool that runs on your machine is MCP. 1. Open Settings → Agents → Plugins . 2. Pick the service. 3. Sign in in the browser window and allow access. 4. Return to Shape. You can disconnect from the same place. Disconnecting stops new chat turns from using that account. It does not delete past threads. Say what you need in plain language. You do not need a special syntax. Examples: “Open a pull request for this branch.” “List my Linear issues tagged bug.” “Post a summary of this diff to the engineering Slack channel.” If the plugin is not connected, Shape cannot call it. Connect it first, then send the message again. Signing in for GitHub loads pull requests and related data for the open folder. A GitHub plugin is for chat. You may need both, depending on what you are doing. Sign in again. Check that the account has access to the repo or workspace you named. Then send a shorter message that names the repo or channel."
     },
     {
       "slug": [
@@ -92,11 +92,11 @@
         "mcp"
       ],
       "title": "MCP",
-      "description": "Local tool servers.",
+      "description": "Add a local tool server Shape can call from chat.",
       "order": 2,
       "section": "Customize",
       "href": "/docs/customize/mcp",
-      "body": "Local tool servers are configured in mcp.json . Configure MCP opens that file. Use url instead of command for an HTTP server."
+      "body": "MCP servers are tools Shape can call from chat. Add one in Settings → Agents → MCP , or keep a server in mcp.json if you want it in a file. Servers you add in Settings stay in Shape. They are not written into mcp.json . A server in mcp.json is picked up on its own. You do not have to add it again in Settings. Use MCP when the tool runs on your machine or at a URL you already have. Use a plugin when the tool is an outside account. Open Settings → Agents → MCP and choose Add server . Paste the server URL, or paste its JSON config. Shape shows the server, then connects. If the server asks you to sign in, finish that in the browser. Remove a server you added there with Remove . That does not change mcp.json . On the MCP page, choose Open mcp.json . If the file does not exist yet, Shape creates it. Use command when Shape should start the process. Use url if the server is already running. Save the file. Name the server something you will recognize in chat. The name is what you will refer to, not the package name. Send a message that needs the tool. If the server does not show up: 1. Save mcp.json . 2. Open Settings → Agents → MCP again. Shape reloads the file. 3. Open the same folder again. 4. Check that command is on your PATH when Shape starts. A tool that only works in your existing terminal session will fail here. mcp.json lives in Shape’s data folder, not in the repo. Do not put API keys in it. Use env vars the server already reads. Delete the entry from mcp.json and save. Restart Shape if the tool still appears."
     },
     {
       "slug": [
@@ -104,11 +104,11 @@
         "slash-commands"
       ],
       "title": "Slash commands",
-      "description": "A saved prompt you can run with /.",
+      "description": "Run a saved prompt with /.",
       "order": 3,
       "section": "Customize",
       "href": "/docs/customize/slash-commands",
-      "body": "Type / in chat to run a workflow. Each one is a name and a prompt, defined under Workflows. A trigger phrase in the message runs it too."
+      "body": "A slash command is a name plus a prompt you reuse. Type / in chat to pick one. Use this for work you do the same way every time: writing a commit message, checking a PR, generating tests in a fixed shape. 1. Open Settings → Agents → Workflows . 2. Give it a short name. That name is what you type after / . 3. Write the prompt you want Shape to follow. Be specific about the output: a commit message, a list of risks, a test file, and so on. 4. Save it. Keep the prompt as the instructions, not as a one off about the current branch. The current project still comes from the open folder and the thread. Type / in the composer and choose the command. You can add extra text after it, such as /commit focus on the billing page . A trigger phrase in a normal message can run it too, if you set one on the command. Write it like you would brief a person who has never seen this repo: What to look at ( @ files, or “the diff in source control”). What to produce. What to avoid (“do not change snapshots”). Bad commands are one word. “Review” with no standard is not a command. The Review mode already exists. Open Settings → Agents → Workflows again. Change the prompt, or delete the command. Existing threads do not change. Skills (reusable instructions the agent can load) live under Settings → Agents → Skills . They are separate from slash commands."
     },
     {
       "slug": [
@@ -116,11 +116,11 @@
         "commits"
       ],
       "title": "Commits",
-      "description": "Stage, commit, and push.",
+      "description": "Commit from chat, the terminal, or the graph.",
       "order": 1,
       "section": "Git",
       "href": "/docs/git/commits",
-      "body": "Stage what you want to include, write a message, and commit. Push when you want the remote updated. A GitHub login is only needed for the remote. Pull requests live there too."
+      "body": "Shape does not commit when it edits a file. You keep or skip the diff in chat first. Then you commit what is actually on disk. In Code mode, ask it to commit. Name the files if you only want some of them. Read the message it drafts before you let it run. This uses the open folder’s git repo. Open the repo root, not a nested package, unless that package is its own repo. Open the terminal ( Ctrl+ ) and run git the way you usually do. Stage, commit, and push from there if you prefer. View → Git Manager opens the commit graph in the workspace. Use it to see history on the current folder. A GitHub login is only needed for remotes hosted on GitHub, pull requests, issues, and Actions. Local commits work without it. See GitHub. Keep or skip the diffs in the chat thread first. Then commit what is actually in the working tree. Skipping a diff in chat and committing the same file from disk will still include that file if it is still changed on disk."
     },
     {
       "slug": [
@@ -128,11 +128,11 @@
         "github"
       ],
       "title": "GitHub",
-      "description": "Pull requests, issues, and Actions.",
+      "description": "Pull requests, issues, and Actions for the open repo.",
       "order": 2,
       "section": "Git",
       "href": "/docs/git/github",
-      "body": "Sign in with GitHub to load pull requests, issues, and Actions for the open repository. This login is separate from the account you use for chat. A new pull request drafts the title and body from the branch. You confirm before it is published."
+      "body": "Sign in with GitHub when the open folder has a github.com remote. This login is separate from the account you use for chat. A local only repo has nothing to load from GitHub. Open a pull request from the workspace, or ask chat after you connect the GitHub plugin. Finish the browser step, then return to Shape. If data is missing, sign in again, and confirm the open folder is the repo you think it is ( git remote v in the terminal). 1. Commit and push the branch. See Commits. 2. Open a pull request from Shape, or ask chat to open one if the GitHub plugin is connected. 3. Read the title and body. Shape can draft them from the branch. You confirm before it is published. Do not publish a PR for a folder that is not the repo you meant to open. Asking chat to “open a PR” uses a plugin if you connected one. GitHub login is for the open folder’s github.com remote. Use whichever matches the task. Sign out of GitHub from the same place you signed in. Chat sign in is unchanged."
     },
     {
       "slug": [
@@ -144,7 +144,7 @@
       "order": 1,
       "section": "Help",
       "href": "/docs/help/install",
-      "body": "Windows 10 or 11, 64 bit. The installer is on useshape.org/download. If SmartScreen appears, choose More info, then Run anyway. Updates install on their own. Check for Updates under Help runs one now."
+      "body": "Shape is a desktop app for Windows 10 or 11, 64 bit. There is no browser only editor. You download the app, then open a folder on disk. 1. Get the installer from useshape.org/download. 2. Run it. 3. If Windows SmartScreen appears, choose More info , then Run anyway . 4. Open Shape from the Start menu. If the installer will not run, you are on 32 bit Windows, or the download was cut short. Download it again. Sign in so chat and billing work. You can open files without an account. You cannot send a message without one. Updates install on their own. Help → Check for Updates runs one now. If an update fails, download a fresh installer and run it over the existing install. Uninstall from Windows Settings like any other desktop app. Your project files on disk are not deleted. Local Shape data for the app may remain under your user folder. Open a folder and send a task."
     },
     {
       "slug": [
@@ -152,11 +152,11 @@
         "shortcuts"
       ],
       "title": "Shortcuts",
-      "description": "Commands worth remembering.",
+      "description": "Keys worth remembering.",
       "order": 2,
       "section": "Help",
       "href": "/docs/help/shortcuts",
-      "body": "Action Shortcut Open folder Ctrl+K Ctrl+O Chat Ctrl+L New chat Ctrl+Shift+L Command palette Ctrl+Shift+P Go to file Ctrl+P Source control Ctrl+Shift+G Terminal Ctrl+ Settings Ctrl+, Design mode Ctrl+Shift+D In a Git diff, Ctrl+Y stages the current hunk and Ctrl+Shift+Y unstages it. Elsewhere, Ctrl+Y is redo."
+      "body": "These are the defaults. Change them in Settings → Application → Keyboard Shortcuts . Action Shortcut Open folder Ctrl+K Ctrl+O Show or hide chat Ctrl+L New chat Ctrl+Shift+L Command palette Ctrl+Shift+P Go to file Ctrl+P Terminal Ctrl+ Settings Ctrl+, Design mode (in app browser) Ctrl+Shift+D Cycle Code / Ask / Plan Ctrl+Shift+. Open Settings → Application → Keyboard Shortcuts and assign a new chord. If the key is taken, pick another or clear the old one. Open folder is two steps: Ctrl+K , then Ctrl+O . Wait for the chord, then press the second part. If you only press Ctrl+K , you are waiting for the follow up. Ctrl+L shows or hides the chat sidebar. Click the composer (or start a new chat) when you want to type."
     },
     {
       "slug": [
@@ -164,11 +164,11 @@
         "faq"
       ],
       "title": "FAQ",
-      "description": "A few questions that are not obvious from the rest of the docs.",
+      "description": "Short answers to common questions.",
       "order": 3,
       "section": "Help",
       "href": "/docs/help/faq",
-      "body": "Editing works without a connection. Chat does not. Unused lasts up to 1 year. Oldest is spent first. Plans are on Models and credits."
+      "body": "Editing files works without a connection. Chat does not. Git push and pull need a connection too. Not by default. Chat sends the files and context you include in a turn, plus what the agent reads to do the task. Local editing does not require chat. Named models on a paid plan run through Shape. Local editing does not need a key. There is no setting to paste a personal provider key for chat. Windows 10 or 11, 64 bit. See Install. No. A fork cannot sign in to Shape Cloud. Official builds can. You can still run a local build and edit files. See local development. Account security is on the website under dashboard settings. Sign in, password, and email all use the same account you sign into the app with."
     },
     {
       "slug": [
@@ -176,11 +176,11 @@
         "troubleshooting"
       ],
       "title": "Troubleshooting",
-      "description": "When install, sign-in, or the preview fails.",
+      "description": "When install, sign-in, or chat fails.",
       "order": 4,
       "section": "Help",
       "href": "/docs/help/troubleshooting",
-      "body": "It needs Windows 10 or 11, 64 bit. Download the installer again from useshape.org/download. Finish the step in the browser, then return to the app. If it still fails, sign out and sign in again. Check the plan and remaining credits on Billing. Free includes Auto only. Start the dev server, then open that URL in the browser. Sign in with GitHub and open a folder whose remote is on github.com."
+      "body": "Start with the matching heading. If none of these fit, contact with the account email and the version from Help → About . It needs Windows 10 or 11, 64 bit. Download the installer again from useshape.org/download and run it. If it opens and closes immediately, run it once more after a reboot. If it still fails, send the version you tried to install. Finish the step in the browser, then return to the app. If the browser is stuck: 1. Close the browser tab. 2. Sign out from the app if you are halfway in. 3. Sign in again. Do not paste a password into chat. Check the plan and remaining credits on Billing. Free includes Auto only. A named model on Free will not send. If you are on a paid plan and send still fails, switch to Auto once. If Auto works, the named model is the problem for that turn. If Auto also fails, check status. Start your app first, then open that URL in the browser. localhost has to be the same machine. A URL on another device will not load in Shape’s preview. Sign in with GitHub and open a folder whose remote is on github.com. A fork or an org the GitHub account cannot see will look empty. Save mcp.json , restart Shape, and open the folder again. The command has to exist on PATH for the app, not only for a terminal you already opened. See MCP. Use Help → Check for Updates . If it still reports the old version, install over it from download."
     },
     {
       "slug": [
@@ -192,7 +192,7 @@
       "order": 5,
       "section": "Help",
       "href": "/docs/help/contact",
-      "body": "Billing, account, and product questions go to contact sales. Include the account email and the version from Help, About. Do not send passwords or API keys. Security issues go through SECURITY.md."
+      "body": "Billing, account, and product questions go to contact. Include: The email on the account. The version from Help → About . What you tried, and what happened instead. Do not send passwords, backup codes, or a dump of .env files. For charges, cancelled plans, or a missing upgrade, use the same contact form and say it is billing. Have the last four of the payment method if you can. Security issues go through SECURITY.md on GitHub. Do not file those as a normal product question. If chat, sign in, or billing is down for everyone, check status before you write in."
     }
   ],
   "chunks": [
@@ -204,7 +204,103 @@
       ],
       "href": "/docs/get-started/quickstart",
       "heading": null,
-      "text": "Download the installer from useshape.org/download, sign in, and open a folder. Ask is a good way to get familiar with the code. Code can make changes and run commands. When a file changes, review the diff and keep or undo it. Larger changes are easier to start in Plan.",
+      "text": "Shape is a desktop app. You open a project folder, describe the work in chat, and review the edits before they stay.",
+      "title": "Quickstart",
+      "section": "Get Started"
+    },
+    {
+      "id": "get-started/quickstart#install-the-app",
+      "slug": [
+        "get-started",
+        "quickstart"
+      ],
+      "href": "/docs/get-started/quickstart",
+      "heading": "Install the app",
+      "text": "1. Go to useshape.org/download. 2. Run the installer. 3. Open Shape from the Start menu. Shape needs Windows 10 or 11, 64 bit. If Windows SmartScreen appears, choose More info , then Run anyway .",
+      "title": "Quickstart",
+      "section": "Get Started"
+    },
+    {
+      "id": "get-started/quickstart#sign-in",
+      "slug": [
+        "get-started",
+        "quickstart"
+      ],
+      "href": "/docs/get-started/quickstart",
+      "heading": "Sign in",
+      "text": "Sign in with the account you use for chat and billing. You can still open files without signing in. You cannot send a message until you do. If the browser window never comes back to the app, close it, sign out from Help , and sign in again. See troubleshooting.",
+      "title": "Quickstart",
+      "section": "Get Started"
+    },
+    {
+      "id": "get-started/quickstart#open-a-folder",
+      "slug": [
+        "get-started",
+        "quickstart"
+      ],
+      "href": "/docs/get-started/quickstart",
+      "heading": "Open a folder",
+      "text": "Use Open folder (or Ctrl+K then Ctrl+O ) and pick the project you want to work on. Shape stays in that folder until you open a different one. Chat, search, and Git all run against this folder. Open the repo root, not a nested package, unless you only want that package in context.",
+      "title": "Quickstart",
+      "section": "Get Started"
+    },
+    {
+      "id": "get-started/quickstart#send-a-first-task",
+      "slug": [
+        "get-started",
+        "quickstart"
+      ],
+      "href": "/docs/get-started/quickstart",
+      "heading": "Send a first task",
+      "text": "Type in the composer at the bottom of chat. Start small so you can see how Shape edits files. Examples that work well: “Rename the primary button on the home page to Get started.” “Explain app/page.tsx in a few sentences.” “Add a loading state to the settings save button.” Press Enter to send. Shape reads the project, answers in the thread, and may edit files.",
+      "title": "Quickstart",
+      "section": "Get Started"
+    },
+    {
+      "id": "get-started/quickstart#point-it-at-a-file",
+      "slug": [
+        "get-started",
+        "quickstart"
+      ],
+      "href": "/docs/get-started/quickstart",
+      "heading": "Point it at a file",
+      "text": "Type @ and pick a file. That file is attached to the message. Use this when you already know which file matters, instead of hoping Shape finds it. Type / to run a saved prompt. See slash commands.",
+      "title": "Quickstart",
+      "section": "Get Started"
+    },
+    {
+      "id": "get-started/quickstart#review-the-diff",
+      "slug": [
+        "get-started",
+        "quickstart"
+      ],
+      "href": "/docs/get-started/quickstart",
+      "heading": "Review the diff",
+      "text": "When Shape edits a file, the diff shows in the thread. Keep the change if it matches what you asked. Skip it if it is wrong or too broad. Ask a follow up if it is close. Nothing is committed for you. When you want a commit, see Commits.",
+      "title": "Quickstart",
+      "section": "Get Started"
+    },
+    {
+      "id": "get-started/quickstart#pick-a-mode",
+      "slug": [
+        "get-started",
+        "quickstart"
+      ],
+      "href": "/docs/get-started/quickstart",
+      "heading": "Pick a mode",
+      "text": "The composer has a mode switch. Use Code for edits. Use Ask when you only want an explanation. Use Plan for a larger change. Use Review when something is broken. Details are on Agent.",
+      "title": "Quickstart",
+      "section": "Get Started"
+    },
+    {
+      "id": "get-started/quickstart#if-chat-will-not-send",
+      "slug": [
+        "get-started",
+        "quickstart"
+      ],
+      "href": "/docs/get-started/quickstart",
+      "heading": "If chat will not send",
+      "text": "Check the plan and remaining credits on Billing. Free includes Auto only. Paid plans can pick a named model. See Models.",
       "title": "Quickstart",
       "section": "Get Started"
     },
@@ -216,8 +312,68 @@
       ],
       "href": "/docs/get-started/models",
       "heading": null,
-      "text": "Auto is included on every plan. A named model spends credits. Unused lasts up to 1 year. Usage is on the usage page. Plan Price Credits / month Models Free $0 Auto only Auto Plus $15 450 Auto and every model below Pro $50 1,500 Auto and every model below Max $150 4,500 Auto and every model below Rates are credits per million tokens. Model Provider Input Cache read Output Context Plan Claude Opus 5 Anthropic 350 35 1,750 1M Plus+ Claude Sonnet 5 Anthropic 210 21 1,050 1M Plus+ Claude Sonnet 4.6 Anthropic 210 21 1,050 200K Plus+ GPT 5.6 Sol OpenAI 350 35 2,100 1M Plus+ GPT 5.5 OpenAI 350 35 2,100 1M Plus+ GPT 5.4 OpenAI 175 17.5 1,050 200K Plus+ Gemini 3.1 Pro Google 140 14 840 2M Plus+ Grok 4.3 xAI 140 70 700 128K Plus+ DeepSeek V3.2 DeepSeek 35 17.5 140 128K Plus+",
-      "title": "Models and credits",
+      "text": "Every message uses a model. You pick it from the model menu in chat.",
+      "title": "Models",
+      "section": "Get Started"
+    },
+    {
+      "id": "get-started/models#auto",
+      "slug": [
+        "get-started",
+        "models"
+      ],
+      "href": "/docs/get-started/models",
+      "heading": "Auto",
+      "text": "Auto is included on every plan, including Free. Use it unless you have a reason to pick a named model. Auto is the default. Leave it there for most work.",
+      "title": "Models",
+      "section": "Get Started"
+    },
+    {
+      "id": "get-started/models#named-models",
+      "slug": [
+        "get-started",
+        "models"
+      ],
+      "href": "/docs/get-started/models",
+      "heading": "Named models",
+      "text": "Paid plans can pick a named model (Claude, GPT, Gemini, Grok, and others in the catalog). Named models spend credits. Harder tasks and longer threads spend more. If a named model is greyed out, the current plan does not include it. Change the plan on Billing.",
+      "title": "Models",
+      "section": "Get Started"
+    },
+    {
+      "id": "get-started/models#plans",
+      "slug": [
+        "get-started",
+        "models"
+      ],
+      "href": "/docs/get-started/models",
+      "heading": "Plans",
+      "text": "Plan Price What you get Free $0 Auto Plus $15 / month Auto and named models, 450 credits Pro $50 / month Auto and named models, 1,800 credits Max $150 / month Auto and named models, 5,800 credits Change your plan on Billing. Usage is on the same page.",
+      "title": "Models",
+      "section": "Get Started"
+    },
+    {
+      "id": "get-started/models#how-to-choose",
+      "slug": [
+        "get-started",
+        "models"
+      ],
+      "href": "/docs/get-started/models",
+      "heading": "How to choose",
+      "text": "Everyday edits: Auto. A large refactor or a long plan: a named model on a paid plan. You are out of credits: Auto still runs while the Auto pool has quota. If send fails, wait for the reset or change plan.",
+      "title": "Models",
+      "section": "Get Started"
+    },
+    {
+      "id": "get-started/models#what-a-credit-is-not",
+      "slug": [
+        "get-started",
+        "models"
+      ],
+      "href": "/docs/get-started/models",
+      "heading": "What a credit is not",
+      "text": "A credit is not one message. One turn can spend a fraction of a credit or several, depending on how much context and work the model does. The usage graph on the dashboard shows credits over recent days.",
+      "title": "Models",
       "section": "Get Started"
     },
     {
@@ -228,7 +384,79 @@
       ],
       "href": "/docs/agent/overview",
       "heading": null,
-      "text": "Chat with your project and let it handle the work. Ask is useful for getting familiar with a codebase. Code can make changes and run commands. Plan helps with larger changes. Visual is for UI, and Review is for tracking down a problem and making a small fix. When a file changes, review the diff and keep or undo it. @ adds a file to the message. / runs a slash command.",
+      "text": "Chat sits next to your files. You describe the work. Shape reads the open folder, answers in the thread, and can edit files when you ask it to. You stay in control of what is kept. Every edit shows a diff. You still commit with Git when you want a commit.",
+      "title": "Agent",
+      "section": "Agent"
+    },
+    {
+      "id": "agent/overview#modes",
+      "slug": [
+        "agent",
+        "overview"
+      ],
+      "href": "/docs/agent/overview",
+      "heading": "Modes",
+      "text": "Switch the mode on the composer before you send. The mode applies to that message. Code edits files and can run commands. This is the default for building. Ask answers without changing the project. Use it to read a file, compare options, or explain an error. Plan writes the approach first and waits. See Plan. Visual works on UI. Describe the screen, or pair it with the in app browser. Review looks for a bug and proposes a small fix. See Review. If you send a Code request that is actually a question, Shape may still try to edit. Switch to Ask when you do not want files to move.",
+      "title": "Agent",
+      "section": "Agent"
+    },
+    {
+      "id": "agent/overview#attach-a-file",
+      "slug": [
+        "agent",
+        "overview"
+      ],
+      "href": "/docs/agent/overview",
+      "heading": "Attach a file",
+      "text": "Type @ and pick a file or folder. That path goes with the message. Use @ when: You already know the file. The name is common ( button.tsx exists in more than one place). You want Shape to stay inside one package of a monorepo. You can attach more than one. Keep the set small. Extra files add noise.",
+      "title": "Agent",
+      "section": "Agent"
+    },
+    {
+      "id": "agent/overview#saved-prompts",
+      "slug": [
+        "agent",
+        "overview"
+      ],
+      "href": "/docs/agent/overview",
+      "heading": "Saved prompts",
+      "text": "Type / to run a slash command. Use this for work you repeat: a commit message, a PR checklist, a test pass.",
+      "title": "Agent",
+      "section": "Agent"
+    },
+    {
+      "id": "agent/overview#after-a-change",
+      "slug": [
+        "agent",
+        "overview"
+      ],
+      "href": "/docs/agent/overview",
+      "heading": "After a change",
+      "text": "Every file edit shows a diff in the thread. 1. Read the diff. 2. Keep it, skip it, or say what to change. 3. Repeat until the thread is done. Shape does not push to GitHub on its own. See Commits when you want a commit.",
+      "title": "Agent",
+      "section": "Agent"
+    },
+    {
+      "id": "agent/overview#new-chat",
+      "slug": [
+        "agent",
+        "overview"
+      ],
+      "href": "/docs/agent/overview",
+      "heading": "New chat",
+      "text": "Start a new chat when the topic changes. A long thread about one bug will confuse a later request about a different feature. Ctrl+Shift+L opens a new chat.",
+      "title": "Agent",
+      "section": "Agent"
+    },
+    {
+      "id": "agent/overview#outside-accounts",
+      "slug": [
+        "agent",
+        "overview"
+      ],
+      "href": "/docs/agent/overview",
+      "heading": "Outside accounts",
+      "text": "Chat can use a connected plugin (GitHub, Slack, Linear, and similar) or a local MCP server. Connect those first, then mention the task in the message.",
       "title": "Agent",
       "section": "Agent"
     },
@@ -240,7 +468,55 @@
       ],
       "href": "/docs/agent/plan",
       "heading": null,
-      "text": "Plan writes the approach to .shape/plans/ before it changes the project. Read it, edit it if you want, then continue to build it.",
+      "text": "Use Plan when the work is large enough that you want to see the steps first. A rename in one file does not need Plan. A new settings page across several files does.",
+      "title": "Plan",
+      "section": "Agent"
+    },
+    {
+      "id": "agent/plan#what-it-writes",
+      "slug": [
+        "agent",
+        "plan"
+      ],
+      "href": "/docs/agent/plan",
+      "heading": "What it writes",
+      "text": "Plan writes the approach into .shape/plans/ and shows it in the thread. It does not start editing until you continue. The plan is a file you can read and change. If a step is wrong, fix it in the thread before you build.",
+      "title": "Plan",
+      "section": "Agent"
+    },
+    {
+      "id": "agent/plan#how-to-run-it",
+      "slug": [
+        "agent",
+        "plan"
+      ],
+      "href": "/docs/agent/plan",
+      "heading": "How to run it",
+      "text": "1. Switch the composer to Plan . 2. Describe the change in the same way you would in Code. Include the goal, the files you know about, and anything that must not change. 3. Wait for the plan in the thread. 4. Edit the plan if a step is off. Say which step and why. 5. Continue when you want Shape to build it. If you already know the change is one file, skip Plan and use Code.",
+      "title": "Plan",
+      "section": "Agent"
+    },
+    {
+      "id": "agent/plan#what-to-put-in-the-request",
+      "slug": [
+        "agent",
+        "plan"
+      ],
+      "href": "/docs/agent/plan",
+      "heading": "What to put in the request",
+      "text": "Good Plan prompts name the outcome and the limits: “Add a password field to account settings. Do not change billing.” “Split the homepage hero into its own component. Keep the current copy.” Weak prompts skip the limit. Shape will fill in the blanks, and you will spend a turn undoing that.",
+      "title": "Plan",
+      "section": "Agent"
+    },
+    {
+      "id": "agent/plan#after-you-continue",
+      "slug": [
+        "agent",
+        "plan"
+      ],
+      "href": "/docs/agent/plan",
+      "heading": "After you continue",
+      "text": "Building uses the plan as the checklist. If the implementation drifts, say so in the same thread. Start a new Plan only if the goal itself changed. When the build is done, read the diffs the same way you would after Code. Keep or skip each file. Commit when you are ready. See Commits.",
       "title": "Plan",
       "section": "Agent"
     },
@@ -252,7 +528,43 @@
       ],
       "href": "/docs/agent/review",
       "heading": null,
-      "text": "Review looks for the cause of a problem, then makes a small fix. Use it for a bug, a regression, or a pass over something that feels risky.",
+      "text": "Use Review when something is broken, or when a change feels risky and you want a second look. It is not for rewriting a feature. The Review mark in the composer is the purple mask icon. There is no separate Debug mode.",
+      "title": "Review",
+      "section": "Agent"
+    },
+    {
+      "id": "agent/review#what-it-does",
+      "slug": [
+        "agent",
+        "review"
+      ],
+      "href": "/docs/agent/review",
+      "heading": "What it does",
+      "text": "Review looks for the cause first, then proposes a small fix. You still keep or skip the diff. It works best when you give it a signal: A stack trace from the terminal. A failing test name. @ on the file that throws. The last change you made, in one sentence. “It doesn’t work” is not enough. Shape will guess, and the guess is often the wrong file.",
+      "title": "Review",
+      "section": "Agent"
+    },
+    {
+      "id": "agent/review#how-to-run-it",
+      "slug": [
+        "agent",
+        "review"
+      ],
+      "href": "/docs/agent/review",
+      "heading": "How to run it",
+      "text": "1. Switch the composer to Review . 2. Paste the error or point at the file. 3. Read the finding in the thread. It should name the cause, not only restyle the code. 4. Keep the fix if it is small and correct. Skip it if it refactors past the bug.",
+      "title": "Review",
+      "section": "Agent"
+    },
+    {
+      "id": "agent/review#after-a-large-edit",
+      "slug": [
+        "agent",
+        "review"
+      ],
+      "href": "/docs/agent/review",
+      "heading": "After a large edit",
+      "text": "After a multi file change, you can run Review on the same thread and ask it to list what is actually wrong. That still lands as diffs you can keep or skip. Do not use Review as a formatter. If you want tests written, say that in Code . If you want a second pass on a pull request, say which PR. See GitHub.",
       "title": "Review",
       "section": "Agent"
     },
@@ -264,7 +576,55 @@
       ],
       "href": "/docs/agent/browser",
       "heading": null,
-      "text": "Design mode changes the running page and writes those changes into the source. It does not use a model. Visual mode in chat does. Start the dev server and open the local URL. This works for Next.js, Astro, Vite, and Remix.",
+      "text": "Use the in app browser when you want to edit the live page instead of describing the UI in chat. This is not the same as Visual mode in the composer. Visual mode asks the agent to design. The browser lets you click the page in front of you.",
+      "title": "Browser",
+      "section": "Agent"
+    },
+    {
+      "id": "agent/browser#start-the-page",
+      "slug": [
+        "agent",
+        "browser"
+      ],
+      "href": "/docs/agent/browser",
+      "heading": "Start the page",
+      "text": "1. Run your app the way you usually do ( npm run dev , and so on). 2. Copy the local URL (for example http://localhost:3000 ). 3. Open that URL in Shape’s browser. This works with Next.js, Vite, Astro, and Remix. The app has to be running. Shape does not start it for you. If the preview cannot reach localhost, the dev server is not up, or it is bound to another host. See troubleshooting.",
+      "title": "Browser",
+      "section": "Agent"
+    },
+    {
+      "id": "agent/browser#edit-the-page",
+      "slug": [
+        "agent",
+        "browser"
+      ],
+      "href": "/docs/agent/browser",
+      "heading": "Edit the page",
+      "text": "Select an element and change it. Shape writes the same change into the source. You still review the diff in the thread. Keep it if the source matches what you changed on the page. Skip it if it touched the wrong file.",
+      "title": "Browser",
+      "section": "Agent"
+    },
+    {
+      "id": "agent/browser#what-to-expect",
+      "slug": [
+        "agent",
+        "browser"
+      ],
+      "href": "/docs/agent/browser",
+      "heading": "What to expect",
+      "text": "Layout and copy changes map cleanly when the element is in one component. Shared components update every screen that uses them. That is correct. Read the diff before you keep it. Styles that come from a design token may change the token, not a one off class.",
+      "title": "Browser",
+      "section": "Agent"
+    },
+    {
+      "id": "agent/browser#chat-on-the-side",
+      "slug": [
+        "agent",
+        "browser"
+      ],
+      "href": "/docs/agent/browser",
+      "heading": "Chat on the side",
+      "text": "You can still send a Visual or Code message while the browser is open. Say which screen you have open if the app has more than one route. When you are done, go back to Code for logic that is not on the page.",
       "title": "Browser",
       "section": "Agent"
     },
@@ -276,7 +636,55 @@
       ],
       "href": "/docs/customize/plugins",
       "heading": null,
-      "text": "Plugins connect an account such as GitHub, Slack, or Linear so chat can use it. Sign in to connect one. Local tool servers are configured as MCP.",
+      "text": "Plugins let chat use GitHub, Slack, Linear, Stripe, and similar accounts. You connect the account once, then mention the task in a message. You must be signed in. A plugin is not a local tool. A tool that runs on your machine is MCP.",
+      "title": "Plugins",
+      "section": "Customize"
+    },
+    {
+      "id": "customize/plugins#connect-an-account",
+      "slug": [
+        "customize",
+        "plugins"
+      ],
+      "href": "/docs/customize/plugins",
+      "heading": "Connect an account",
+      "text": "1. Open Settings → Agents → Plugins . 2. Pick the service. 3. Sign in in the browser window and allow access. 4. Return to Shape. You can disconnect from the same place. Disconnecting stops new chat turns from using that account. It does not delete past threads.",
+      "title": "Plugins",
+      "section": "Customize"
+    },
+    {
+      "id": "customize/plugins#use-it-in-chat",
+      "slug": [
+        "customize",
+        "plugins"
+      ],
+      "href": "/docs/customize/plugins",
+      "heading": "Use it in chat",
+      "text": "Say what you need in plain language. You do not need a special syntax. Examples: “Open a pull request for this branch.” “List my Linear issues tagged bug.” “Post a summary of this diff to the engineering Slack channel.” If the plugin is not connected, Shape cannot call it. Connect it first, then send the message again.",
+      "title": "Plugins",
+      "section": "Customize"
+    },
+    {
+      "id": "customize/plugins#github-in-two-places",
+      "slug": [
+        "customize",
+        "plugins"
+      ],
+      "href": "/docs/customize/plugins",
+      "heading": "GitHub in two places",
+      "text": "Signing in for GitHub loads pull requests and related data for the open folder. A GitHub plugin is for chat. You may need both, depending on what you are doing.",
+      "title": "Plugins",
+      "section": "Customize"
+    },
+    {
+      "id": "customize/plugins#if-it-fails",
+      "slug": [
+        "customize",
+        "plugins"
+      ],
+      "href": "/docs/customize/plugins",
+      "heading": "If it fails",
+      "text": "Sign in again. Check that the account has access to the repo or workspace you named. Then send a shorter message that names the repo or channel.",
       "title": "Plugins",
       "section": "Customize"
     },
@@ -288,7 +696,79 @@
       ],
       "href": "/docs/customize/mcp",
       "heading": null,
-      "text": "Local tool servers are configured in mcp.json . Configure MCP opens that file. Use url instead of command for an HTTP server.",
+      "text": "MCP servers are tools Shape can call from chat. Add one in Settings → Agents → MCP , or keep a server in mcp.json if you want it in a file. Servers you add in Settings stay in Shape. They are not written into mcp.json . A server in mcp.json is picked up on its own. You do not have to add it again in Settings. Use MCP when the tool runs on your machine or at a URL you already have. Use a plugin when the tool is an outside account.",
+      "title": "MCP",
+      "section": "Customize"
+    },
+    {
+      "id": "customize/mcp#add-a-server-in-settings",
+      "slug": [
+        "customize",
+        "mcp"
+      ],
+      "href": "/docs/customize/mcp",
+      "heading": "Add a server in Settings",
+      "text": "Open Settings → Agents → MCP and choose Add server . Paste the server URL, or paste its JSON config. Shape shows the server, then connects. If the server asks you to sign in, finish that in the browser. Remove a server you added there with Remove . That does not change mcp.json .",
+      "title": "MCP",
+      "section": "Customize"
+    },
+    {
+      "id": "customize/mcp#open-the-file",
+      "slug": [
+        "customize",
+        "mcp"
+      ],
+      "href": "/docs/customize/mcp",
+      "heading": "Open the file",
+      "text": "On the MCP page, choose Open mcp.json . If the file does not exist yet, Shape creates it.",
+      "title": "MCP",
+      "section": "Customize"
+    },
+    {
+      "id": "customize/mcp#add-a-server",
+      "slug": [
+        "customize",
+        "mcp"
+      ],
+      "href": "/docs/customize/mcp",
+      "heading": "Add a server",
+      "text": "Use command when Shape should start the process. Use url if the server is already running. Save the file. Name the server something you will recognize in chat. The name is what you will refer to, not the package name.",
+      "title": "MCP",
+      "section": "Customize"
+    },
+    {
+      "id": "customize/mcp#try-it",
+      "slug": [
+        "customize",
+        "mcp"
+      ],
+      "href": "/docs/customize/mcp",
+      "heading": "Try it",
+      "text": "Send a message that needs the tool. If the server does not show up: 1. Save mcp.json . 2. Open Settings → Agents → MCP again. Shape reloads the file. 3. Open the same folder again. 4. Check that command is on your PATH when Shape starts. A tool that only works in your existing terminal session will fail here.",
+      "title": "MCP",
+      "section": "Customize"
+    },
+    {
+      "id": "customize/mcp#the-file-on-this-machine",
+      "slug": [
+        "customize",
+        "mcp"
+      ],
+      "href": "/docs/customize/mcp",
+      "heading": "The file on this machine",
+      "text": "mcp.json lives in Shape’s data folder, not in the repo. Do not put API keys in it. Use env vars the server already reads.",
+      "title": "MCP",
+      "section": "Customize"
+    },
+    {
+      "id": "customize/mcp#remove-a-server",
+      "slug": [
+        "customize",
+        "mcp"
+      ],
+      "href": "/docs/customize/mcp",
+      "heading": "Remove a server",
+      "text": "Delete the entry from mcp.json and save. Restart Shape if the tool still appears.",
       "title": "MCP",
       "section": "Customize"
     },
@@ -300,7 +780,55 @@
       ],
       "href": "/docs/customize/slash-commands",
       "heading": null,
-      "text": "Type / in chat to run a workflow. Each one is a name and a prompt, defined under Workflows. A trigger phrase in the message runs it too.",
+      "text": "A slash command is a name plus a prompt you reuse. Type / in chat to pick one. Use this for work you do the same way every time: writing a commit message, checking a PR, generating tests in a fixed shape.",
+      "title": "Slash commands",
+      "section": "Customize"
+    },
+    {
+      "id": "customize/slash-commands#add-one",
+      "slug": [
+        "customize",
+        "slash-commands"
+      ],
+      "href": "/docs/customize/slash-commands",
+      "heading": "Add one",
+      "text": "1. Open Settings → Agents → Workflows . 2. Give it a short name. That name is what you type after / . 3. Write the prompt you want Shape to follow. Be specific about the output: a commit message, a list of risks, a test file, and so on. 4. Save it. Keep the prompt as the instructions, not as a one off about the current branch. The current project still comes from the open folder and the thread.",
+      "title": "Slash commands",
+      "section": "Customize"
+    },
+    {
+      "id": "customize/slash-commands#run-one",
+      "slug": [
+        "customize",
+        "slash-commands"
+      ],
+      "href": "/docs/customize/slash-commands",
+      "heading": "Run one",
+      "text": "Type / in the composer and choose the command. You can add extra text after it, such as /commit focus on the billing page . A trigger phrase in a normal message can run it too, if you set one on the command.",
+      "title": "Slash commands",
+      "section": "Customize"
+    },
+    {
+      "id": "customize/slash-commands#what-to-put-in-the-prompt",
+      "slug": [
+        "customize",
+        "slash-commands"
+      ],
+      "href": "/docs/customize/slash-commands",
+      "heading": "What to put in the prompt",
+      "text": "Write it like you would brief a person who has never seen this repo: What to look at ( @ files, or “the diff in source control”). What to produce. What to avoid (“do not change snapshots”). Bad commands are one word. “Review” with no standard is not a command. The Review mode already exists.",
+      "title": "Slash commands",
+      "section": "Customize"
+    },
+    {
+      "id": "customize/slash-commands#edit-or-delete",
+      "slug": [
+        "customize",
+        "slash-commands"
+      ],
+      "href": "/docs/customize/slash-commands",
+      "heading": "Edit or delete",
+      "text": "Open Settings → Agents → Workflows again. Change the prompt, or delete the command. Existing threads do not change. Skills (reusable instructions the agent can load) live under Settings → Agents → Skills . They are separate from slash commands.",
       "title": "Slash commands",
       "section": "Customize"
     },
@@ -312,7 +840,67 @@
       ],
       "href": "/docs/git/commits",
       "heading": null,
-      "text": "Stage what you want to include, write a message, and commit. Push when you want the remote updated. A GitHub login is only needed for the remote. Pull requests live there too.",
+      "text": "Shape does not commit when it edits a file. You keep or skip the diff in chat first. Then you commit what is actually on disk.",
+      "title": "Commits",
+      "section": "Git"
+    },
+    {
+      "id": "git/commits#from-chat",
+      "slug": [
+        "git",
+        "commits"
+      ],
+      "href": "/docs/git/commits",
+      "heading": "From chat",
+      "text": "In Code mode, ask it to commit. Name the files if you only want some of them. Read the message it drafts before you let it run. This uses the open folder’s git repo. Open the repo root, not a nested package, unless that package is its own repo.",
+      "title": "Commits",
+      "section": "Git"
+    },
+    {
+      "id": "git/commits#from-the-terminal",
+      "slug": [
+        "git",
+        "commits"
+      ],
+      "href": "/docs/git/commits",
+      "heading": "From the terminal",
+      "text": "Open the terminal ( Ctrl+ ) and run git the way you usually do. Stage, commit, and push from there if you prefer.",
+      "title": "Commits",
+      "section": "Git"
+    },
+    {
+      "id": "git/commits#commit-graph",
+      "slug": [
+        "git",
+        "commits"
+      ],
+      "href": "/docs/git/commits",
+      "heading": "Commit graph",
+      "text": "View → Git Manager opens the commit graph in the workspace. Use it to see history on the current folder.",
+      "title": "Commits",
+      "section": "Git"
+    },
+    {
+      "id": "git/commits#remotes-and-github",
+      "slug": [
+        "git",
+        "commits"
+      ],
+      "href": "/docs/git/commits",
+      "heading": "Remotes and GitHub",
+      "text": "A GitHub login is only needed for remotes hosted on GitHub, pull requests, issues, and Actions. Local commits work without it. See GitHub.",
+      "title": "Commits",
+      "section": "Git"
+    },
+    {
+      "id": "git/commits#after-an-agent-edit",
+      "slug": [
+        "git",
+        "commits"
+      ],
+      "href": "/docs/git/commits",
+      "heading": "After an agent edit",
+      "text": "Keep or skip the diffs in the chat thread first. Then commit what is actually in the working tree. Skipping a diff in chat and committing the same file from disk will still include that file if it is still changed on disk.",
       "title": "Commits",
       "section": "Git"
     },
@@ -324,7 +912,55 @@
       ],
       "href": "/docs/git/github",
       "heading": null,
-      "text": "Sign in with GitHub to load pull requests, issues, and Actions for the open repository. This login is separate from the account you use for chat. A new pull request drafts the title and body from the branch. You confirm before it is published.",
+      "text": "Sign in with GitHub when the open folder has a github.com remote. This login is separate from the account you use for chat. A local only repo has nothing to load from GitHub.",
+      "title": "GitHub",
+      "section": "Git"
+    },
+    {
+      "id": "git/github#sign-in",
+      "slug": [
+        "git",
+        "github"
+      ],
+      "href": "/docs/git/github",
+      "heading": "Sign in",
+      "text": "Open a pull request from the workspace, or ask chat after you connect the GitHub plugin. Finish the browser step, then return to Shape. If data is missing, sign in again, and confirm the open folder is the repo you think it is ( git remote v in the terminal).",
+      "title": "GitHub",
+      "section": "Git"
+    },
+    {
+      "id": "git/github#open-a-pull-request",
+      "slug": [
+        "git",
+        "github"
+      ],
+      "href": "/docs/git/github",
+      "heading": "Open a pull request",
+      "text": "1. Commit and push the branch. See Commits. 2. Open a pull request from Shape, or ask chat to open one if the GitHub plugin is connected. 3. Read the title and body. Shape can draft them from the branch. You confirm before it is published. Do not publish a PR for a folder that is not the repo you meant to open.",
+      "title": "GitHub",
+      "section": "Git"
+    },
+    {
+      "id": "git/github#chat-vs-github-login",
+      "slug": [
+        "git",
+        "github"
+      ],
+      "href": "/docs/git/github",
+      "heading": "Chat vs GitHub login",
+      "text": "Asking chat to “open a PR” uses a plugin if you connected one. GitHub login is for the open folder’s github.com remote. Use whichever matches the task.",
+      "title": "GitHub",
+      "section": "Git"
+    },
+    {
+      "id": "git/github#sign-out",
+      "slug": [
+        "git",
+        "github"
+      ],
+      "href": "/docs/git/github",
+      "heading": "Sign out",
+      "text": "Sign out of GitHub from the same place you signed in. Chat sign in is unchanged.",
       "title": "GitHub",
       "section": "Git"
     },
@@ -336,7 +972,67 @@
       ],
       "href": "/docs/help/install",
       "heading": null,
-      "text": "Windows 10 or 11, 64 bit. The installer is on useshape.org/download. If SmartScreen appears, choose More info, then Run anyway. Updates install on their own. Check for Updates under Help runs one now.",
+      "text": "Shape is a desktop app for Windows 10 or 11, 64 bit. There is no browser only editor. You download the app, then open a folder on disk.",
+      "title": "Install",
+      "section": "Help"
+    },
+    {
+      "id": "help/install#download",
+      "slug": [
+        "help",
+        "install"
+      ],
+      "href": "/docs/help/install",
+      "heading": "Download",
+      "text": "1. Get the installer from useshape.org/download. 2. Run it. 3. If Windows SmartScreen appears, choose More info , then Run anyway . 4. Open Shape from the Start menu. If the installer will not run, you are on 32 bit Windows, or the download was cut short. Download it again.",
+      "title": "Install",
+      "section": "Help"
+    },
+    {
+      "id": "help/install#sign-in-after-install",
+      "slug": [
+        "help",
+        "install"
+      ],
+      "href": "/docs/help/install",
+      "heading": "Sign in after install",
+      "text": "Sign in so chat and billing work. You can open files without an account. You cannot send a message without one.",
+      "title": "Install",
+      "section": "Help"
+    },
+    {
+      "id": "help/install#updates",
+      "slug": [
+        "help",
+        "install"
+      ],
+      "href": "/docs/help/install",
+      "heading": "Updates",
+      "text": "Updates install on their own. Help → Check for Updates runs one now. If an update fails, download a fresh installer and run it over the existing install.",
+      "title": "Install",
+      "section": "Help"
+    },
+    {
+      "id": "help/install#uninstall",
+      "slug": [
+        "help",
+        "install"
+      ],
+      "href": "/docs/help/install",
+      "heading": "Uninstall",
+      "text": "Uninstall from Windows Settings like any other desktop app. Your project files on disk are not deleted. Local Shape data for the app may remain under your user folder.",
+      "title": "Install",
+      "section": "Help"
+    },
+    {
+      "id": "help/install#next",
+      "slug": [
+        "help",
+        "install"
+      ],
+      "href": "/docs/help/install",
+      "heading": "Next",
+      "text": "Open a folder and send a task.",
       "title": "Install",
       "section": "Help"
     },
@@ -348,7 +1044,43 @@
       ],
       "href": "/docs/help/shortcuts",
       "heading": null,
-      "text": "Action Shortcut Open folder Ctrl+K Ctrl+O Chat Ctrl+L New chat Ctrl+Shift+L Command palette Ctrl+Shift+P Go to file Ctrl+P Source control Ctrl+Shift+G Terminal Ctrl+ Settings Ctrl+, Design mode Ctrl+Shift+D In a Git diff, Ctrl+Y stages the current hunk and Ctrl+Shift+Y unstages it. Elsewhere, Ctrl+Y is redo.",
+      "text": "These are the defaults. Change them in Settings → Application → Keyboard Shortcuts . Action Shortcut Open folder Ctrl+K Ctrl+O Show or hide chat Ctrl+L New chat Ctrl+Shift+L Command palette Ctrl+Shift+P Go to file Ctrl+P Terminal Ctrl+ Settings Ctrl+, Design mode (in app browser) Ctrl+Shift+D Cycle Code / Ask / Plan Ctrl+Shift+.",
+      "title": "Shortcuts",
+      "section": "Help"
+    },
+    {
+      "id": "help/shortcuts#how-to-change-one",
+      "slug": [
+        "help",
+        "shortcuts"
+      ],
+      "href": "/docs/help/shortcuts",
+      "heading": "How to change one",
+      "text": "Open Settings → Application → Keyboard Shortcuts and assign a new chord. If the key is taken, pick another or clear the old one.",
+      "title": "Shortcuts",
+      "section": "Help"
+    },
+    {
+      "id": "help/shortcuts#chord-vs-one-key",
+      "slug": [
+        "help",
+        "shortcuts"
+      ],
+      "href": "/docs/help/shortcuts",
+      "heading": "Chord vs one key",
+      "text": "Open folder is two steps: Ctrl+K , then Ctrl+O . Wait for the chord, then press the second part. If you only press Ctrl+K , you are waiting for the follow up.",
+      "title": "Shortcuts",
+      "section": "Help"
+    },
+    {
+      "id": "help/shortcuts#chat",
+      "slug": [
+        "help",
+        "shortcuts"
+      ],
+      "href": "/docs/help/shortcuts",
+      "heading": "Chat",
+      "text": "Ctrl+L shows or hides the chat sidebar. Click the composer (or start a new chat) when you want to type.",
       "title": "Shortcuts",
       "section": "Help"
     },
@@ -360,20 +1092,80 @@
       ],
       "href": "/docs/help/faq",
       "heading": "Can I work offline?",
-      "text": "Editing works without a connection. Chat does not.",
+      "text": "Editing files works without a connection. Chat does not. Git push and pull need a connection too.",
       "title": "FAQ",
       "section": "Help"
     },
     {
-      "id": "help/faq#do-credits-roll-over",
+      "id": "help/faq#does-shape-upload-my-project",
       "slug": [
         "help",
         "faq"
       ],
       "href": "/docs/help/faq",
-      "heading": "Do credits roll over?",
-      "text": "Unused lasts up to 1 year. Oldest is spent first. Plans are on Models and credits.",
+      "heading": "Does Shape upload my project?",
+      "text": "Not by default. Chat sends the files and context you include in a turn, plus what the agent reads to do the task. Local editing does not require chat.",
       "title": "FAQ",
+      "section": "Help"
+    },
+    {
+      "id": "help/faq#can-i-use-my-own-model-key",
+      "slug": [
+        "help",
+        "faq"
+      ],
+      "href": "/docs/help/faq",
+      "heading": "Can I use my own model key?",
+      "text": "Named models on a paid plan run through Shape. Local editing does not need a key. There is no setting to paste a personal provider key for chat.",
+      "title": "FAQ",
+      "section": "Help"
+    },
+    {
+      "id": "help/faq#what-os-is-supported",
+      "slug": [
+        "help",
+        "faq"
+      ],
+      "href": "/docs/help/faq",
+      "heading": "What OS is supported?",
+      "text": "Windows 10 or 11, 64 bit. See Install.",
+      "title": "FAQ",
+      "section": "Help"
+    },
+    {
+      "id": "help/faq#can-i-sign-in-from-a-fork-of-the-app",
+      "slug": [
+        "help",
+        "faq"
+      ],
+      "href": "/docs/help/faq",
+      "heading": "Can I sign in from a fork of the app?",
+      "text": "No. A fork cannot sign in to Shape Cloud. Official builds can. You can still run a local build and edit files. See local development.",
+      "title": "FAQ",
+      "section": "Help"
+    },
+    {
+      "id": "help/faq#where-do-i-change-my-password-or-email",
+      "slug": [
+        "help",
+        "faq"
+      ],
+      "href": "/docs/help/faq",
+      "heading": "Where do I change my password or email?",
+      "text": "Account security is on the website under dashboard settings. Sign in, password, and email all use the same account you sign into the app with.",
+      "title": "FAQ",
+      "section": "Help"
+    },
+    {
+      "id": "help/troubleshooting#intro",
+      "slug": [
+        "help",
+        "troubleshooting"
+      ],
+      "href": "/docs/help/troubleshooting",
+      "heading": null,
+      "text": "Start with the matching heading. If none of these fit, contact with the account email and the version from Help → About .",
+      "title": "Troubleshooting",
       "section": "Help"
     },
     {
@@ -384,7 +1176,7 @@
       ],
       "href": "/docs/help/troubleshooting",
       "heading": "The app will not open",
-      "text": "It needs Windows 10 or 11, 64 bit. Download the installer again from useshape.org/download.",
+      "text": "It needs Windows 10 or 11, 64 bit. Download the installer again from useshape.org/download and run it. If it opens and closes immediately, run it once more after a reboot. If it still fails, send the version you tried to install.",
       "title": "Troubleshooting",
       "section": "Help"
     },
@@ -396,19 +1188,19 @@
       ],
       "href": "/docs/help/troubleshooting",
       "heading": "Sign-in never finishes",
-      "text": "Finish the step in the browser, then return to the app. If it still fails, sign out and sign in again.",
+      "text": "Finish the step in the browser, then return to the app. If the browser is stuck: 1. Close the browser tab. 2. Sign out from the app if you are halfway in. 3. Sign in again. Do not paste a password into chat.",
       "title": "Troubleshooting",
       "section": "Help"
     },
     {
-      "id": "help/troubleshooting#chat-says-usage-is-not-allowed",
+      "id": "help/troubleshooting#chat-will-not-send",
       "slug": [
         "help",
         "troubleshooting"
       ],
       "href": "/docs/help/troubleshooting",
-      "heading": "Chat says usage is not allowed",
-      "text": "Check the plan and remaining credits on Billing. Free includes Auto only.",
+      "heading": "Chat will not send",
+      "text": "Check the plan and remaining credits on Billing. Free includes Auto only. A named model on Free will not send. If you are on a paid plan and send still fails, switch to Auto once. If Auto works, the named model is the problem for that turn. If Auto also fails, check status.",
       "title": "Troubleshooting",
       "section": "Help"
     },
@@ -420,7 +1212,7 @@
       ],
       "href": "/docs/help/troubleshooting",
       "heading": "The preview cannot reach localhost",
-      "text": "Start the dev server, then open that URL in the browser.",
+      "text": "Start your app first, then open that URL in the browser. localhost has to be the same machine. A URL on another device will not load in Shape’s preview.",
       "title": "Troubleshooting",
       "section": "Help"
     },
@@ -432,7 +1224,31 @@
       ],
       "href": "/docs/help/troubleshooting",
       "heading": "GitHub data is missing",
-      "text": "Sign in with GitHub and open a folder whose remote is on github.com.",
+      "text": "Sign in with GitHub and open a folder whose remote is on github.com. A fork or an org the GitHub account cannot see will look empty.",
+      "title": "Troubleshooting",
+      "section": "Help"
+    },
+    {
+      "id": "help/troubleshooting#mcp-tools-do-not-appear",
+      "slug": [
+        "help",
+        "troubleshooting"
+      ],
+      "href": "/docs/help/troubleshooting",
+      "heading": "MCP tools do not appear",
+      "text": "Save mcp.json , restart Shape, and open the folder again. The command has to exist on PATH for the app, not only for a terminal you already opened. See MCP.",
+      "title": "Troubleshooting",
+      "section": "Help"
+    },
+    {
+      "id": "help/troubleshooting#an-update-did-not-apply",
+      "slug": [
+        "help",
+        "troubleshooting"
+      ],
+      "href": "/docs/help/troubleshooting",
+      "heading": "An update did not apply",
+      "text": "Use Help → Check for Updates . If it still reports the old version, install over it from download.",
       "title": "Troubleshooting",
       "section": "Help"
     },
@@ -444,7 +1260,43 @@
       ],
       "href": "/docs/help/contact",
       "heading": null,
-      "text": "Billing, account, and product questions go to contact sales. Include the account email and the version from Help, About. Do not send passwords or API keys. Security issues go through SECURITY.md.",
+      "text": "Billing, account, and product questions go to contact. Include: The email on the account. The version from Help → About . What you tried, and what happened instead. Do not send passwords, backup codes, or a dump of .env files.",
+      "title": "Contact",
+      "section": "Help"
+    },
+    {
+      "id": "help/contact#billing",
+      "slug": [
+        "help",
+        "contact"
+      ],
+      "href": "/docs/help/contact",
+      "heading": "Billing",
+      "text": "For charges, cancelled plans, or a missing upgrade, use the same contact form and say it is billing. Have the last four of the payment method if you can.",
+      "title": "Contact",
+      "section": "Help"
+    },
+    {
+      "id": "help/contact#security",
+      "slug": [
+        "help",
+        "contact"
+      ],
+      "href": "/docs/help/contact",
+      "heading": "Security",
+      "text": "Security issues go through SECURITY.md on GitHub. Do not file those as a normal product question.",
+      "title": "Contact",
+      "section": "Help"
+    },
+    {
+      "id": "help/contact#status",
+      "slug": [
+        "help",
+        "contact"
+      ],
+      "href": "/docs/help/contact",
+      "heading": "Status",
+      "text": "If chat, sign in, or billing is down for everyone, check status before you write in.",
       "title": "Contact",
       "section": "Help"
     }

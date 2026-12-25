@@ -87,7 +87,7 @@ mod tests {
         assert!(SYSTEM_MD.contains("Do not create a git branch unprompted"));
         assert!(SYSTEM_MD.contains("Never `Stop-Process -Name node`"));
         assert!(SYSTEM_MD.contains("also includes the tree beneath it"));
-        assert!(SYSTEM_MD.contains("small project snapshot in turn context is already read"));
+        assert!(SYSTEM_MD.contains("project snapshot in turn context is already read"));
     }
 
     #[test]

@@ -56,6 +56,9 @@ pub struct AgentTurnConfig<'a> {
     pub proxy_ctx: ProxyContext,
     pub max_loops: usize,
     pub emit_complete: bool,
+    /// File bodies already placed in turn context. Seeded into the read cache so
+    /// the first edit does not spend a round re-reading them.
+    pub known_files: Vec<(String, String)>,
 }
 
 pub struct AgentTurnOutcome {
@@ -70,6 +73,28 @@ pub struct AgentTurnOutcome {
     /// `(byte offset into response_text, the user's comment)`. The offset is
     /// where the comment arrived, so the saved transcript can show it there.
     pub steer_marks: Vec<(usize, String)>,
+}
+
+fn tool_api_key<'a>(provider: &streaming::LlmProvider, key: &'a str, name: &str) -> &'a str {
+    if name.starts_with("plugin_") && matches!(provider, streaming::LlmProvider::OpenRouter) {
+        return "";
+    }
+    key
+}
+
+fn has_finish_summary(calls: &[streaming::ToolCall]) -> bool {
+    calls.iter().any(|call| {
+        serde_json::from_str::<Value>(&call.arguments)
+            .ok()
+            .and_then(|args| args.get("summary")?.as_str().map(streaming::visible_reply))
+            .is_some_and(|text| !text.is_empty())
+    })
+}
+
+fn needs_visible_reply(existing: &str, content: &str) -> bool {
+    let reply = streaming::chat_text_for_response(content, false);
+    (reply.is_empty() || is_redundant_coda(existing, &reply))
+        && super::messages::compact_talk_history(existing).trim().is_empty()
 }
 
 fn emit_turn_chat_token(config: &AgentTurnConfig<'_>, chunk: impl Into<String>) {
@@ -134,6 +159,11 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
     let mut edit_fail_counts: HashMap<String, usize> = HashMap::new();
     let mut needs_reread: HashSet<String> = HashSet::new();
     let mut file_cache: HashMap<String, String> = HashMap::new();
+    for (path, content) in &config.known_files {
+        let abs = resolve_abs(path, config.project_path);
+        read_paths.insert(abs.clone());
+        file_cache_insert(&mut file_cache, abs, content.clone());
+    }
     let mut executed_readonly_calls: HashSet<String> = HashSet::new();
     // A turn may need several distinct actions. Identical requests are deduped below.
     let mut plugin_queries = std::collections::HashSet::new();
@@ -153,7 +183,6 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
     let mut finished_signal: Option<String> = None;
     let mut interrupt_error: Option<String> = None;
     let mut wrote_files = false;
-    let mut reasoning_only_nudged = false;
     let mut consecutive_readonly_rounds = 0usize;
     let mut length_retries: u8 = 0;
     let mut shell_fail_n = 0usize;
@@ -161,7 +190,7 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
     let mut truncated_retries = 0usize;
     let mut denied_paths: HashSet<String> = HashSet::new();
     let mut call_counts: HashMap<String, usize> = HashMap::new();
-    let mut status_narration_nudged = false;
+    let mut missing_reply_nudged = false;
     let mut verification_due = false;
     let mut verification_requested = false;
     let mut edited_files: Vec<String> = Vec::new();
@@ -329,36 +358,12 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
             let packs = config.agent_state.session_packs(&conv);
             let sig = packs.signature();
             if sig != pack_sig {
-                let steer = crate::agent::tools::schema::SteerPacks {
-                    workspace: packs.workspace,
-                    plugins: packs.plugins,
-                    browse: packs.browse,
-                    web: packs.web,
-                    git: packs.git,
-                    terminal: packs.terminal,
-                    media: packs.media,
-                    reverse: packs.reverse,
-                    mods: packs.mods,
-                    explore: packs.explore,
-                    git_write: packs.git_write,
-                    hint: String::new(),
-                };
-                let family = model_router::model_family(config.model);
-                live_tools = if config.mode.eq_ignore_ascii_case("agent") {
-                    crate::agent::tools::schema::apply_talk_tools(
-                        crate::agent::tools::schema::apply_steer_packs(
-                            crate::agent::tools::schema::stable_tools(family),
-                            &steer,
-                        ),
-                    )
-                } else {
-                    crate::agent::tools::schema::assemble_tools(
-                        family,
-                        &steer,
-                        config.mode,
-                        config.agent_state.chat_memory_enabled(),
-                    )
-                };
+                live_tools = crate::agent::tools::schema::assemble_tools(
+                    model_router::model_family(config.model),
+                    &packs.into(),
+                    config.mode,
+                    config.agent_state.chat_memory_enabled(),
+                );
                 if config.agent_state.review_adversarial_enabled() {
                     crate::agent::tools::schema::include_adversarial_review(&mut live_tools);
                 }
@@ -380,7 +385,7 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
             ));
         }
 
-        let outcome = match streaming::stream_chat_with_retry(
+        let mut outcome = match streaming::stream_chat_with_retry(
             config.client,
             config.api_key,
             config.api_messages,
@@ -523,8 +528,9 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
             && outcome.tool_calls.is_empty()
             && !outcome.had_reasoning
             && outcome.output_tokens == 0
+            && loop_count == 1
         {
-            if loop_count == 1 && config.emit_complete {
+            if config.emit_complete {
                 match hold_provider_retry(
                     &mut config,
                     durable,
@@ -544,8 +550,6 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
                     Err(_) if config.cancel.is_cancelled() => break 'outer,
                     Err(_) => {}
                 }
-            }
-            if loop_count <= 1 && config.emit_complete {
                 // `send_chat_message` emits chat_complete (with the error) for us.
                 return Err(AppError::Message(format!(
                     "The model ({}) returned an empty response. Try again or pick a different model.",
@@ -555,56 +559,58 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
             break;
         }
 
+        // Some providers send the answer beside finish({}) instead of in summary.
+        if ending && !outcome.tool_calls.is_empty() && !has_finish_summary(&outcome.tool_calls) {
+            outcome.tool_calls.clear();
+        }
+
         // Empty content and no tools: a length-limited think dump used to `break`
         // here, so the later length retry never ran and the turn died with 0 tools.
-        if outcome.content.trim().is_empty() && outcome.tool_calls.is_empty() {
-            if empty_length_needs_tool(
+        if outcome.content.trim().is_empty()
+            && outcome.tool_calls.is_empty()
+            && empty_length_needs_tool(
                 outcome.finish_reason.as_deref(),
                 length_retries,
                 config.cancel.is_cancelled(),
-            ) {
-                length_retries = length_retries.saturating_add(1);
-                logging::note("continue: output limit was spent on thinking and no tool was called");
-                logging::info("chat", "Length limit with no tool call — dropping the dump and requiring a tool");
-                config.api_messages.push(json!({
-                    "role": "user",
-                    "content": "The last reply used the whole output budget on thinking and called no tools. Do not continue that text. Call one tool now.",
-                }));
-                streaming::emit_chat_status(
-                    &config.app_handle,
-                    json!({ "phase": "model", "label": "Hit output limit — retrying", "conversationId": conversation_id }),
-                );
-                continue;
+            )
+        {
+            length_retries = length_retries.saturating_add(1);
+            logging::note("continue: output limit was spent on thinking and no tool was called");
+            logging::info("chat", "Length limit with no tool call — dropping the dump and requiring a tool");
+            config.api_messages.push(json!({
+                "role": "user",
+                "content": "The last reply used the whole output budget on thinking and called no tools. Do not continue that text. Call one tool now.",
+            }));
+            streaming::emit_chat_status(
+                &config.app_handle,
+                json!({ "phase": "model", "label": "Hit output limit — retrying", "conversationId": conversation_id }),
+            );
+            continue;
+        }
+
+        if outcome.tool_calls.is_empty()
+            && needs_visible_reply(&final_full_response, &outcome.content)
+        {
+            if missing_reply_nudged {
+                interrupt_error = Some("The model stopped without answering. Please try again.".into());
+                break;
             }
-            if outcome.had_reasoning
-                && !reasoning_only_nudged
-                && !config.cancel.is_cancelled()
-                && loop_count < config.max_loops
-            {
-                reasoning_only_nudged = true;
-                let nudge = if config.mode.eq_ignore_ascii_case("ask") {
+            missing_reply_nudged = true;
+            let nudge = if outcome.had_reasoning && outcome.content.trim().is_empty() {
+                if config.mode.eq_ignore_ascii_case("ask") {
                     NUDGE_ASK_REASONING_ONLY
                 } else {
                     NUDGE_REASONING_ONLY
-                };
-                logging::info(
-                    "chat",
-                    &format!(
-                        "Reasoning-only stop in {} mode — nudging model to continue",
-                        config.mode
-                    ),
-                );
-                config.api_messages.push(json!({
-                    "role": "user",
-                    "content": nudge,
-                }));
-                streaming::emit_chat_status(
-                    &config.app_handle,
-                    json!({ "phase": "model", "label": "Continuing", "conversationId": conversation_id }),
-                );
-                continue;
-            }
-            break;
+                }
+            } else {
+                "Use any tools still needed, then give the user the answer in plain text. Do not repeat completed actions or just describe the next step."
+            };
+            config.api_messages.push(json!({ "role": "user", "content": nudge }));
+            streaming::emit_chat_status(
+                config.app_handle,
+                json!({ "phase": "model", "label": "Continuing", "conversationId": conversation_id }),
+            );
+            continue;
         }
 
         provider_retry_started = None;
@@ -651,21 +657,6 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
         config.api_messages.push(assistant_msg);
 
         if outcome.tool_calls.is_empty() {
-            let reply = streaming::visible_reply(&outcome.content);
-            // A status line is not a final answer. One short continuation, then
-            // whatever the model returns next is the turn.
-            if streaming::is_status_narration(&reply)
-                && !status_narration_nudged
-                && !config.cancel.is_cancelled()
-            {
-                status_narration_nudged = true;
-                logging::note("continue: the reply was a status line, not the work");
-                config.api_messages.push(json!({
-                    "role": "user",
-                    "content": "Call the tool, or reply with the result. Do not describe what you are about to do.",
-                }));
-                continue;
-            }
             if outcome.finish_reason.as_deref() == Some("length")
                 && length_retries == 0
                 && !config.cancel.is_cancelled()
@@ -723,13 +714,24 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
             }
         }
 
-        // A multi-call batch of read-only tools has no ordering dependencies, so
-        // execute it concurrently instead of one call at a time. This is where
-        // most of the "gathering context" latency in a turn comes from.
-        let parallel_batch = tool_calls.len() > 1
-            && tool_calls
-                .iter()
-                .all(|c| DEDUPED_READONLY_TOOLS.contains(&c.name.as_str()));
+        // Independent reads have no ordering dependencies with each other, so
+        // every consecutive readonly run in the batch executes concurrently.
+        // Writes stay sequential, and a later read still waits for the write
+        // in front of it.
+        let mut round_had_write = false;
+        let mut round_had_real_explore = false;
+        let mut wave_at = 0usize;
+        while wave_at < tool_calls.len() {
+        let readonly_run = tool_calls[wave_at..]
+            .iter()
+            .take_while(|c| DEDUPED_READONLY_TOOLS.contains(&c.name.as_str()))
+            .count();
+        let parallel_batch = readonly_run > 1;
+        let parallel_calls = if parallel_batch {
+            &tool_calls[wave_at..wave_at + readonly_run]
+        } else {
+            &tool_calls[..0]
+        };
 
         if parallel_batch {
             if config.cancel.is_cancelled() {
@@ -740,7 +742,7 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
 
             // The duplicate-call / denied-path guards still apply per call.
             let mut web_budget = MAX_WEB_LOOKUPS_PER_TURN.saturating_sub(web_lookups);
-            let blocked: Vec<Option<String>> = tool_calls
+            let blocked: Vec<Option<String>> = parallel_calls
                 .iter()
                 .map(|call| {
                     if is_web_lookup(&call.name) {
@@ -771,15 +773,15 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
             web_lookups = MAX_WEB_LOOKUPS_PER_TURN.saturating_sub(web_budget);
 
 
-            let ctxs: Vec<ToolCtx<'_>> = tool_calls
+            let ctxs: Vec<ToolCtx<'_>> = parallel_calls
                 .iter()
-                .map(|_| ToolCtx {
+                .map(|call| ToolCtx {
                     project_path: config.project_path,
                     mode: config.mode,
                     ui: crate::agent::tools::dispatch::ToolUi::Live(config.app_handle),
                     agent_state: config.agent_state,
                     client: config.client,
-                    api_key: config.api_key,
+                    api_key: tool_api_key(&config.proxy_ctx.provider, config.api_key, &call.name),
                     cancel: config.cancel.clone(),
                     index_state: config.index_state,
                     mcp_state: config.mcp_state,
@@ -798,20 +800,19 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
                 .map(|(i, _)| i)
                 .collect();
             let executed = futures::future::join_all(run_indices.iter().map(|&i| {
-                let call = &tool_calls[i];
+                let call = &parallel_calls[i];
                 dispatch::execute_tool_safe(&call.name, &call.arguments, &ctxs[i])
             }))
             .await;
 
             let mut results: Vec<Option<ToolOutcome>> =
-                tool_calls.iter().map(|_| None).collect();
+                parallel_calls.iter().map(|_| None).collect();
             for (&i, out) in run_indices.iter().zip(executed) {
                 results[i] = Some(out);
             }
 
-            let mut round_had_real_explore = false;
             // Emit and record results in the model's original call order.
-            for (i, call) in tool_calls.iter().enumerate() {
+            for (i, call) in parallel_calls.iter().enumerate() {
                 if let Some(msg) = &blocked[i] {
                     push_tool_result(config.api_messages, &call.id, &call.name, msg);
                     continue;
@@ -856,33 +857,12 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
                 }
             }
 
-            // Prune only as overflow protection. Rewriting earlier tool results
-            // busts the cached prompt prefix (Claude Code uses cache_edits instead).
-            prune_turn_api_history(
-                config.api_messages,
-                &mut read_coverage,
-                &mut executed_readonly_calls,
-                loop_count,
-            );
-
-            // Skip explore counting when every call was a duplicate or denied retry.
-            if !round_had_real_explore {
-                continue;
-            }
-            consecutive_readonly_rounds += 1;
-            let hard_stop = readonly_hard_stop_after(config.mode);
-            if consecutive_readonly_rounds >= hard_stop {
-                logging::note(&format!(
-                    "stop: {consecutive_readonly_rounds} read-only rounds in a row"
-                ));
-                break 'outer;
-            }
+            wave_at += readonly_run;
             continue;
         }
 
-        let mut round_had_write = false;
-        let mut round_had_real_explore = false;
-        for call in tool_calls {
+        let sequential_calls = &tool_calls[wave_at..wave_at + 1];
+        for call in sequential_calls {
             if config.cancel.is_cancelled() {
                 break 'outer;
             }
@@ -1059,7 +1039,7 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
                 ui: crate::agent::tools::dispatch::ToolUi::Live(config.app_handle),
                 agent_state: config.agent_state,
                 client: config.client,
-                api_key: config.api_key,
+                api_key: tool_api_key(&config.proxy_ctx.provider, config.api_key, &call.name),
                 cancel: config.cancel.clone(),
                 index_state: config.index_state,
                 mcp_state: config.mcp_state,
@@ -1198,6 +1178,8 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
                     }
                 }
             }
+        }
+            wave_at += 1;
         }
 
         if finished_signal.is_some() {
@@ -1366,6 +1348,37 @@ mod file_cache_tests {
 #[cfg(test)]
 mod reply_dedupe_tests {
     use super::*;
+
+    #[test]
+    fn plugin_lookup_only_receives_a_shape_token() {
+        use streaming::LlmProvider;
+        assert_eq!(tool_api_key(&LlmProvider::Shape, "session", "plugin_list"), "session");
+        assert_eq!(tool_api_key(&LlmProvider::OpenRouter, "provider", "plugin_list"), "");
+    }
+
+    #[test]
+    fn hidden_tool_output_and_reasoning_do_not_count_as_an_answer() {
+        let answer = "Your connected apps are Google Calendar, Gmail, Slack, Linear, and GitHub.";
+        let hidden = format!("<think>{answer}</think>\n<plugin_call slug=\"plugin_list\">{answer}</plugin_call>");
+        assert!(!is_repeat_prose(&hidden, answer));
+        assert!(needs_visible_reply(&hidden, ""));
+        assert!(needs_visible_reply(&hidden, "<result> </result>"));
+        assert!(needs_visible_reply(&hidden, "Let me check."));
+        assert!(!needs_visible_reply(&hidden, answer));
+        assert!(!needs_visible_reply("<plugin_connect>Authorize</plugin_connect>", ""));
+    }
+
+    #[test]
+    fn empty_finish_does_not_swallow_accompanying_prose() {
+        let call = |args: Value| streaming::ToolCall {
+            name: "finish".into(),
+            id: "done".into(),
+            arguments: args.to_string(),
+        };
+        assert!(!has_finish_summary(&[call(json!({}))]));
+        assert!(!has_finish_summary(&[call(json!({"summary":"<result></result>"}))]));
+        assert!(has_finish_summary(&[call(json!({"summary":"Slack"}))]));
+    }
 
     #[test]
     fn restated_answer_is_repeat_prose() {

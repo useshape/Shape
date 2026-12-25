@@ -117,6 +117,12 @@ pub async fn build_context_with_options(
     if let Some(active_path) = &active_path_opt {
         context_string.push_str(&format!("Active file: {}\n", active_path));
     }
+    if !open_files.is_empty() {
+        context_string.push_str("Open files:\n");
+        for file in open_files.iter().take(8) {
+            context_string.push_str(&format!("- {}\n", file.path));
+        }
+    }
 
     // Critical diagnostics only (≤3 per file)
     if opts.include_diagnostics {

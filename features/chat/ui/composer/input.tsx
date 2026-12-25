@@ -47,7 +47,6 @@ import {
 } from "@/components/ui/context";
 import { providerIcon } from "@/lib/ui/provider-icon";
 import { MentionPicker } from "./mentions";
-import { PendingEditsPanel } from "./edits";
 import { composerGhost, composerSpell, loadComposerPrompts, rememberComposerPrompt } from "@/lib/chat/composer-complete";
 import {
     ComposerTasksStrip,

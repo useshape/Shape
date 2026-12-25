@@ -133,13 +133,48 @@ pub(super) fn tool_analyze_trace(args: &Value, ctx: &ToolCtx<'_>) -> ToolOutcome
 
 pub(super) fn tool_inspect_archive(args: &Value, ctx: &ToolCtx<'_>) -> ToolOutcome {
     let path = match args.get("path").and_then(|v| v.as_str()) {
-        Some(path) => host::resolve_user_path(ctx.project_path, path),
+        Some(path) => host::resolve_archive_path(ctx.project_path, path),
         None => return error_outcome("inspect_archive", "Pass path to a .zip or .tar.gz."),
     };
     let entry = args.get("entry").and_then(|v| v.as_str()).filter(|s| !s.is_empty());
     match host::inspect_archive(&path, entry) {
         Ok(text) => text_out("inspect_archive", &text),
         Err(err) => error_outcome("inspect_archive", &err),
+    }
+}
+
+pub(super) fn tool_extract_archive(args: &Value, ctx: &ToolCtx<'_>) -> ToolOutcome {
+    if is_read_only_mode(ctx.mode) {
+        return error_outcome("extract_archive", "Extracting archives is not on this turn.");
+    }
+    let requested = match args.get("path").and_then(|v| v.as_str()) {
+        Some(path) => path,
+        None => return error_outcome("extract_archive", "Pass path to a .zip."),
+    };
+    let path = host::resolve_archive_path(ctx.project_path, requested);
+    let dest_raw = args
+        .get("dest")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| s.to_string())
+        .unwrap_or_else(|| {
+            std::path::Path::new(requested)
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("extracted")
+                .to_string()
+        });
+    let dest = match crate::agent::security::paths::validate_write_path(&dest_raw, ctx.project_path) {
+        Ok(path) => path,
+        Err(err) => return error_outcome("extract_archive", &err.to_string()),
+    };
+    match host::extract_archive(&path, &dest) {
+        Ok(text) => {
+            let _ = ctx.emit("shape-file-edited", &dest_raw);
+            text_out("extract_archive", &text)
+        }
+        Err(err) => error_outcome("extract_archive", &err),
     }
 }
 

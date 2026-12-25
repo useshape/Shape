@@ -27,6 +27,7 @@ export const pierreDiffOptions = {
     disableLineNumbers: true,
     disableFileHeader: true,
     overflow: "scroll",
+    tokenizeMaxLength: 20_000,
     parseDiffOptions: { context: 0 },
     unsafeCSS: `${HIDE_NATIVE_SCROLLBARS}
 ${PANEL_BG}
@@ -40,6 +41,7 @@ export const pierreCodeOptions = {
     useTokenTransformer: true,
     disableFileHeader: true,
     overflow: "scroll",
+    tokenizeMaxLength: 20_000,
     unsafeCSS: `${HIDE_NATIVE_SCROLLBARS}
 ${PANEL_BG}`,
 } as const;

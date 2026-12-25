@@ -14,7 +14,7 @@ pub(super) fn tool(name: &str, description: &str, parameters: Value) -> Value {
 pub(super) fn read_file() -> Value {
     tool(
         "read_file",
-        "Read a project file. If this turn's small project snapshot already shows that file in full, do not read it again. Page a large file with start_line and end_line (1-indexed, inclusive).",
+        "Read a project file. If this turn's project snapshot already shows that file in full, do not read it again. Page a large file with start_line and end_line (1-indexed, inclusive).",
         json!({
             "type": "object",
             "properties": {
@@ -172,7 +172,7 @@ pub(super) fn create_directory() -> Value {
 pub(super) fn create_file() -> Value {
     tool(
         "create_file",
-        "Create a brand-new source file. Fails if the file already exists — use edit_file to modify existing files. Do not create a plan, TEST_PLAN.md, or any *.plan.md; a plan is save_plan and opens the Plan tab. If the user wants to see the file you created, call show_files with its path. On success the result may include SYNTAX ERRORS from a parse of the content — fix those before finish.",
+        "Create a brand-new source file. Fails if the file already exists — use edit_file to modify existing files. Do not create a plan, TEST_PLAN.md, or any *.plan.md; a plan is save_plan and opens the Plan tab. On success the result may include SYNTAX ERRORS and linter diagnostics — fix those before finish.",
         json!({
             "type": "object",
             "properties": {
@@ -220,7 +220,7 @@ pub(super) fn apply_patch() -> Value {
 pub(super) fn read_lints() -> Value {
     tool(
         "read_lints",
-        "When the user asks what is wrong with a source file, or after you edit one, read the diagnostics. Do not stop after read_file. Pass the file paths.",
+        "Read diagnostics for source files. Edit and create results already include current diagnostics — call this only to refresh after a later fix, and batch it with other independent work. Pass the file paths.",
         json!({
             "type": "object",
             "properties": {
@@ -884,6 +884,7 @@ pub(super) fn send_file() -> Value {
     )
 }
 
+#[allow(dead_code)]
 pub(super) fn show_files() -> Value {
     tool(
         "show_files",
@@ -1211,12 +1212,28 @@ pub(super) fn analyze_trace() -> Value {
 pub(super) fn inspect_archive() -> Value {
     tool(
         "inspect_archive",
-        "List a .zip, .tar, .tar.gz, or .tgz, or read one text entry. Prefer this over expanding the archive in a shell.",
+        "List a .zip, .tar, .tar.gz, or .tgz, or read one text entry. Prefer this over expanding the archive in a shell. Attached zips can be named by filename.",
         json!({
             "type": "object",
             "properties": {
                 "path": {"type": "string", "description": "Archive path."},
                 "entry": {"type": "string", "description": "Optional entry name to read as text."}
+            },
+            "required": ["path"],
+            "additionalProperties": false
+        }),
+    )
+}
+
+pub(super) fn extract_archive() -> Value {
+    tool(
+        "extract_archive",
+        "Unpack a .zip into the project. Refuses archives over 20 MB, more than 400 entries, more than 80 MB expanded, or zip-bomb ratios. Prefer this over unzip or Expand-Archive in a shell.",
+        json!({
+            "type": "object",
+            "properties": {
+                "path": {"type": "string", "description": "Zip path or attached zip filename."},
+                "dest": {"type": "string", "description": "Folder to extract into. Defaults to the zip name without .zip."}
             },
             "required": ["path"],
             "additionalProperties": false

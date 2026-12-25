@@ -49,7 +49,7 @@ function DropdownScrollScrim({ side, visible }: { side: "up" | "down"; visible: 
         <div
             className={cn(
                 "pointer-events-none absolute inset-x-0 z-20 h-6 transition-opacity duration-200",
-                side === "up" ? "top-0 bg-linear-to-b from-sidebar to-transparent" : "bottom-0 bg-linear-to-t from-sidebar to-transparent",
+                side === "up" ? "top-0 bg-linear-to-b from-surface-5 to-transparent" : "bottom-0 bg-linear-to-t from-surface-5 to-transparent",
                 visible ? "opacity-100" : "opacity-0",
             )}
             aria-hidden
@@ -248,8 +248,10 @@ const DropdownMenuContent = React.forwardRef<
     React.ElementRef<typeof DropdownMenuPrimitive.Content>,
     React.ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.Content> & {
         portalled?: boolean;
+        /** Override the default 18rem cap, e.g. a taller model list. */
+        menuClassName?: string;
     }
->(({ className, sideOffset = 4, align = "start", collisionPadding = menuCollisionPadding, children, portalled = true, ...props }, ref) => {
+>(({ className, menuClassName, sideOffset = 4, align = "start", collisionPadding = menuCollisionPadding, children, portalled = true, ...props }, ref) => {
     const overlayRoot = useOverlayRoot();
     const content = (
         <DropdownMenuPrimitive.Content
@@ -260,7 +262,7 @@ const DropdownMenuContent = React.forwardRef<
             className={cn(
                 containerClasses,
                 "min-w-32 p-0",
-                MENU_MAX_H,
+                menuClassName ?? MENU_MAX_H,
             )}
             {...props}
         >

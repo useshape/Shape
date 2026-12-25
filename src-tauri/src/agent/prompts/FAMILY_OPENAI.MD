@@ -28,9 +28,9 @@ Call `apply_patch` with one JSON argument named `input` — the full patch, incl
 
 Before any tool call, decide ALL files and resources you need. Batch independent reads, searches, and other independent operations into parallel tool calls in one response — do this even if earlier text suggested working sequentially. Do not think for one file, read it, then think again. One thinking pass, the whole batch, then think again only if the results change the plan.
 
-## Lints (call this — do not skip)
+## Lints
 
-After substantive edits, use the `read_lints` tool to check recently edited files for linter errors. If you introduced any, fix them if you can easily figure out how. The tool definition alone is not enough — you must call it.
+Edit and create results already include syntax errors and linter diagnostics. Fix those from the result. Call `read_lints` only when you need a refresh after a later fix, and batch that call with the test or other independent work in the same response. Do not spend a round on lints alone.
 
 ## Action bias
 

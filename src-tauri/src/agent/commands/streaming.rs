@@ -241,7 +241,13 @@ pub(crate) fn visible_reply(text: &str) -> String {
         }
     }
     out.push_str(rest);
-    out.trim().to_string()
+    let reply = out.trim();
+    reply
+        .strip_prefix("<result>")
+        .and_then(|body| body.strip_suffix("</result>"))
+        .unwrap_or(reply)
+        .trim()
+        .to_string()
 }
 
 /// What the chat shows for one model response. Tool calls and status lines
@@ -467,8 +473,9 @@ pub async fn stream_chat(
     if !tools.is_empty() {
         body["tools"] = json!(tools);
         body["tool_choice"] = json!("auto");
-        // Parallel tool calls are intentionally enabled (provider default): forcing
-        // serial calls made the agent burn one full prompt round-trip per tool call.
+        // Ask for a batch of independent calls in one round-trip. Serial calls
+        // made the agent burn one full prompt think/check cycle per tool.
+        body["parallel_tool_calls"] = json!(true);
         // The turn loop executes every returned call before the next request.
     }
 
@@ -1432,6 +1439,14 @@ mod tests {
         let deepseek = reasoning_config_for_model("deepseek/deepseek-v4-flash", None).unwrap();
         assert_eq!(deepseek.get("max_tokens").and_then(|v| v.as_u64()), Some(3072));
         assert!(deepseek.get("effort").is_none());
+    }
+
+    #[test]
+    fn result_wrapper_keeps_the_answer_and_literal_examples() {
+        let content = "<think>checked</think>\n<result> Slack and Gmail. </result>";
+        assert_eq!(chat_text_for_response(content, false), "Slack and Gmail.");
+        let example = "Example: <result>Hello</result>";
+        assert_eq!(visible_reply(example), example);
     }
 
     #[test]

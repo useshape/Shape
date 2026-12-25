@@ -6,7 +6,7 @@ test.describe("chat", () => {
     await openDesktopSession(browser);
     await app.open("/");
 
-    await screen.getByText("Sessions").waitFor();
+    await screen.getByRole("button", "New chat").waitFor();
     await expect(screen.getByRole("button", "New chat")).toBeVisible();
     await expect(screen.getByRole("textbox", "Ask a task. @ for files. / for a workflow.")).toBeVisible();
     await expect(screen.getByText("Cannot read properties of undefined")).toHaveCount(0);

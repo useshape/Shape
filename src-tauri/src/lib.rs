@@ -376,6 +376,7 @@ pub fn run() {
             agent::tools::browse::agent_browse_pointer,
             agent::tools::browse::list_browse_wallpapers,
             agent::media_stash::store_audio_attachment,
+            agent::media_stash::store_file_attachment,
             agent::media_stash::read_media,
             agent::scratch::clear_shape_local_data,
             agent::commands::conversation::set_conversation_archived,

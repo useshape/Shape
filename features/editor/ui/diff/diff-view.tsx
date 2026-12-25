@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo } from "react";
-import { MultiFileDiff, type FileContents } from "@pierre/diffs/react";
+import { MultiFileDiff, Virtualizer, type FileContents } from "@pierre/diffs/react";
 import { cn } from "@/lib/utils";
 import { pierreDiffOptions } from "@/features/editor/ui/diffs/options";
 
@@ -40,7 +40,11 @@ export function DiffView({
     else if (newFile) view = <MultiFileDiff oldFile={null} newFile={newFile} options={options} />;
     else if (oldFile) view = <MultiFileDiff oldFile={oldFile} newFile={null} options={options} />;
 
-    return <div className={cn("min-h-0 bg-panel", className)}>{view}</div>;
+    return (
+        <Virtualizer className={cn("h-full min-h-0 overflow-auto bg-panel", className)}>
+            {view}
+        </Virtualizer>
+    );
 }
 
 /** @deprecated Use DiffView */

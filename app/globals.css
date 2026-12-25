@@ -1943,8 +1943,8 @@ html[data-chrome="macos"] [data-chrome-leading="true"] {
   left: 2.5%;
   width: 20%;
   height: 20%;
-  border-radius: 20%;
-  background: currentColor;
+  border-radius: 50%;
+  background: var(--text-muted);
   animation: agent-step calc(16 * var(--step)) steps(1, end) infinite;
 }
 .agent-snake[data-activity="searching"] > i { animation-direction: reverse; }

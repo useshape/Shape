@@ -11,9 +11,9 @@ test.describe("models", () => {
     await screen.getByRole("button", "GPT-OSS 20B").tap();
 
     await expect(screen.getByRole("searchbox", "Search models")).toBeVisible();
-    await expect(screen.getByText("Free Models")).toBeVisible();
+    await expect(screen.getByText("Free")).toBeVisible();
     await expect(screen.getByRole("menuitem", "GPT-OSS 20B")).toBeVisible();
-    await expect(screen.getByText("OpenAI")).toBeVisible();
+    await expect(screen.getByText("Paid")).toBeVisible();
     await expect(screen.getByRole("menuitem", "GPT-4o")).toBeVisible();
   });
 });

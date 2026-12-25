@@ -100,6 +100,8 @@ fn ext_for(mime: &str, kind: &str) -> &'static str {
         "wav"
     } else if kind == "audio" {
         "mp3"
+    } else if m.contains("zip") || kind == "archive" {
+        "zip"
     } else {
         "bin"
     }
@@ -281,6 +283,40 @@ pub async fn store_audio_attachment(data_url: String, name: String) -> Result<St
         return Err("Choose an audio attachment up to 12 MB.".into());
     }
     stash_data_url(&data_url, "audio", None, None, Some(&name)).map(|entry| entry.id)
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StoredAttachment {
+    pub id: String,
+    pub path: String,
+}
+
+const MAX_ZIP_ATTACH_BYTES: usize = 20 * 1024 * 1024;
+
+#[tauri::command]
+pub async fn store_file_attachment(data_url: String, name: String) -> Result<StoredAttachment, String> {
+    let lower = name.to_ascii_lowercase();
+    if !lower.ends_with(".zip") {
+        return Err("Only zip attachments are stored this way.".into());
+    }
+    if data_url.len() > (MAX_ZIP_ATTACH_BYTES * 4 / 3) + 128 {
+        return Err("This zip is too large to attach (20 MB max).".into());
+    }
+    let (mime, bytes) = decode_data_url(&data_url)?;
+    if bytes.len() > MAX_ZIP_ATTACH_BYTES {
+        return Err("This zip is too large to attach (20 MB max).".into());
+    }
+    let mime = if mime.contains("zip") {
+        mime
+    } else {
+        "application/zip".into()
+    };
+    let entry = stash_bytes(&bytes, &mime, "archive", None, None, Some(&name))?;
+    Ok(StoredAttachment {
+        id: entry.id,
+        path: entry.path,
+    })
 }
 
 #[tauri::command]

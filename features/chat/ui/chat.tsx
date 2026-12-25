@@ -41,6 +41,7 @@ function stickyPromptText(content: string): string {
 import { ChatSnapshots } from "../lib/snapshots";
 import { commands, type ChatMessage } from "@/lib/backend";
 import { publishReview } from "@/features/agent/workspace/review-store";
+import { EditedFilesCard } from "./composer/edits";
 
 const KeptThread = React.memo(function KeptThread({
     messages,
@@ -225,15 +226,31 @@ export default function Chat({
             }));
     }, [session.messages, session.isLoading]);
 
+    const reviewHandlers = React.useRef({
+        onAcceptAll: session.handleAcceptAll,
+        onRejectAll: session.handleRejectAll,
+        onAccept: session.handleAcceptEdit,
+        onReject: session.handleRejectEdit,
+    });
+    reviewHandlers.current = {
+        onAcceptAll: session.handleAcceptAll,
+        onRejectAll: session.handleRejectAll,
+        onAccept: session.handleAcceptEdit,
+        onReject: session.handleRejectEdit,
+    };
+
     React.useEffect(() => {
         publishReview({
             todos: panelTodos,
             edits: session.pendingEdits,
-            onAcceptAll: session.handleAcceptAll,
-            onRejectAll: session.handleRejectAll,
-            onAccept: session.handleAcceptEdit,
-            onReject: session.handleRejectEdit,
+            onAcceptAll: () => reviewHandlers.current.onAcceptAll(),
+            onRejectAll: () => reviewHandlers.current.onRejectAll(),
+            onAccept: (id) => reviewHandlers.current.onAccept(id),
+            onReject: (id) => reviewHandlers.current.onReject(id),
         });
+    }, [panelTodos, session.pendingEdits]);
+
+    React.useEffect(() => {
         return () => {
             publishReview({
                 todos: [],
@@ -244,14 +261,7 @@ export default function Chat({
                 onReject: null,
             });
         };
-    }, [
-        panelTodos,
-        session.pendingEdits,
-        session.handleAcceptAll,
-        session.handleRejectAll,
-        session.handleAcceptEdit,
-        session.handleRejectEdit,
-    ]);
+    }, []);
 
     const newChatRef = React.useRef(session.handleNewChat);
     newChatRef.current = session.handleNewChat;
@@ -524,6 +534,7 @@ export default function Chat({
                                 ) : live && viewingThread ? (
                                     <SubagentChatView />
                                 ) : (
+                                    <>
                                     <KeptThread
                                         messages={slotMessages}
                                         isLoading={live && session.isLoading}
@@ -535,6 +546,14 @@ export default function Chat({
                                         talkName={talkName}
                                         conversationId={id}
                                     />
+                                    {live && !talk && session.pendingEdits.length > 0 ? (
+                                        <EditedFilesCard
+                                            edits={session.pendingEdits}
+                                            onRejectAll={() => void session.handleRejectAll()}
+                                            onAcceptAll={() => void session.handleAcceptAll()}
+                                        />
+                                    ) : null}
+                                    </>
                                 )}
                             </div>
                         </div>

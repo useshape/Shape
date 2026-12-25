@@ -516,9 +516,9 @@ export function AiSettingsPanel({
                     <SettingSelect
                         value={a.autoRunMode}
                         options={[
-                            { value: "ask", label: "Ask every time" },
-                            { value: "auto", label: "Auto" },
-                            { value: "always", label: "Run everything" },
+                            { value: "ask", label: "Ask for approval" },
+                            { value: "auto", label: "Approve for me" },
+                            { value: "always", label: "Full access" },
                         ] satisfies Array<{ value: AutoRunModeSetting; label: string }>}
                         onChange={(v) => {
                             updateSettingSection("ai", { autoRunMode: v as AutoRunModeSetting, autonomy: "custom" });

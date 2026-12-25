@@ -336,7 +336,8 @@ pub fn is_sensitive_path(path: &Path) -> bool {
     false
 }
 
-/// Block UI/IPC access to credential and secrets paths (even outside the project).
+/// Block UI/IPC access to home credential directories.
+/// Project secret files stay readable in the IDE. The agent uses validate_read_path.
 /// Does not require a project root — used for desktop FS commands the IDE invokes.
 pub fn assert_ipc_path_allowed(path: &str) -> Result<(), AppError> {
     let normalized = path.replace('\\', "/").to_ascii_lowercase();
@@ -344,16 +345,8 @@ pub fn assert_ipc_path_allowed(path: &str) -> Result<(), AppError> {
     if normalized.ends_with("/shape/mcp.json") {
         return Ok(());
     }
-    let p = PathBuf::from(path);
-    // The file view is the user. Environment files open and save there.
-    // The agent still goes through validate_read_path, which keeps them closed
-    // until this task grants them.
-    if is_sensitive_path(&p) && !is_env_file(&p) {
-        return Err(AppError::Message(format!(
-            "Access denied: '{}' looks like a secrets or credential path.",
-            path
-        )));
-    }
+    // The file view is the user. Secret files open and save there.
+    // The agent still goes through validate_read_path, which keeps them closed.
     // Soft block for home SSH / AWS even when the leaf name alone is not listed.
     let lower = path.replace('\\', "/").to_ascii_lowercase();
     for marker in [
@@ -578,7 +571,10 @@ mod tests {
         assert!(assert_ipc_path_allowed("/project/.env").is_ok());
         assert!(assert_ipc_path_allowed("/project/.env.local").is_ok());
         assert!(assert_ipc_path_allowed("/project/local.env").is_ok());
-        assert!(assert_ipc_path_allowed("/project/id_rsa").is_err());
+        assert!(assert_ipc_path_allowed("/project/id_rsa").is_ok());
+        assert!(assert_ipc_path_allowed("/project/.npmrc").is_ok());
+        assert!(is_sensitive_path(Path::new("/project/.env")));
+        assert!(is_sensitive_path(Path::new("/project/id_rsa")));
     }
 
     #[test]

@@ -2,10 +2,8 @@
 
 import { GithubMark } from "@/components/ui/github-mark";
 import { Compose20Regular } from "@fluentui/react-icons/headless/svg/compose";
-import { Search20Regular } from "@fluentui/react-icons/headless/svg/search";
 import { Settings24Regular } from "@fluentui/react-icons/headless/svg/settings";
 import { PuzzlePiece20Regular } from "@fluentui/react-icons/headless/svg/puzzle-piece";
-
 import { useCallback, useEffect, useRef, useState } from "react";
 import { type IconGlyph, Icon } from "@/components/ui/icon";
 import { cn } from "@/lib/utils";
@@ -15,7 +13,6 @@ import { ChatList } from "./chats";
 import { AccountMenuButton } from "./menu";
 import { useChromeKind } from "@/lib/ui/chrome-platform";
 import { Button } from "@/components/ui/button";
-import { Tooltip } from "@/components/ui/tooltip";
 import { ChromeIconButton, SidebarToggleBtn, AGENT_SIDEBAR_BACK_SLOT } from "../chrome";
 import type { AgentOverlay } from "../overlay";
 export const AGENT_SIDEBAR_NAV_SLOT = "shape-agent-sidebar-nav";
@@ -33,47 +30,20 @@ function NavItem({
     collapsed?: boolean;
     active?: boolean;
 }) {
-    if (collapsed) {
-        return (
-            <Tooltip content={label} side="right" delayDuration={80}>
-                <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    onClick={onClick}
-                    aria-label={label}
-                    aria-current={active ? "page" : undefined}
-                    className={cn(
-                        "size-9 shrink-0 text-text-secondary hover:text-text-primary",
-                        active && "bg-panel-active text-text-primary",
-                    )}
-                >
-                    <Icon icon={icon} />
-                </Button>
-            </Tooltip>
-        );
-    }
-
     return (
-        <Button
-            type="button"
-            variant="ghost"
-            size="sm"
+        <ChromeIconButton
+            label={label}
             onClick={onClick}
-            aria-current={active ? "page" : undefined}
-            className={cn(
-                "flex h-9 w-full items-center justify-start gap-2 px-1.5! text-left",
-                active && "bg-panel-active",
-            )}
+            collapsed={collapsed}
+            active={active}
+            side={collapsed ? "right" : "bottom"}
         >
-            <Icon icon={icon} className="shrink-0 text-text-muted" />
-            <span className="min-w-0 flex-1 truncate">{label}</span>
-        </Button>
+            <Icon icon={icon} />
+        </ChromeIconButton>
     );
 }
 
 export function AgentSidebar({
-    onSearch,
     expanded,
     open = true,
     overlay,
@@ -163,6 +133,13 @@ export function AgentSidebar({
         void openSettingsWindow({ category: "agents", section: "plugins" });
     };
 
+    const nav = (
+        <nav className={cn("flex shrink-0", expanded ? "flex-row items-center gap-1" : "flex-col items-center gap-1 px-1.5")}>
+            <NavItem label="New chat" icon={Compose20Regular} onClick={newChat} collapsed={!expanded} />
+            <NavItem label="Plugins" icon={PuzzlePiece20Regular} onClick={openPlugins} collapsed={!expanded} />
+        </nav>
+    );
+
     return (
         <>
         <div
@@ -188,7 +165,7 @@ export function AgentSidebar({
         <aside
             aria-hidden={!open}
             className={cn(
-                "flex h-full w-full flex-col overflow-hidden bg-sidebar text-text-primary",
+                "flex h-full w-full flex-col overflow-hidden bg-panel text-text-primary",
                 !expanded && open && "w-12",
             )}
         >
@@ -202,73 +179,38 @@ export function AgentSidebar({
                 )}
                 style={{ width: !expanded ? 48 : sideWidth }}
             >
-                {showHostedNav ? (
-                    <>
-                        <div
-                            className={cn(
-                                "relative z-20 flex h-titlebar shrink-0 items-center",
-                                expanded ? "justify-between pl-3 pr-2" : "justify-center px-1.5",
-                            )}
-                            data-chrome-leading="true"
-                        >
-                            {expanded ? (
+                <div
+                    className={cn(
+                        "relative z-20 flex h-titlebar shrink-0 items-center",
+                        expanded ? "justify-between pl-2 pr-2" : "justify-center px-1.5",
+                    )}
+                    data-chrome-leading="true"
+                    style={macos && expanded ? { paddingLeft: "var(--traffic-lights-inset)" } : undefined}
+                >
+                    {expanded ? (
+                        <div className="flex min-w-0 items-center gap-1">
+                            {showHostedNav ? (
                                 <div id={AGENT_SIDEBAR_BACK_SLOT} className="flex min-w-0 items-center" />
-                            ) : null}
-                            <div className={cn("flex items-center gap-1", expanded && "ml-auto")}>
-                                {expanded ? (
-                                    <>
-                                        <ChromeIconButton label="Plugins" onClick={openPlugins}>
-                                            <Icon icon={PuzzlePiece20Regular} />
-                                        </ChromeIconButton>
-                                    </>
-                                ) : null}
-                                <SidebarToggleBtn
-                                    open={expanded}
-                                    collapsed={!expanded}
-                                    onToggle={toggleSidebar}
-                                />
-                            </div>
+                            ) : (
+                                nav
+                            )}
                         </div>
-                        <div
-                            id={AGENT_SIDEBAR_NAV_SLOT}
-                            className="flex min-h-0 flex-1 flex-col overflow-hidden"
-                            data-collapsed={expanded ? "false" : "true"}
-                        />
-                    </>
+                    ) : null}
+                    <SidebarToggleBtn
+                        open={expanded}
+                        collapsed={!expanded}
+                        onToggle={toggleSidebar}
+                    />
+                </div>
+
+                {showHostedNav ? (
+                    <div
+                        id={AGENT_SIDEBAR_NAV_SLOT}
+                        className="flex min-h-0 flex-1 flex-col overflow-hidden"
+                        data-collapsed={expanded ? "false" : "true"}
+                    />
                 ) : (
                     <>
-                        <div
-                            className={cn(
-                                "relative z-20 flex h-titlebar shrink-0 items-center gap-1",
-                                expanded ? "justify-between pl-2 pr-2" : "justify-center px-1.5",
-                            )}
-                            data-chrome-leading="true"
-                        >
-                            {expanded && !macos ? <AccountMenuButton /> : null}
-                            <div className={cn("flex items-center gap-1", expanded && "ml-auto")}>
-                                {expanded ? (
-                                    <>
-                                        <ChromeIconButton label="Plugins" onClick={openPlugins}>
-                                            <Icon icon={PuzzlePiece20Regular} />
-                                        </ChromeIconButton>
-                                    </>
-                                ) : null}
-                                <SidebarToggleBtn
-                                    open={expanded}
-                                    collapsed={!expanded}
-                                    onToggle={toggleSidebar}
-                                />
-                            </div>
-                        </div>
-
-                        {expanded ? null : (
-                            <nav className="flex shrink-0 flex-col items-center gap-0.5 px-1.5">
-                                <NavItem label="Plugins" icon={PuzzlePiece20Regular} onClick={openPlugins} collapsed />
-                                <NavItem label="New Chat" icon={Compose20Regular} onClick={newChat} collapsed />
-                                <NavItem label="Command Palette" icon={Search20Regular} onClick={onSearch} collapsed />
-                            </nav>
-                        )}
-
                         {expanded ? (
                             <ChatList
                                 onNewChat={() => {
@@ -277,7 +219,10 @@ export function AgentSidebar({
                                 }}
                             />
                         ) : (
-                            <div className="min-h-0 flex-1" />
+                            <>
+                                {nav}
+                                <div className="min-h-0 flex-1" />
+                            </>
                         )}
                     </>
                 )}
@@ -290,7 +235,7 @@ export function AgentSidebar({
                 >
                     {expanded ? (
                         <>
-                            {macos && !showHostedNav && !github.loggedIn ? (
+                            {!showHostedNav && !github.loggedIn ? (
                                 <Button
                                     type="button"
                                     onClick={() => void loginGitHub()}
@@ -303,57 +248,30 @@ export function AgentSidebar({
                                 </Button>
                             ) : null}
                             <div className="flex items-center">
-                                {macos ? (
-                                    <AccountMenuButton
-                                        side="top"
-                                        align="start"
-                                        chevron={false}
-                                        showName
-                                        avatarSize={22}
-                                        className="h-10 min-w-0 flex-1 justify-start gap-2 px-1.5"
-                                    />
-                                ) : !showHostedNav && !github.loggedIn ? (
-                                    <Button
-                                        type="button"
-                                        onClick={() => void loginGitHub()}
-                                        className="h-10 min-w-0 flex-1 justify-start rounded-md px-1.5"
-                                        variant="ghost"
-                                        size="md"
-                                    >
-                                        <Icon icon={GithubMark} />
-                                        Connect GitHub
-                                    </Button>
-                                ) : (
-                                    <span className="min-w-0 flex-1" />
-                                )}
-                                <Tooltip content="New chat" side="top" delayDuration={80}>
-                                    <Button
-                                        type="button"
-                                        variant="ghost"
-                                        size="icon"
-                                        aria-label="New chat"
-                                        onClick={newChat}
-                                        className="size-10 shrink-0"
-                                    >
-                                        <Icon icon={Compose20Regular} className="text-text-muted" />
-                                    </Button>
-                                </Tooltip>
-                                <Tooltip content="Settings" side="top" delayDuration={80}>
-                                    <Button
-                                        type="button"
-                                        variant="ghost"
-                                        size="icon"
-                                        aria-label="Settings"
-                                        onClick={() => void openSettingsWindow()}
-                                        className="size-10 shrink-0"
-                                    >
-                                        <Icon icon={Settings24Regular} className="text-text-muted" />
-                                    </Button>
-                                </Tooltip>
+                                <AccountMenuButton
+                                    side="top"
+                                    align="start"
+                                    chevron={false}
+                                    showName
+                                    avatarSize={22}
+                                    className="h-10 min-w-0 flex-1 justify-start gap-2 px-1.5"
+                                />
+                                <ChromeIconButton
+                                    label="Settings"
+                                    onClick={() => void openSettingsWindow()}
+                                    side="top"
+                                >
+                                    <Icon icon={Settings24Regular} />
+                                </ChromeIconButton>
                             </div>
                         </>
                     ) : (
-                        <NavItem label="Settings" icon={Settings24Regular} onClick={() => void openSettingsWindow()} collapsed />
+                        <NavItem
+                            label="Settings"
+                            icon={Settings24Regular}
+                            onClick={() => void openSettingsWindow()}
+                            collapsed
+                        />
                     )}
                 </div>
             </div>

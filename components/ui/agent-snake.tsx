@@ -1,6 +1,6 @@
 type Activity = "searching" | "listening" | "solving" | "idle";
 
-export function AgentSnake({ state = "solving", size = 20, className = "" }: {
+export function AgentSnake({ state = "solving", size = 12, className = "" }: {
     state?: Activity;
     size?: number;
     className?: string;

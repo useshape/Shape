@@ -446,7 +446,42 @@ fn split_path_line(loc: &str) -> Option<(String, String)> {
     Some((path.to_string(), line))
 }
 
+const MAX_ARCHIVE_BYTES: u64 = 20 * 1024 * 1024;
+const MAX_UNCOMPRESSED_BYTES: u64 = 80 * 1024 * 1024;
+const MAX_ARCHIVE_ENTRIES: usize = 400;
+const MAX_ENTRY_BYTES: u64 = 20 * 1024 * 1024;
+const MAX_COMPRESSION_RATIO: u64 = 100;
+
+pub fn resolve_archive_path(project: &str, raw: &str) -> PathBuf {
+    let direct = resolve_user_path(project, raw);
+    if direct.exists() {
+        return direct;
+    }
+    let needle = raw.trim();
+    if let Some(entry) = crate::agent::media_stash::find_by_name(needle) {
+        return PathBuf::from(entry.path);
+    }
+    if let Some(entry) = crate::agent::media_stash::get(needle) {
+        return PathBuf::from(entry.path);
+    }
+    if let Some(name) = Path::new(needle).file_name().and_then(|n| n.to_str()) {
+        if let Some(entry) = crate::agent::media_stash::find_by_name(name) {
+            return PathBuf::from(entry.path);
+        }
+    }
+    direct
+}
+
+fn archive_too_large(path: &Path) -> Result<(), String> {
+    let size = std::fs::metadata(path).map_err(|err| err.to_string())?.len();
+    if size > MAX_ARCHIVE_BYTES {
+        return Err("This archive is too large to inspect or extract (20 MB max).".into());
+    }
+    Ok(())
+}
+
 pub fn inspect_archive(path: &Path, entry: Option<&str>) -> Result<String, String> {
+    archive_too_large(path)?;
     let name = path
         .file_name()
         .and_then(|n| n.to_str())
@@ -459,6 +494,93 @@ pub fn inspect_archive(path: &Path, entry: Option<&str>) -> Result<String, Strin
         return inspect_tar(path, entry, name.ends_with(".gz") || name.ends_with(".tgz"));
     }
     Err("Supported archives are .zip, .tar, .tar.gz, and .tgz.".into())
+}
+
+pub fn extract_archive(path: &Path, dest: &Path) -> Result<String, String> {
+    archive_too_large(path)?;
+    let name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    if !name.ends_with(".zip") {
+        return Err("Native extract currently supports .zip archives.".into());
+    }
+    extract_zip(path, dest)
+}
+
+fn safe_zip_entry_name(name: &str) -> Result<PathBuf, String> {
+    let trimmed = name.replace('\\', "/");
+    if trimmed.is_empty() || trimmed.contains("..") || trimmed.starts_with('/') {
+        return Err(format!("Refusing unsafe zip entry '{name}'."));
+    }
+    let path = PathBuf::from(&trimmed);
+    if path
+        .components()
+        .any(|part| matches!(part, std::path::Component::ParentDir | std::path::Component::RootDir | std::path::Component::Prefix(_)))
+    {
+        return Err(format!("Refusing unsafe zip entry '{name}'."));
+    }
+    Ok(path)
+}
+
+fn extract_zip(path: &Path, dest: &Path) -> Result<String, String> {
+    let compressed = std::fs::metadata(path).map_err(|err| err.to_string())?.len().max(1);
+    let file = File::open(path).map_err(|err| err.to_string())?;
+    let mut archive = ZipArchive::new(file).map_err(|err| format!("Not a readable zip: {err}"))?;
+    if archive.len() > MAX_ARCHIVE_ENTRIES {
+        return Err(format!(
+            "This zip has {} entries. Extract at most {MAX_ARCHIVE_ENTRIES} files.",
+            archive.len()
+        ));
+    }
+    let mut planned = 0u64;
+    for index in 0..archive.len() {
+        let entry = archive.by_index(index).map_err(|err| err.to_string())?;
+        if entry.size() > MAX_ENTRY_BYTES {
+            return Err(format!("Zip entry '{}' is too large to extract.", entry.name()));
+        }
+        planned = planned.saturating_add(entry.size());
+        if planned > MAX_UNCOMPRESSED_BYTES {
+            return Err("This zip expands past 80 MB. Refusing to extract it.".into());
+        }
+    }
+    if planned / compressed > MAX_COMPRESSION_RATIO {
+        return Err("This zip looks like a zip bomb. Refusing to extract it.".into());
+    }
+    std::fs::create_dir_all(dest).map_err(|err| err.to_string())?;
+    let mut written = 0usize;
+    let mut skipped = 0usize;
+    for index in 0..archive.len() {
+        let mut entry = archive.by_index(index).map_err(|err| err.to_string())?;
+        let relative = match safe_zip_entry_name(entry.name()) {
+            Ok(path) => path,
+            Err(_) => {
+                skipped += 1;
+                continue;
+            }
+        };
+        let out_path = dest.join(&relative);
+        if entry.is_dir() || entry.name().ends_with('/') {
+            std::fs::create_dir_all(&out_path).map_err(|err| err.to_string())?;
+            continue;
+        }
+        if let Some(parent) = out_path.parent() {
+            std::fs::create_dir_all(parent).map_err(|err| err.to_string())?;
+        }
+        let mut out = File::create(&out_path).map_err(|err| err.to_string())?;
+        let copied = std::io::copy(&mut entry, &mut out).map_err(|err| err.to_string())?;
+        if copied > MAX_ENTRY_BYTES {
+            let _ = std::fs::remove_file(&out_path);
+            return Err(format!("Zip entry '{}' expanded past the size limit.", relative.display()));
+        }
+        written += 1;
+    }
+    let mut summary = format!("Extracted {written} files to {}.", dest.display());
+    if skipped > 0 {
+        summary.push_str(&format!(" Skipped {skipped} unsafe entries."));
+    }
+    Ok(summary)
 }
 
 pub fn inspect_font(path: &Path) -> Result<String, String> {
@@ -529,6 +651,12 @@ pub fn resolve_user_path(project: &str, raw: &str) -> PathBuf {
 fn inspect_zip(path: &Path, entry: Option<&str>) -> Result<String, String> {
     let file = File::open(path).map_err(|err| err.to_string())?;
     let mut archive = ZipArchive::new(file).map_err(|err| format!("Not a readable zip: {err}"))?;
+    if archive.len() > MAX_ARCHIVE_ENTRIES {
+        return Err(format!(
+            "This zip has {} entries. Inspect at most {MAX_ARCHIVE_ENTRIES} files.",
+            archive.len()
+        ));
+    }
     if let Some(name) = entry {
         let mut file = archive
             .by_name(name)
@@ -908,6 +1036,29 @@ mod tests {
         assert!(listed.contains("readme.txt"));
         let body = inspect_archive(&path, Some("readme.txt")).unwrap();
         assert!(body.contains("hi"));
+        let dest = dir.join("out");
+        let extracted = extract_archive(&path, &dest).unwrap();
+        assert!(extracted.contains("Extracted 1 files"));
+        assert_eq!(std::fs::read_to_string(dest.join("readme.txt")).unwrap(), "hi");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn refuses_zip_slip_and_huge_entry_counts() {
+        let dir = std::env::temp_dir().join(format!("shape-zip-slip-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("slip.zip");
+        {
+            let file = File::create(&path).unwrap();
+            let mut zip = zip::ZipWriter::new(file);
+            zip.start_file("../escape.txt", zip::write::SimpleFileOptions::default()).unwrap();
+            zip.write_all(b"nope").unwrap();
+            zip.finish().unwrap();
+        }
+        let dest = dir.join("out");
+        let extracted = extract_archive(&path, &dest).unwrap();
+        assert!(extracted.contains("Skipped 1 unsafe"));
+        assert!(!dir.join("escape.txt").exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

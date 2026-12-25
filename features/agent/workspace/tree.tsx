@@ -248,10 +248,10 @@ export function FileTree({
     // Padding on the wrapper (not margin on the island) keeps the flex parent
     // from shifting — the island sits inset without pushing layout sideways.
     return (
-        <div className="box-border flex h-full min-h-0 w-full flex-col bg-sidebar">
+        <div className="box-border flex h-full min-h-0 w-full flex-col bg-panel">
             <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-                {hideFilter ? null : <div className="px-3 pb-1 pt-2">
-                    <div className="flex h-9 items-center rounded-full border border-border/20 bg-surface-5 px-3">
+                {hideFilter ? null : <div className="px-2 pb-1 pt-2">
+                    <div className="flex h-9 items-center rounded-full border border-border bg-surface-5 px-3">
                         <input
                             value={query}
                             onChange={(event) => setQuery(event.target.value)}

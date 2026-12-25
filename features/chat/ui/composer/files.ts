@@ -24,6 +24,11 @@ const VIDEO_EXTENSIONS = new Set([
     "mp4", "mov", "webm", "avi", "mkv", "m4v", "wmv", "flv", "mpeg", "mpg",
 ]);
 
+const ARCHIVE_EXTENSIONS = new Set(["zip"]);
+
+/** Compressed zip attach cap. Larger archives lag the composer and the agent. */
+export const MAX_ZIP_ATTACH_BYTES = 20 * 1024 * 1024;
+
 export function fileExtension(name: string): string {
     const parts = name.split(".");
     return parts.length > 1 ? parts.pop()!.toLowerCase() : "";
@@ -60,9 +65,22 @@ function isVideoFile(file: File): boolean {
     return VIDEO_EXTENSIONS.has(fileExtension(file.name));
 }
 
+export function isZipFile(file: File): boolean {
+    if (file.type === "application/zip" || file.type === "application/x-zip-compressed") return true;
+    return ARCHIVE_EXTENSIONS.has(fileExtension(file.name));
+}
+
+export function zipAttachError(file: File): string | null {
+    if (!isZipFile(file)) return null;
+    if (file.size > MAX_ZIP_ATTACH_BYTES) {
+        return "This zip is too large to attach (20 MB max).";
+    }
+    return null;
+}
+
 export function isAllowedComposerFile(file: File): boolean {
     if (isVideoFile(file)) return false;
-    return isImageFile(file) || isCodeFile(file) || isAudioFile(file) || isAssetFile(file);
+    return isImageFile(file) || isCodeFile(file) || isAudioFile(file) || isAssetFile(file) || isZipFile(file);
 }
 
 /** `accept` for the hidden file input. Videos stay off this list. */
@@ -72,6 +90,7 @@ export function composerAcceptAttribute(): string {
         ...CODE_EXTENSIONS,
         ...ASSET_EXTENSIONS,
         ...AUDIO_EXTENSIONS,
+        ...ARCHIVE_EXTENSIONS,
     ]);
     return [...extensions].map((ext) => `.${ext}`).join(",");
 }

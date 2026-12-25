@@ -165,8 +165,8 @@ export function AgentChrome({
                 className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center px-6"
             />
 
-            <div className="relative z-30 ml-auto flex shrink-0 items-center gap-0.5 px-1" data-no-drag>
-                <div id={AGENT_CHROME_ACTIONS_SLOT} className="flex items-center gap-0.5" />
+            <div className="relative z-30 ml-auto flex shrink-0 items-center gap-2 px-1" data-no-drag>
+                <div id={AGENT_CHROME_ACTIONS_SLOT} className="flex items-center gap-2" />
                 {rightToggle}
                 {padWindowControls && !macos ? <WindowControlsSpacer /> : null}
             </div>

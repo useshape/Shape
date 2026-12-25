@@ -51,6 +51,16 @@ pub struct Packs {
 }
 
 impl Packs {
+    pub fn talk() -> Self {
+        Self {
+            workspace: true,
+            plugins: true,
+            web: true,
+            terminal: true,
+            ..Self::default()
+        }
+    }
+
     pub fn union(self, other: Self) -> Self {
         Self {
             workspace: self.workspace || other.workspace,

@@ -4,15 +4,15 @@ Use `edit_file` with exact SEARCH/REPLACE copied from `read_file`. Qwen coder mo
 
 ## Edits
 
-- Always `read_file` before the first edit to a path this turn.
+- A file body already shown in the project snapshot counts as read. Otherwise `read_file` before the first edit to a path this turn.
 - Prefer several small hunks over one huge rewrite. If you diagnosed two lines, edit those two lines.
 - A test that cannot fail is not a test. Print real leftover output; do not count OK lines.
 - On edit failure: re-read, then retry with a corrected unique SEARCH. Never repeat the identical failing block.
 
 ## Tools over shell
 
-Prefer `read_file` / `grep` / `search_codebase` / `list_dir` over `cat`, `rg`, or `Get-Content`. On Windows PowerShell, chain with `;` — never `&&`.
+Prefer `read_file` / `grep` / `search_codebase` / `list_dir` over `cat`, `rg`, or `Get-Content`. On Windows PowerShell, chain with `;` — never `&&`. Batch every independent read, search, and list in one response. One thinking pass, the whole batch, then think again only if the results change the plan.
 
 ## Action
 
-In Code mode, implement with tools. After substantive edits, call `read_lints` on changed files.
+In Code mode, implement with tools. Edit results already include linter diagnostics. Fix those from the result. Call `read_lints` only to refresh after a later fix, batched with the test run.

@@ -5,7 +5,7 @@ use serde_json::{json, Value};
 use crate::agent::model_router::ModelFamily;
 
 mod defs;
-use defs::{tool, read_file, list_dir, search_files, search_codebase, codebase_overview, map_module, grep, show_images, web_search, create_directory, create_file, edit_file, apply_patch, read_lints, delete_file, rename_file, run_terminal, git_status, git_fetch, git_log, git_stage, git_commit, git_diff, git_branches, git_create_branch, git_switch, git_sync, git_worktree, decide, check_done, list_terminals, read_terminal, schedule_followup, wait, write_to_terminal, save_plan, spawn_subagent, report_progress, update_todos, finish, list_chats, read_chat, render_design_previews, plugin_list, plugin_search, plugin_tools, plugin_run, plugin_connect, generate_svg, generate_image, edit_image, send_file, show_files, request_access, show_map, save_media, browse, screenshot_page, inspect_runtime, mcp_search, mcp_call, adversarial_review, screenshot_desktop, system_diagnostics, profile_processes, inspect_ports, inspect_sqlite, http_request, analyze_trace, inspect_archive, inspect_font, inspect_computer, visit_url, plan_tests, message_subagent, stop_subagent};
+use defs::{tool, read_file, list_dir, search_files, search_codebase, codebase_overview, map_module, grep, show_images, web_search, create_directory, create_file, edit_file, apply_patch, read_lints, delete_file, rename_file, run_terminal, git_status, git_fetch, git_log, git_stage, git_commit, git_diff, git_branches, git_create_branch, git_switch, git_sync, git_worktree, decide, check_done, list_terminals, read_terminal, schedule_followup, wait, write_to_terminal, save_plan, spawn_subagent, report_progress, update_todos, finish, list_chats, read_chat, render_design_previews, plugin_list, plugin_search, plugin_tools, plugin_run, plugin_connect, generate_svg, generate_image, edit_image, send_file, request_access, show_map, save_media, browse, screenshot_page, inspect_runtime, mcp_search, mcp_call, adversarial_review, screenshot_desktop, system_diagnostics, profile_processes, inspect_ports, inspect_sqlite, http_request, analyze_trace, inspect_archive, extract_archive, inspect_font, inspect_computer, visit_url, plan_tests, message_subagent, stop_subagent};
 
 /// Return the full tool set as a JSON array ready to drop into a chat completion request.
 #[allow(dead_code)]
@@ -33,6 +33,7 @@ pub fn all_tools_for_family(family: ModelFamily) -> Vec<Value> {
         http_request(),
         analyze_trace(),
         inspect_archive(),
+        extract_archive(),
         inspect_font(),
         show_images(),
         show_map(),
@@ -85,7 +86,6 @@ pub fn all_tools_for_family(family: ModelFamily) -> Vec<Value> {
         edit_image(),
         save_media(),
         send_file(),
-        show_files(),
         request_access(),
         finish(),
     ]);
@@ -125,7 +125,6 @@ fn ask_tools() -> Vec<Value> {
         plugin_connect(),
         read_lints(),
         send_file(),
-        show_files(),
         request_access(),
         git_diff(),
         git_branches(),
@@ -242,22 +241,23 @@ impl SteerPacks {
             hint: String::new(),
         }
     }
+}
 
-    /// Chat: general tools, files, and a shell in the chat folder. No git on the open project.
-    pub fn talk() -> Self {
-        Self {
-            workspace: true,
-            plugins: true,
-            browse: false,
-            web: true,
-            git: false,
-            terminal: true,
-            media: false,
-            reverse: false,
-            mods: false,
-            explore: false,
-            git_write: false,
-            hint: "Text like a person. Split a longer answer with a line that is only ---. Never paste tool tags. No markdown. Files and shell stay in the chat folder. Do not touch the open code project. Call load_tools for media or browse if you need them.".to_string(),
+impl From<crate::agent::decide::Packs> for SteerPacks {
+    fn from(p: crate::agent::decide::Packs) -> Self {
+        SteerPacks {
+            workspace: p.workspace,
+            plugins: p.plugins,
+            browse: p.browse,
+            web: p.web,
+            git: p.git,
+            terminal: p.terminal,
+            media: p.media,
+            reverse: p.reverse,
+            mods: p.mods,
+            explore: p.explore,
+            git_write: p.git_write,
+            hint: String::new(),
         }
     }
 }
@@ -302,7 +302,7 @@ fn steer_pack_for(name: &str) -> Option<&'static str> {
         "generate_svg" | "generate_image" | "edit_image" | "save_media"
         | "inspect_computer" | "screenshot_desktop" | "show_images" | "system_diagnostics"
         | "profile_processes" | "inspect_ports" | "inspect_sqlite" | "inspect_archive"
-        | "inspect_font" | "render_design_previews" => Some("media"),
+        | "extract_archive" | "inspect_font" | "render_design_previews" => Some("media"),
         _ => None,
     }
 }
@@ -413,7 +413,6 @@ pub fn apply_talk_tools(tools: Vec<Value>) -> Vec<Value> {
         "generate_svg",
         "save_media",
         "send_file",
-        "show_files",
         "request_access",
         "show_images",
         "inspect_computer",
@@ -425,6 +424,7 @@ pub fn apply_talk_tools(tools: Vec<Value>) -> Vec<Value> {
         "http_request",
         "analyze_trace",
         "inspect_archive",
+        "extract_archive",
         "inspect_font",
         "load_tools",
         "load_skill",
@@ -481,6 +481,7 @@ const MUTATING_TOOLS: &[&str] = &[
     "plugin_run",
     "edit_image",
     "save_media",
+    "extract_archive",
     "mcp_call",
 ];
 
@@ -515,6 +516,9 @@ pub fn assemble_tools(
     if !tools.iter().any(|tool| tool_fn_name(tool) == "install_skill") {
         insert_before_finish(&mut tools, install_skill());
     }
+    if capability.eq_ignore_ascii_case("agent") {
+        return apply_talk_tools(tools);
+    }
     tools
 }
 
@@ -538,7 +542,7 @@ pub fn deferred_pack_guide() -> &'static str {
     "Tools for the common case are already listed. If the request needs something that is not listed, call load_tools with that pack before you say you cannot do it. Do not substitute the shell, search_files, or read_file for a tool named here.\n\
 explore: a project overview is codebase_overview. The shape of one source file is map_module. Where something lives is search_codebase. A checklist is update_todos. A later reminder is schedule_followup. Asking the user to pick is decide. Checking a claim against tool output is check_done. A place on a map is show_map. Handing them a file is send_file. A local HTTP API is http_request. A crash or traceback is analyze_trace. A helper thread is spawn_subagent, a follow-up to that same helper is message_subagent, and stopping it is stop_subagent.\n\
 browse: open a site, click through it, screenshot that page, or read its console and network. visit_url only fetches text and is not a browser. A picture of the page is screenshot_page.\n\
-media: a picture or photo is generate_image. An icon or chart is generate_svg. Changing a picture is edit_image. Saving that result into the project is save_media. A photo of a place or thing is show_images. A desktop screenshot is screenshot_desktop. Memory and disks are system_diagnostics. Busy programs are profile_processes. Listening ports are inspect_ports. This computer's OS is inspect_computer. A sqlite file is inspect_sqlite. A zip or tar is inspect_archive. A font file is inspect_font.\n\
+media: a picture or photo is generate_image. An icon or chart is generate_svg. Changing a picture is edit_image. Saving that result into the project is save_media. A photo of a place or thing is show_images. A desktop screenshot is screenshot_desktop. Memory and disks are system_diagnostics. Busy programs are profile_processes. Listening ports are inspect_ports. This computer's OS is inspect_computer. A sqlite file is inspect_sqlite. A zip or tar is inspect_archive. Unpacking a zip into the project is extract_archive. A font file is inspect_font.\n
 plugins: which apps are connected is plugin_list. What one app can do is plugin_tools. Finding an action is plugin_search. Running it is plugin_run. Connecting an app is plugin_connect. A tool server is mcp_search, then mcp_call.\n\
 git: commit, stage, fetch, push, a new branch, switching, and a second checkout. Status, diff, log, and branches are already listed. Do not run git in the shell.\n\
 terminal: a command is run_terminal. Wait for one that is still running with wait. Open sessions are list_terminals. Reading one is read_terminal. Typing into a live one is write_to_terminal.\n\
@@ -942,29 +946,12 @@ mod tests {
         assert!(!names.contains(&"plugin_run".to_string()));
     }
 
-    fn steer_from_packs(p: crate::agent::decide::Packs) -> SteerPacks {
-        SteerPacks {
-            workspace: p.workspace,
-            plugins: p.plugins,
-            browse: p.browse,
-            web: p.web,
-            git: p.git,
-            terminal: p.terminal,
-            media: p.media,
-            reverse: p.reverse,
-            mods: p.mods,
-            explore: p.explore,
-            git_write: p.git_write,
-            hint: String::new(),
-        }
-    }
-
     fn tool_schema_tokens(msg: &str) -> (Vec<String>, usize, bool, crate::agent::decide::Capability) {
         use crate::agent::decide::{decide, Locks};
         let decision = decide(msg, None, Locks::default(), None);
         let tools = assemble_tools(
             ModelFamily::OpenAi,
-            &steer_from_packs(decision.packs),
+            &SteerPacks::from(decision.packs),
             decision.capability.as_str(),
             false,
         );
@@ -1007,7 +994,7 @@ mod tests {
         );
         let jev_json = serde_json::to_string(&assemble_tools(
             ModelFamily::OpenAi,
-            &steer_from_packs(jev_packs),
+            &SteerPacks::from(jev_packs),
             unconf_cap.as_str(),
             false,
         ))
@@ -1065,7 +1052,7 @@ mod tests {
             packs.media = true;
             let tools = assemble_tools(
                 ModelFamily::OpenAi,
-                &steer_from_packs(packs),
+                &SteerPacks::from(packs),
                 "Code",
                 false,
             );
@@ -1109,10 +1096,15 @@ mod tests {
 
     #[test]
     fn talk_tools_keep_workspace_web_not_media() {
-        let names = tool_names(&apply_talk_tools(apply_steer_packs(
-            stable_tools(ModelFamily::OpenAi),
-            &SteerPacks::talk(),
-        )));
+        let names = tool_names(&assemble_tools(
+            ModelFamily::OpenAi,
+            &SteerPacks::from(crate::agent::decide::Packs::talk()),
+            "Agent",
+            false,
+        ));
+        assert!(names.contains(&"plugin_list".to_string()));
+        assert!(names.contains(&"load_tools".to_string()));
+        assert!(!names.contains(&"read_chat".to_string()));
         assert!(names.contains(&"web_search".to_string()));
         assert!(names.contains(&"visit_url".to_string()));
         assert!(!names.contains(&"ask_user".to_string()));
@@ -1142,7 +1134,7 @@ mod tests {
         packs.terminal = true;
         let names = tool_names(&assemble_tools(
             ModelFamily::OpenAi,
-            &steer_from_packs(packs),
+            &SteerPacks::from(packs),
             "Code",
             false,
         ));
@@ -1160,7 +1152,7 @@ mod tests {
         assert!(!names.contains(&"browse".to_string()));
         let lean = serde_json::to_string(&assemble_tools(
             ModelFamily::OpenAi,
-            &steer_from_packs(packs),
+            &SteerPacks::from(packs),
             "Code",
             false,
         ))
@@ -1186,7 +1178,7 @@ mod tests {
         assert!(decision.packs.web);
         let names = tool_names(&assemble_tools(
             ModelFamily::OpenAi,
-            &steer_from_packs(decision.packs),
+            &SteerPacks::from(decision.packs),
             decision.capability.as_str(),
             false,
         ));

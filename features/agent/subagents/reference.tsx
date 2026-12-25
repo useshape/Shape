@@ -20,7 +20,7 @@ export function AgentReference({ id, children }: { id: string; children: ReactNo
                 openSubagent(id);
             }}
         >
-            <AgentSnake size={14} state={active ? activityState(card.activity) : "idle"} />
+            <AgentSnake state={active ? activityState(card.activity) : "idle"} />
             <span className="truncate">{subagentDisplayTitle(card)}</span>
             {card.status === "error" || card.status === "cancelled" ? (
                 <span className="text-xs text-text-muted">({card.status})</span>

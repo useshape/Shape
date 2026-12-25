@@ -4,12 +4,21 @@ use std::fs;
 
 
 const LIST_DIR_MAX_ENTRIES: usize = 250;
-/// A small repository is handed over before the first model call. Past this many
-/// paths the snapshot is omitted, so a large tree is not mistaken for the whole project.
-const SNAPSHOT_MAX_PATHS: usize = 64;
+/// Paths listed in the opening snapshot. Past this the tree is truncated, not omitted,
+/// so a larger project still starts with a map instead of a list_dir round.
+const SNAPSHOT_MAX_PATHS: usize = 160;
 const SNAPSHOT_MAX_DEPTH: usize = 8;
-const SNAPSHOT_MAX_FILE_BYTES: u64 = 4_096;
-const SNAPSHOT_MAX_BODY_BYTES: usize = 32_768;
+/// Typical source files fit here, so the first turn does not spend a read_file
+/// on a file the snapshot already named. Matches the default read window cap.
+const SNAPSHOT_MAX_FILE_BYTES: u64 = 16_384;
+const SNAPSHOT_MAX_BODY_BYTES: usize = 49_152;
+/// A larger text file still starts with this many characters, so the first turn
+/// can edit or search it without a read_file round for the opening.
+const SNAPSHOT_EXCERPT_CHARS: usize = 8_000;
+const SNAPSHOT_EXCERPT_MAX_BYTES: u64 = 262_144;
+const MENTIONED_FILE_CAP: usize = 8;
+const MENTIONED_FILE_BYTES: usize = 32_768;
+const HANDOVER_FILE_CAP: usize = 4;
 /// A modest web project fits in one listing. Depth 3 covers `src/components/Button.tsx`
 /// without another model round per folder. Larger trees stay one level deep.
 const TREE_MAX_DEPTH: usize = 3;
@@ -172,9 +181,9 @@ fn is_lockfile(name: &str) -> bool {
     )
 }
 
-/// Tree plus the bodies of small text files, for a project that fits in one look.
-/// `None` when the project has more than [`SNAPSHOT_MAX_PATHS`] source paths.
-/// `node_modules` and the other generated directories are not counted.
+/// Tree plus the bodies of small text files, handed over before the first model call.
+/// Larger trees stay truncated instead of omitted. `node_modules` and the other
+/// generated directories are not counted.
 enum SnapKind {
     Dir,
     /// Depth limit. The name is here; the children are not.
@@ -188,11 +197,12 @@ pub fn small_project_snapshot(project_path: &str) -> Option<String> {
         return None;
     }
     let mut paths: Vec<(String, SnapKind)> = Vec::new();
-    if !collect_snapshot(root, "", 0, &mut paths) {
-        return None;
-    }
+    let complete = collect_snapshot(root, "", 0, &mut paths);
     if paths.is_empty() {
-        return None;
+        return Some(
+            "=== PROJECT ===\nThe folder is empty. Do not list_dir the root. Create the files the request needs.\n"
+                .to_string(),
+        );
     }
     paths.sort_by(|a, b| a.0.cmp(&b.0));
 
@@ -217,7 +227,18 @@ pub fn small_project_snapshot(project_path: &str) -> Option<String> {
                     }
                 };
                 if bytes.len() as u64 > SNAPSHOT_MAX_FILE_BYTES {
-                    notes.push(format!("{rel} (larger)"));
+                    if let Some(excerpt) = text_excerpt(&bytes) {
+                        if omitted_for_budget || body_bytes + excerpt.len() > SNAPSHOT_MAX_BODY_BYTES {
+                            omitted_for_budget = true;
+                            notes.push(format!("{rel} (larger)"));
+                        } else {
+                            body_bytes += excerpt.len();
+                            notes.push(format!("{rel} (excerpt)"));
+                            bodies.push((rel.clone(), excerpt));
+                        }
+                    } else {
+                        notes.push(format!("{rel} (larger)"));
+                    }
                 } else if bytes.is_empty() {
                     notes.push(rel.clone());
                     bodies.push((rel.clone(), String::new()));
@@ -236,11 +257,14 @@ pub fn small_project_snapshot(project_path: &str) -> Option<String> {
     }
 
     let mut out = String::from(
-        "=== SMALL PROJECT ===\nFile bodies below are already read. Do not read_file those. Do not list_dir a directory that is expanded here. Read or list a path marked larger, hidden, binary, lockfile, not inlined, or not expanded.\n",
+        "=== PROJECT ===\nFile bodies below are already read. Do not read_file those. Do not list_dir a directory that is expanded here. A path marked excerpt shows the opening; page the rest with start_line only if you need it. Read or list a path marked larger, hidden, binary, lockfile, not inlined, or not expanded.\n",
     );
     for note in &notes {
         out.push_str(note);
         out.push('\n');
+    }
+    if !complete {
+        out.push_str("… tree stopped at the size limit. Search or list a subdirectory if you still need it.\n");
     }
     for (rel, text) in &bodies {
         out.push_str(&format!("\n--- {rel} ---\n{text}"));
@@ -249,6 +273,217 @@ pub fn small_project_snapshot(project_path: &str) -> Option<String> {
         }
     }
     Some(out)
+}
+
+/// Bodies of files the user named, when those files exist and were not already inlined.
+pub fn mentioned_file_bodies(project_path: &str, message: &str, snapshot: &str) -> String {
+    let root = std::path::Path::new(project_path);
+    if !root.is_dir() {
+        return String::new();
+    }
+    let mut seen = std::collections::BTreeSet::new();
+    let mut added = 0usize;
+    let mut out = String::new();
+    for token in message.split(|c: char| c.is_whitespace() || matches!(c, ',' | ';' | '"' | '\'' | '`' | '(' | ')' | '[' | ']' | '{' | '}')) {
+        let token = token.trim_matches(|c: char| matches!(c, '.' | ':' | '!' | '?'));
+        if token.is_empty() || !looks_like_project_path(token) {
+            continue;
+        }
+        let Some(rel) = resolve_mentioned_path(root, token) else {
+            continue;
+        };
+        if !seen.insert(rel.clone()) {
+            continue;
+        }
+        if snapshot.contains(&format!("--- {rel} ---")) {
+            continue;
+        }
+        let name = rel.rsplit('/').next().unwrap_or(&rel);
+        if is_secret_file(name) || is_lockfile(name) {
+            continue;
+        }
+        let Ok(full) = paths::validate_read_path(&rel, project_path) else {
+            continue;
+        };
+        if !full.is_file() {
+            continue;
+        }
+        let Ok(bytes) = fs::read(&full) else {
+            continue;
+        };
+        let Some(body) = handover_body(&bytes, MENTIONED_FILE_BYTES) else {
+            continue;
+        };
+        if out.is_empty() {
+            out.push_str("=== NAMED FILES ===\nThese files were named in the request and are already read. Do not read_file them again.\n");
+        }
+        out.push_str(&format!("\n--- {rel} ---\n{body}"));
+        if !out.ends_with('\n') {
+            out.push('\n');
+        }
+        added += 1;
+        if added >= MENTIONED_FILE_CAP {
+            break;
+        }
+    }
+    out
+}
+
+/// Bodies of the active file and other open files that the snapshot did not already inline.
+pub fn open_file_bodies(project_path: &str, paths_in: &[String], snapshot: &str) -> String {
+    let mut out = String::new();
+    let mut added = 0usize;
+    for path in paths_in {
+        if added >= HANDOVER_FILE_CAP {
+            break;
+        }
+        let Ok(full) = paths::validate_read_path(path, project_path) else {
+            continue;
+        };
+        let rel = full
+            .strip_prefix(std::path::Path::new(project_path))
+            .map(|rest| rest.to_string_lossy().replace('\\', "/"))
+            .unwrap_or_else(|_| path.replace('\\', "/"));
+        if rel.is_empty() || snapshot.contains(&format!("--- {rel} ---")) {
+            continue;
+        }
+        let name = rel.rsplit('/').next().unwrap_or(&rel);
+        if is_secret_file(name) || is_lockfile(name) {
+            continue;
+        }
+        if !full.is_file() {
+            continue;
+        }
+        let Ok(bytes) = fs::read(&full) else {
+            continue;
+        };
+        let Some(body) = handover_body(&bytes, MENTIONED_FILE_BYTES) else {
+            continue;
+        };
+        if out.is_empty() {
+            out.push_str("=== OPEN FILES ===\nThese open files are already read. Do not read_file them again.\n");
+        }
+        out.push_str(&format!("\n--- {rel} ---\n{body}"));
+        if !out.ends_with('\n') {
+            out.push('\n');
+        }
+        added += 1;
+    }
+    out
+}
+
+/// File bodies already handed over in turn context, for the turn cache.
+pub fn bodies_from_handover(text: &str) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    let mut rest = text;
+    while let Some(start) = rest.find("\n--- ") {
+        rest = &rest[start + 5..];
+        let Some(header_end) = rest.find(" ---\n") else {
+            break;
+        };
+        let rel = rest[..header_end].trim().replace('\\', "/");
+        rest = &rest[header_end + 5..];
+        let body_end = rest.find("\n--- ").unwrap_or(rest.len());
+        let body = rest[..body_end].trim_end_matches('\n').to_string();
+        if !rel.is_empty() {
+            out.push((rel, body));
+        }
+        rest = &rest[body_end..];
+    }
+    out
+}
+
+fn text_excerpt(bytes: &[u8]) -> Option<String> {
+    if bytes.len() as u64 > SNAPSHOT_EXCERPT_MAX_BYTES || bytes.contains(&0) {
+        return None;
+    }
+    let text = std::str::from_utf8(bytes).ok()?;
+    let excerpt: String = text.chars().take(SNAPSHOT_EXCERPT_CHARS).collect();
+    if excerpt.len() == text.len() {
+        Some(excerpt)
+    } else {
+        Some(format!("{excerpt}\n… excerpt. Page the rest with start_line if you need it.\n"))
+    }
+}
+
+fn handover_body(bytes: &[u8], full_limit: usize) -> Option<String> {
+    if bytes.is_empty() || bytes.contains(&0) {
+        return None;
+    }
+    let text = std::str::from_utf8(bytes).ok()?;
+    if bytes.len() <= full_limit {
+        return Some(text.to_string());
+    }
+    text_excerpt(bytes)
+}
+
+fn resolve_mentioned_path(root: &std::path::Path, token: &str) -> Option<String> {
+    let rel = token.replace('\\', "/");
+    if root.join(&rel).is_file() {
+        return Some(rel);
+    }
+    if rel.contains('/') {
+        return None;
+    }
+    let mut matches = Vec::new();
+    collect_basename_matches(root, "", token, &mut matches);
+    if matches.len() == 1 {
+        matches.pop()
+    } else {
+        None
+    }
+}
+
+fn collect_basename_matches(
+    dir: &std::path::Path,
+    rel: &str,
+    basename: &str,
+    out: &mut Vec<String>,
+) {
+    if out.len() > 1 {
+        return;
+    }
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.filter_map(|entry| entry.ok()) {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let Ok(ft) = entry.file_type() else {
+            continue;
+        };
+        if ft.is_symlink() {
+            continue;
+        }
+        let child_rel = if rel.is_empty() {
+            name.clone()
+        } else {
+            format!("{rel}/{name}")
+        };
+        if ft.is_dir() {
+            if is_noisy_dir(&name) {
+                continue;
+            }
+            collect_basename_matches(&entry.path(), &child_rel, basename, out);
+        } else if ft.is_file() && name.eq_ignore_ascii_case(basename) {
+            out.push(child_rel);
+            if out.len() > 1 {
+                return;
+            }
+        }
+    }
+}
+
+fn looks_like_project_path(token: &str) -> bool {
+    if token.contains('/') || token.contains('\\') {
+        return token.len() < 240;
+    }
+    let Some((stem, ext)) = token.rsplit_once('.') else {
+        return false;
+    };
+    !stem.is_empty()
+        && (1..=8).contains(&ext.len())
+        && ext.chars().all(|c| c.is_ascii_alphanumeric())
+        && token.len() < 120
 }
 
 /// `false` when the walk passed the path cap. Deeper folders stay listed, not expanded.
@@ -606,8 +841,9 @@ mod tests {
             "module.exports = 1\n",
         )
         .unwrap();
-        let big = "x".repeat(5_000);
+        let big = "x".repeat(20_000);
         std::fs::write(dir.join("src").join("game.ts"), &big).unwrap();
+        std::fs::write(dir.join("src").join("mid.ts"), "y".repeat(5_000)).unwrap();
 
         let snap = small_project_snapshot(dir.to_str().unwrap()).expect("small project");
         assert!(snap.contains("already read"), "{snap}");
@@ -617,13 +853,51 @@ mod tests {
         assert!(snap.contains(".env (hidden)"), "{snap}");
         assert!(!snap.contains("hunter2"), "{snap}");
         assert!(!snap.contains("leftpad"), "{snap}");
-        assert!(snap.contains("game.ts (larger)"), "{snap}");
+        assert!(snap.contains("game.ts (excerpt)"), "{snap}");
+        assert!(snap.contains("… excerpt."), "{snap}");
         assert!(!snap.contains(&big), "{snap}");
+        assert!(snap.contains("--- src/mid.ts ---"), "{snap}");
 
         for i in 0..80 {
             std::fs::write(dir.join(format!("extra{i}.txt")), "n\n").unwrap();
         }
-        assert!(small_project_snapshot(dir.to_str().unwrap()).is_none());
+        let wider = small_project_snapshot(dir.to_str().unwrap()).expect("tree still handed over");
+        assert!(wider.contains("extra0.txt"), "{wider}");
+
+        let skipped = mentioned_file_bodies(
+            dir.to_str().unwrap(),
+            "Please edit src/game.ts and leave Footer alone.",
+            &snap,
+        );
+        assert!(skipped.is_empty(), "{skipped}");
+        let named = mentioned_file_bodies(
+            dir.to_str().unwrap(),
+            "Please edit src/game.ts and leave Footer alone.",
+            "=== PROJECT ===\n",
+        );
+        assert!(named.contains("--- src/game.ts ---"), "{named}");
+        assert!(named.contains(&big), "{named}");
+        let by_name = mentioned_file_bodies(
+            dir.to_str().unwrap(),
+            "Please edit Footer.tsx.",
+            "=== PROJECT ===\n",
+        );
+        assert!(by_name.contains("--- src/components/Footer.tsx ---"), "{by_name}");
+        let bodies = bodies_from_handover(&snap);
+        assert!(
+            bodies.iter().any(|(path, body)| path == "src/main.tsx" && body.contains("export const start = 1")),
+            "{bodies:?}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_empty_folder_says_so_instead_of_forcing_a_list() {
+        let dir = std::env::temp_dir().join(format!("shape-empty-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let snap = small_project_snapshot(dir.to_str().unwrap()).expect("empty project");
+        assert!(snap.contains("empty"), "{snap}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
