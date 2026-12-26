@@ -1,10 +1,7 @@
 "use client";
 
-import { Eye20Regular } from "@fluentui/react-icons/headless/svg/eye";
-import { EyeOff20Regular } from "@fluentui/react-icons/headless/svg/eye-off";
-import { Filter20Regular } from "@fluentui/react-icons/headless/svg/filter";
-import { Subtract20Regular } from "@fluentui/react-icons/headless/svg/subtract";
-import { WeatherSunny20Regular } from "@fluentui/react-icons/headless/svg/weather-sunny";
+import { Eye, EyeOff, Filter, Minus, Sun } from "@coolicons/react";
+
 
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
@@ -53,7 +50,7 @@ export function FilterStack({
                 return (
                     <div key={`${property}-${index}-${item.type}`} className="flex h-6 items-stretch gap-1">
                         <SelectField
-                            icon={Filter20Regular}
+                            icon={Filter}
                             value={item.type}
                             options={[...FILTER_OPTIONS]}
                             onChange={(type) => {
@@ -63,7 +60,7 @@ export function FilterStack({
                             }}
                         />
                         <Field
-                            icon={WeatherSunny20Regular}
+                            icon={Sun}
                             value={item.amount}
                             property={property}
                             mapValue={(amount) =>
@@ -78,7 +75,7 @@ export function FilterStack({
                         />
                         <IconButton
                             label={hidden ? "Show filter" : "Hide filter"}
-                            icon={hidden ? EyeOff20Regular : Eye20Regular}
+                            icon={hidden ? EyeOff : Eye}
                             active={!hidden}
                             onClick={() => {
                                 const next = items.slice();
@@ -93,7 +90,7 @@ export function FilterStack({
                         />
                         <IconButton
                             label="Remove filter"
-                            icon={Subtract20Regular}
+                            icon={Minus}
                             onClick={() => write(items.filter((_, currentIndex) => currentIndex !== index))}
                         />
                     </div>

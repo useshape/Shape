@@ -1,8 +1,7 @@
 "use client";
 
-import { ArrowSync20Regular } from "@fluentui/react-icons/headless/svg/arrow-sync";
-import { ChevronDown20Regular } from "@fluentui/react-icons/headless/svg/chevron-down";
-import { Pulse20Regular } from "@fluentui/react-icons/headless/svg/pulse";
+import { Reload, ChevronDown, Activity } from "@coolicons/react";
+
 
 
 import { Icon } from "@/components/ui/icon";
@@ -53,7 +52,7 @@ export function Header({
                         aria-pressed={live}
                     >
                         <Icon
-                            icon={Pulse20Regular}
+                            icon={Activity}
                             className={live ? "text-success" : "text-text-muted"}
                         />
                     </Button>
@@ -64,7 +63,7 @@ export function Header({
                     <DropdownMenuTrigger asChild>
                         <Button variant="ghost" size="sm" className="h-7 gap-1 px-2">
                             {STATUS_FILTERS.find((f) => f.value === statusFilter)?.label ?? "All runs"}
-                            <Icon icon={ChevronDown20Regular} />
+                            <Icon icon={ChevronDown} />
                         </Button>
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="end" className="w-40">
@@ -90,7 +89,7 @@ export function Header({
                     disabled={loadingRuns}
                     aria-label="Refresh"
                 >
-                    <Icon icon={ArrowSync20Regular} />
+                    <Icon icon={Reload} />
                 </Button>
             </Tooltip>
         </GitChromeActions>

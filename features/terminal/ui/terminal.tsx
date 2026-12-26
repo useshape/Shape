@@ -1,11 +1,7 @@
 "use client";
 
-import { Add20Regular } from "@fluentui/react-icons/headless/svg/add";
-import { ChevronDown20Regular } from "@fluentui/react-icons/headless/svg/chevron-down";
-import { ChevronUp20Regular } from "@fluentui/react-icons/headless/svg/chevron-up";
-import { Delete20Filled } from "@fluentui/react-icons/headless/svg/delete";
-import { Dismiss20Regular } from "@fluentui/react-icons/headless/svg/dismiss";
-import { LayoutColumnTwo20Regular } from "@fluentui/react-icons/headless/svg/layout-column-two";
+import { Plus, ChevronDown, ChevronUp, Trash, CloseSmall, Columns } from "@coolicons/react";
+
 
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
@@ -957,7 +953,7 @@ export default function Terminal({
                     className={cn(WORKBENCH_TAB_ACTION_BUTTON_CLASS, "h-7 w-7")}
                     title="Terminal profiles"
                 >
-                    <Icon icon={ChevronDown20Regular} />
+                    <Icon icon={ChevronDown} />
                 </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="min-w-[220px]">
@@ -1032,7 +1028,7 @@ export default function Terminal({
                                         });
                                     }}
                                 >
-                                    <Icon icon={Dismiss20Regular} className="size-3" />
+                                    <Icon icon={CloseSmall} className="size-3" />
                                 </button>
                             </span>
                         ) : null}
@@ -1045,7 +1041,7 @@ export default function Terminal({
                             className={WORKBENCH_TAB_CLOSE_BUTTON_CLASS}
                             aria-label={`Close ${tab.title}`}
                         >
-                            <Icon icon={Dismiss20Regular} />
+                            <Icon icon={CloseSmall} />
                         </button>
                     </div>
                 );
@@ -1075,7 +1071,7 @@ export default function Terminal({
                         className={cn(WORKBENCH_TAB_ACTION_BUTTON_CLASS, "h-7 w-7")}
                         onClick={() => addTab(resolveAvailableDefaultShell(), group)}
                     >
-                        <Icon icon={Add20Regular} />
+                        <Icon icon={Plus} />
                     </Button>
                 </Tooltip>
                 {showShellMenu ? shellMenu : null}
@@ -1088,7 +1084,7 @@ export default function Terminal({
                             onClick={() => onClose()}
                             aria-label="Close terminal"
                         >
-                            <Icon icon={Dismiss20Regular} />
+                            <Icon icon={CloseSmall} />
                         </Button>
                     </Tooltip>
                 ) : null}
@@ -1171,7 +1167,7 @@ export default function Terminal({
                                         className={cn(WORKBENCH_TAB_ACTION_BUTTON_CLASS, "h-7 w-7")}
                                         onClick={clearActiveTerminal}
                                     >
-                                        <Icon icon={Delete20Filled} />
+                                        <Icon icon={Trash} />
                                     </Button>
                                 </Tooltip>
                                 <Tooltip content="Split Terminal">
@@ -1181,7 +1177,7 @@ export default function Terminal({
                                         className={cn(WORKBENCH_TAB_ACTION_BUTTON_CLASS, "h-7 w-7")}
                                         onClick={() => splitTerminal()}
                                     >
-                                        <Icon icon={LayoutColumnTwo20Regular} />
+                                        <Icon icon={Columns} />
                                     </Button>
                                 </Tooltip>
                             </>
@@ -1193,7 +1189,7 @@ export default function Terminal({
                                 size="icon"
                                 className={cn(WORKBENCH_TAB_ACTION_BUTTON_CLASS, "h-7 w-7")}
                             >
-                                <Icon icon={ChevronUp20Regular} />
+                                <Icon icon={ChevronUp} />
                             </Button>
                         </Tooltip>
                         <Button
@@ -1202,7 +1198,7 @@ export default function Terminal({
                             size="icon"
                             className={cn(WORKBENCH_TAB_ACTION_BUTTON_CLASS, "h-7 w-7")}
                         >
-                            <Icon icon={Dismiss20Regular} />
+                            <Icon icon={CloseSmall} />
                         </Button>
                     </div>
                 </div>

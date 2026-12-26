@@ -1,15 +1,10 @@
-import { ArrowShuffle24Regular } from "@fluentui/react-icons/headless/svg/arrow-shuffle";
-import { BranchFork20Regular } from "@fluentui/react-icons/headless/svg/branch-fork";
-import { ChevronDown20Regular } from "@fluentui/react-icons/headless/svg/chevron-down";
-import { Clipboard20Regular } from "@fluentui/react-icons/headless/svg/clipboard";
-import { Edit20Regular } from "@fluentui/react-icons/headless/svg/edit";
-import { Folder20Filled } from "@fluentui/react-icons/headless/svg/folder";
-import { MoreHorizontal20Regular } from "@fluentui/react-icons/headless/svg/more-horizontal";
+import { TriangleZapIcon, Shuffle, GitBranch, Pencil, Folder, MoreHorizontal } from "@coolicons/react";
 
 import React from "react";
 import { cn } from "@/lib/utils";
 import { toTimestampMs } from "@/lib/ui/timestamp";
 import { MessageRenderer, parseMessageContent } from "../md/renderer";
+import { shouldShowUnfinishedStop } from "../../lib/turn-stopped";
 import { Icon } from "@/components/ui/icon";
 
 
@@ -18,6 +13,7 @@ import {
     DropdownMenuContent,
     DropdownMenuItem,
     DropdownMenuSeparator,
+    DropdownMenuShortcut,
     DropdownMenuTrigger,
 } from "@/components/ui/dropdown";
 import {
@@ -44,7 +40,7 @@ import { openProjectFile } from "@/lib/window/open-project-file";
 import { Button } from "@/components/ui/button";
 import { UserMessageCard } from "./bubble";
 import { ContextChip, MentionChipIcon, WorkflowChipIcon } from "./context-chip";
-import { AgentStatus, GeneratingIndicator } from "../blocks/generating";
+import { AgentStatus, formatWorkedFor, GeneratingIndicator } from "../blocks/generating";
 import { ShapeAutoIcon, providerIcon } from "@/lib/ui/provider-icon";
 import { dashboardUrl } from "@/lib/cloud/api";
 import { WorkerMark } from "@/features/agent/sidebar/worker-mark";
@@ -56,7 +52,6 @@ import { MessageAttachmentPill } from "../composer/attachments";
 import { GeneratedMediaCard } from "../blocks/generated-media";
 import { PhotoStack } from "../blocks/photo-stack";
 import { isLooseTalkBubble, talkSegments } from "../../lib/talk-segments";
-import { ContextWindowMenu, hasContextWindowData } from "./context-window";
 import {
     AlertDialog,
     AlertDialogAction,
@@ -74,6 +69,7 @@ type ChatMessageItemProps = {
     timestamp: number;
     isGenerating?: boolean;
     activityLabel?: string | null;
+    statusText?: string | null;
     /** Override the role label shown in the header (e.g. "Task" for delegated subagent prompts). */
     roleLabel?: string;
     stats?: MessageUsageStats;
@@ -331,6 +327,7 @@ function ChatMessageItemInner({
     timestamp,
     isGenerating,
     activityLabel,
+    statusText,
     roleLabel: _roleLabel,
     stats,
     model,
@@ -350,8 +347,6 @@ function ChatMessageItemInner({
     const [menuOpen, setMenuOpen] = React.useState(false);
     const [menuStats, setMenuStats] = React.useState(stats);
     const [menuModel, setMenuModel] = React.useState(model);
-    const [advanced, setAdvanced] = React.useState(false);
-    const [contextVeil, setContextVeil] = React.useState(true);
     const bodyRef = React.useRef<HTMLDivElement>(null);
     const shownStats = menuStats ?? stats;
     const shownModel = menuModel ?? model;
@@ -455,14 +450,9 @@ function ChatMessageItemInner({
                 <div className="group flex w-full min-w-0 items-end justify-end gap-1">
                     <div className="flex shrink-0 items-center gap-0.5 select-none opacity-0 transition-opacity group-hover:opacity-100">
                             <MessageSentTime timestamp={timestamp} />
-                            <Tooltip content="Copy Message" side="top">
-                                <Button variant="ghost" size="icon" onClick={handleCopy}>
-                                    <Icon icon={Clipboard20Regular} className="icon-md" />
-                                </Button>
-                            </Tooltip>
                             <Tooltip content="Restore to this checkpoint" side="top">
                                 <Button variant="ghost" size="icon" onClick={() => onRestore?.(index)}>
-                                    <Icon icon={ArrowShuffle24Regular} className="icon-md" />
+                                    <Icon icon={Shuffle} className="icon-md" />
                                 </Button>
                             </Tooltip>
                     </div>
@@ -586,7 +576,12 @@ function ChatMessageItemInner({
                             </span>
                             <div className="flex min-w-0 flex-1 flex-col items-start gap-1.5">
                                 {showTypingOnly || (isGenerating && !talkProseVisible(renderContent)) ? (
-                                    <AgentStatus label={activityLabel} />
+                                    <AgentStatus
+                                        label={activityLabel}
+                                        statusText={statusText}
+                                        showTimer
+                                        startedAt={toTimestampMs(timestamp)}
+                                    />
                                 ) : (
                                     talkSegments(renderContent).map((bubble, i, all) => {
                                         const loose = isLooseTalkBubble(bubble);
@@ -610,8 +605,10 @@ function ChatMessageItemInner({
                                                 content={bubble}
                                                 isGenerating={isGenerating && i === all.length - 1}
                                                 activityLabel={i === all.length - 1 ? activityLabel : null}
+                                                statusText={i === all.length - 1 ? statusText : null}
                                                 isFileEditResolved={isFileEditResolved}
                                                 durationMs={stats?.timeMs}
+                                                startedAt={toTimestampMs(timestamp)}
                                                 surface="talk"
                                                 talkName={talkName}
                                                 conversationId={conversationId}
@@ -625,13 +622,16 @@ function ChatMessageItemInner({
                     ) : showTypingOnly ? (
                         <GeneratingIndicator
                             label={activityLabel || "Thinking"}
+                            statusText={statusText}
+                            showTimer
+                            startedAt={toTimestampMs(timestamp)}
                             model={shownModel}
                         />
                     ) : (
                         <div className="chat-markdown prose-compact w-full min-w-0 max-w-full wrap-break-word select-text overflow-visible">
                             {renamed ? (
                                 <div className="mb-2 inline-flex max-w-full items-center gap-1.5 rounded-md px-1 py-0.5 text-xs text-text-muted">
-                                    <Icon icon={Edit20Regular} className="size-3.5 shrink-0" />
+                                    <Icon icon={Pencil} className="size-3.5 shrink-0" />
                                     <span>Renamed from</span>
                                     <span className="min-w-0 truncate font-medium text-text-secondary">{renamed.from}</span>
                                 </div>
@@ -647,9 +647,9 @@ function ChatMessageItemInner({
                                         );
                                     }}
                                 >
-                                    <Icon icon={BranchFork20Regular} className="size-3.5 shrink-0" />
+                                    <Icon icon={GitBranch} className="size-3.5 shrink-0" />
                                     <span>Forked from</span>
-                                    <Icon icon={Folder20Filled} className="size-3.5 shrink-0 text-text-muted" />
+                                    <Icon icon={Folder} className="size-3.5 shrink-0 text-text-muted" />
                                     <span className="min-w-0 truncate font-medium text-text-secondary">{forked.title}</span>
                                 </button>
                             ) : null}
@@ -657,31 +657,36 @@ function ChatMessageItemInner({
                                 content={renderContent}
                                 isGenerating={isGenerating}
                                 activityLabel={activityLabel}
+                                statusText={statusText}
                                 isFileEditResolved={isFileEditResolved}
                                 durationMs={stats?.timeMs}
+                                startedAt={toTimestampMs(timestamp)}
                                 conversationId={conversationId}
                             />
                         </div>
                     )}
                 </div>
             </div>
-            {!isGenerating && (
-                <div className="flex w-fit items-center gap-0.5 select-none opacity-0 transition-opacity group-hover/msg:opacity-100">
-                    <Tooltip content="Copy Message" side="bottom">
-                        <Button variant="ghost" size="icon" onClick={handleCopy}>
-                            <Icon icon={Clipboard20Regular} />
-                        </Button>
-                    </Tooltip>
-                    {role === "assistant" ? (
+            {!isGenerating && role === "assistant" && shouldShowUnfinishedStop(content) ? (
+                <div className="flex w-full items-center gap-3 py-1 select-none" role="status">
+                    <span className="h-px min-w-4 flex-1 bg-border" />
+                    <span className="inline-flex shrink-0 items-center gap-1.5 text-sm text-text-muted">
+                        <TriangleZapIcon size={16} className="shrink-0" />
+                        Agent did not finish responding
+                    </span>
+                    <span className="h-px min-w-4 flex-1 bg-border" />
+                </div>
+            ) : null}
+            {!isGenerating && role === "assistant" ? (
+                <div className="flex w-full items-center justify-between gap-2 select-none">
+                    <span className="min-w-0 truncate text-sm tabular-nums text-text-muted">
+                        {shownStats?.timeMs != null ? formatWorkedFor(shownStats.timeMs) : null}
+                    </span>
                     <DropdownMenu
                     open={menuOpen}
                     onOpenChange={(open) => {
                         setMenuOpen(open);
-                        if (!open) {
-                            setAdvanced(false);
-                            setContextVeil(true);
-                            return;
-                        }
+                        if (!open) return;
                         if (typeof index !== "number" || index < 0) return;
                         void commands.getChatHistory().then((history) => {
                             const msg = history[index];
@@ -692,137 +697,96 @@ function ChatMessageItemInner({
                     }}
                     >
                         <DropdownMenuTrigger asChild>
-                            <Button variant="ghost" size="icon">
-                                <Icon icon={MoreHorizontal20Regular} />
+                            <Button
+                                variant="ghost"
+                                size="icon"
+                                className={cn(
+                                    "transition-opacity",
+                                    menuOpen ? "opacity-100" : "opacity-0 group-hover/msg:opacity-100 group-focus-within/msg:opacity-100",
+                                )}
+                            >
+                                <Icon icon={MoreHorizontal} />
                             </Button>
                         </DropdownMenuTrigger>
-                        <DropdownMenuContent align="start" className="w-72 overflow-hidden p-0">
+                        <DropdownMenuContent align="end" menuClassName="max-h-none" scrollable={false}>
                             {typeof index === "number" ? (
                                 <>
-                                    <DropdownMenuItem
-                                        className="text-md font-medium"
-                                        onClick={() => onRedo?.(index)}
-                                    >
+                                    <DropdownMenuItem onClick={() => onRedo?.(index)}>
                                         Regenerate
                                     </DropdownMenuItem>
-                                    <DropdownMenuItem
-                                        className="text-md font-medium"
-                                        onClick={() => void navigator.clipboard.writeText(String(timestamp))}
-                                    >
+                                    <DropdownMenuItem onClick={() => void navigator.clipboard.writeText(String(timestamp))}>
                                         Copy message ID
                                     </DropdownMenuItem>
-                                    <DropdownMenuItem
-                                        className="text-md font-medium"
-                                        onClick={() => openUsageHistory(shownStats?.turnId)}
-                                    >
+                                    <DropdownMenuItem onClick={() => openUsageHistory(shownStats?.turnId)}>
                                         View in dashboard
                                     </DropdownMenuItem>
-                                    <DropdownMenuItem
-                                        className="text-md font-medium"
-                                        onClick={() => speakMessage(content)}
-                                    >
+                                    <DropdownMenuItem onClick={() => speakMessage(content)}>
                                         Read aloud
                                     </DropdownMenuItem>
-                                    <DropdownMenuItem
-                                        className="text-md font-medium"
-                                        onClick={() => setReportOpen(true)}
-                                    >
+                                    <DropdownMenuItem onClick={() => setReportOpen(true)}>
                                         Report message
                                     </DropdownMenuItem>
-                                    {hasMenuDetails ? <DropdownMenuSeparator /> : null}
+                                    {hasMenuDetails || timestamp ? <DropdownMenuSeparator /> : null}
                                 </>
                             ) : null}
-                            {hasMenuDetails ? <div className="relative overflow-hidden">
-                                <div className="flex flex-col gap-2 px-3 py-2 chat-text">
+                            {timestamp ? (
+                                <DropdownMenuItem onSelect={(event) => event.preventDefault()}>
+                                    Sent
+                                    <DropdownMenuShortcut>
+                                        {formatSentExact(timestamp)}
+                                    </DropdownMenuShortcut>
+                                </DropdownMenuItem>
+                            ) : null}
+                            {hasMenuDetails ? (
+                                <>
                                 {formatMessageModelLabel(shownModel, shownStats) ? (
-                                    <DetailRow
-                                        label="Model"
-                                        value={formatMessageModelLabel(shownModel, shownStats)}
-                                        icon={
-                                            !shownModel || isLegacyAutoId(shownModel)
-                                                ? <ShapeAutoIcon size={14} />
-                                                : providerIcon(shownModel, 14)
-                                        }
-                                    />
+                                    <DropdownMenuItem onSelect={(event) => event.preventDefault()}>
+                                        {!shownModel || isLegacyAutoId(shownModel)
+                                            ? <ShapeAutoIcon size={14} />
+                                            : providerIcon(shownModel, 14)}
+                                        Model
+                                        <DropdownMenuShortcut>
+                                            {formatMessageModelLabel(shownModel, shownStats)}
+                                        </DropdownMenuShortcut>
+                                    </DropdownMenuItem>
                                 ) : null}
                                 {formatMessageUsageRows(shownStats, shownModel).map((row) => (
-                                    <DetailRow key={row.label} label={row.label} value={row.value} />
+                                    <DropdownMenuItem key={row.label} onSelect={(event) => event.preventDefault()}>
+                                        {row.label}
+                                        <DropdownMenuShortcut>{row.value}</DropdownMenuShortcut>
+                                    </DropdownMenuItem>
                                 ))}
                                 {shownStats || shownModel ? (
-                                    <DetailRow
-                                        label="Routing"
-                                        value={
-                                            shownStats?.usedAuto || isAutoModelId(shownModel)
-                                                ? "Free"
-                                                : "Explicit"
-                                        }
-                                    />
+                                    <DropdownMenuItem onSelect={(event) => event.preventDefault()}>
+                                        Routing
+                                        <DropdownMenuShortcut>
+                                            {shownStats?.usedAuto || isAutoModelId(shownModel) ? "Free" : "Explicit"}
+                                        </DropdownMenuShortcut>
+                                    </DropdownMenuItem>
                                 ) : null}
                                 {shownStats?.reasoningEffort ? (
-                                    <DetailRow
-                                        label="Reasoning"
-                                        value={
-                                            shownStats.reasoningEffort.charAt(0).toUpperCase()
-                                            + shownStats.reasoningEffort.slice(1)
-                                        }
-                                    />
+                                    <DropdownMenuItem onSelect={(event) => event.preventDefault()}>
+                                        Reasoning
+                                        <DropdownMenuShortcut>
+                                            {shownStats.reasoningEffort.charAt(0).toUpperCase()
+                                            + shownStats.reasoningEffort.slice(1)}
+                                        </DropdownMenuShortcut>
+                                    </DropdownMenuItem>
                                 ) : null}
                                 {shownStats?.timeMs != null ? (
-                                    <DetailRow
-                                        label="Elapsed"
-                                        value={
-                                            shownStats.timeMs < 1000
-                                                ? `${Math.round(shownStats.timeMs)}ms`
-                                                : `${(shownStats.timeMs / 1000).toFixed(1)}s`
-                                        }
-                                    />
+                                    <DropdownMenuItem onSelect={(event) => event.preventDefault()}>
+                                        Elapsed
+                                        <DropdownMenuShortcut>
+                                            {formatWorkedFor(shownStats.timeMs).replace(/^worked for /, "")}
+                                        </DropdownMenuShortcut>
+                                    </DropdownMenuItem>
                                 ) : null}
-                                </div>
-                                {hasContextWindowData(shownStats?.contextBreakdown, shownStats?.inputTokens, shownStats?.outputTokens) ? (
-                                    <>
-                                        <div
-                                            className="grid transition-[grid-template-rows] duration-500 px-2 ease-out"
-                                            style={{ gridTemplateRows: advanced ? "1fr" : "0fr" }}
-                                            onTransitionEnd={(e) => {
-                                                if (e.propertyName !== "grid-template-rows") return;
-                                                if (advanced) setContextVeil(false);
-                                            }}
-                                        >
-                                            <div className="min-h-0 px-2 pt-1 pb-1">
-                                                <ContextWindowMenu
-                                                    breakdown={shownStats?.contextBreakdown}
-                                                    inputTokens={shownStats?.inputTokens}
-                                                    outputTokens={shownStats?.outputTokens}
-                                                />
-                                            </div>
-                                        </div>
-                                        <div
-                                            className={cn(
-                                                "pointer-events-none absolute inset-x-0 z-[1] h-30 bg-linear-to-t from-surface-4 to-transparent transition-opacity delay-200",
-                                                advanced ? "bottom-0" : "bottom-0",
-                                                contextVeil ? "opacity-100" : "opacity-0",
-                                            )}
-                                            aria-hidden
-                                        />
-                                        {!advanced ? (
-                                            <button
-                                                type="button"
-                                                className="relative z-10 flex w-35 mx-auto bg-panel-hover backdrop-blur-2xl squircle-2xl px-1.5 py-1 items-center justify-center gap-1 text-md font-medium text-text-secondary hover:text-text-primary"
-                                                onClick={() => setAdvanced(true)}
-                                            >
-                                                Advanced
-                                                <Icon icon={ChevronDown20Regular} />
-                                            </button>
-                                        ) : null}
-                                    </>
-                                ) : null}
-                            </div> : null}
+                                </>
+                            ) : null}
                         </DropdownMenuContent>
                     </DropdownMenu>
-                    ) : null}
-                    <MessageSentTime timestamp={timestamp} />
                 </div>
-            )}
+            ) : null}
         </div>
         </ContextMenuTrigger>
         <ContextMenuContent>
@@ -902,18 +866,6 @@ function ChatMessageItemInner({
             </AlertDialogContent>
         </AlertDialog>
         </>
-    );
-}
-
-function DetailRow({ label, value, icon }: { label: string; value: string; icon?: React.ReactNode }) {
-    return (
-        <div className="flex items-start justify-between gap-4 px-1">
-            <span className="shrink-0 text-text-primary">{label}</span>
-            <span className="flex min-w-0 items-center justify-end gap-1.5 text-right font-medium text-text-muted">
-                {icon ? <span className="flex size-3.5 shrink-0 items-center justify-center">{icon}</span> : null}
-                <span className="min-w-0 truncate">{value}</span>
-            </span>
-        </div>
     );
 }
 

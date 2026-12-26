@@ -1,7 +1,7 @@
 "use client";
 
-import { Globe20Filled } from "@fluentui/react-icons/headless/svg/globe";
-import { Search20Regular } from "@fluentui/react-icons/headless/svg/search";
+import { Globe, Search } from "@coolicons/react";
+
 
 import React from "react";
 import { Icon } from "@/components/ui/icon";
@@ -76,7 +76,7 @@ export function MoreMenu({ items, paths }: { items: string[]; paths?: string[] }
                         {path ? (
                             <FileIcon name={label} className="size-4 shrink-0" />
                         ) : (
-                            <Icon icon={Search20Regular} className="icon-sm shrink-0" />
+                            <Icon icon={Search} className="icon-sm shrink-0" />
                         )}
                         <span className="min-w-0 truncate">{label}</span>
                     </DropdownMenuItem>

@@ -1,7 +1,7 @@
 "use client";
 
-import { Checkmark20Regular } from "@fluentui/react-icons/headless/svg/checkmark";
-import { Folder20Filled } from "@fluentui/react-icons/headless/svg/folder";
+import { Check, Folder } from "@coolicons/react";
+
 
 
 import { useEffect, useMemo, useState } from "react";
@@ -91,12 +91,12 @@ export function ComposerRepoMenu({
                         }}
                         className="gap-2"
                     >
-                        <Icon icon={Folder20Filled} className="shrink-0 text-text-primary!" />
+                        <Icon icon={Folder} className="shrink-0 text-text-primary!" />
                         <span className="min-w-0 flex-1 truncate text-sm text-text-primary!">
                             {getRepoName(r.path)}
                         </span>
                         {project_path === r.path ? (
-                            <Icon icon={Checkmark20Regular} className="shrink-0" />
+                            <Icon icon={Check} className="shrink-0" />
                         ) : null}
                     </DropdownMenuItem>
                 ))}

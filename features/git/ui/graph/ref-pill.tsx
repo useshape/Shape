@@ -1,6 +1,4 @@
-import { Branch20Regular } from "@fluentui/react-icons/headless/svg/branch";
-import { Circle20Filled } from "@fluentui/react-icons/headless/svg/circle";
-import { Tag20Regular } from "@fluentui/react-icons/headless/svg/tag";
+import { GitBranch, Circle, Tag } from "@coolicons/react";
 import { Icon } from "@/components/ui/icon";
 
 import { cn } from "@/lib/utils";
@@ -29,7 +27,7 @@ function RefPillVisual({
     className?: string;
 }) {
     const raw = refInfo.label.replace(/^tag:\s*/i, "");
-    const icon = refInfo.isTag ? Tag20Regular : refInfo.isHead ? Circle20Filled : Branch20Regular;
+    const icon = refInfo.isTag ? Tag : refInfo.isHead ? Circle : GitBranch;
     return (
         <span
             className={cn(

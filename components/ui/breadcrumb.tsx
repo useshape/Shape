@@ -1,4 +1,4 @@
-import { ChevronRight20Regular } from "@fluentui/react-icons/headless/svg/chevron-right";
+import { ChevronRight } from "@coolicons/react";
 import Link from "next/link";
 import { Children, Fragment, isValidElement } from "react";
 import type { ComponentType, ReactNode, Ref } from "react";
@@ -54,7 +54,7 @@ export function Breadcrumb({
         {items.map((item, index) => (
           <Fragment key={item.key ?? index}>
             {index > 0 && (
-              <Icon icon={ChevronRight20Regular} className="icon-sm shrink-0 self-center" />
+              <Icon icon={ChevronRight} className="icon-sm shrink-0 self-center" />
             )}
             {item}
           </Fragment>

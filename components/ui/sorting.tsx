@@ -1,7 +1,7 @@
 "use client";
 
-import { ArrowDown20Regular } from "@fluentui/react-icons/headless/svg/arrow-down";
-import { ArrowUp20Regular } from "@fluentui/react-icons/headless/svg/arrow-up";
+import { ArrowDown, ArrowUp } from "@coolicons/react";
+
 
 
 import { Button } from "@/components/ui/button";
@@ -56,7 +56,7 @@ export function Sorting({
                     accessibleDisabled={false}
                     onClick={() => onSortDirectionChange(!isAscending)}
                 >
-                    <Icon icon={isAscending ? ArrowUp20Regular : ArrowDown20Regular} />
+                    <Icon icon={isAscending ? ArrowUp : ArrowDown} />
                 </Button>
             </Tooltip>
         </ButtonGroup>

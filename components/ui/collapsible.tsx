@@ -1,6 +1,7 @@
 "use client";
 
-import { ChevronRight20Regular } from "@fluentui/react-icons/headless/svg/chevron-right";
+import { ChevronRight } from "@coolicons/react";
+
 
 
 import { Icon } from "./icon";
@@ -59,7 +60,7 @@ export function CollapsibleSection({
                 onClick={toggle}
             >
                 <div className="w-5 flex items-center justify-center transition-transform duration-100">
-                    <Icon icon={ChevronRight20Regular}
+                    <Icon icon={ChevronRight}
                         
                         className={cn("transition-transform duration-200 ease-[var(--ease-out)] text-text-muted", isOpen && "rotate-90 text-text-primary")}
                      />

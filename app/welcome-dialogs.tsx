@@ -1,8 +1,8 @@
 "use client";
 
+import { Folder, Terminal } from "@coolicons/react";
+
 import { GithubMark } from "@/components/ui/github-mark";
-import { Folder20Filled } from "@fluentui/react-icons/headless/svg/folder";
-import { WindowConsole20Regular } from "@fluentui/react-icons/headless/svg/window-console";
 
 import * as React from "react";
 import { QuickPick, type QuickPickItem } from "@/components/ui/quick-pick";
@@ -39,14 +39,14 @@ export function WelcomeOpenDialog({
             id: entry.path,
             label: getRepoName(entry.path),
             description: entry.path,
-            icon: Folder20Filled,
+            icon: Folder,
         }));
         return [
             ...recent,
             {
                 id: "__browse__",
                 label: "Browse...",
-                icon: Folder20Filled,
+                icon: Folder,
             },
         ];
     }, [recentFolders]);
@@ -148,7 +148,7 @@ export function WelcomeCloneDialog({
                 id: parent,
                 label: getRepoName(parent) || parent,
                 description: parent,
-                icon: Folder20Filled,
+                icon: Folder,
             };
         });
         // Dedupe parents
@@ -160,7 +160,7 @@ export function WelcomeCloneDialog({
         });
         return [
             ...unique,
-            { id: "__browse__", label: "Browse...", icon: Folder20Filled },
+            { id: "__browse__", label: "Browse...", icon: Folder },
         ];
     }, [recentFolders]);
 
@@ -260,7 +260,7 @@ export function WelcomeSshDialog({
         {
             id: "__add__",
             label: "+ Add new host...",
-            icon: WindowConsole20Regular,
+            icon: Terminal,
         },
     ];
 

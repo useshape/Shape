@@ -1,11 +1,5 @@
+import { GitBranch, GitPullRequest, FileText, Folder, Globe, UserPlusCorner, ListCheck } from "@coolicons/react";
 import type { IconGlyph } from "@/components/ui/icon";
-import { Branch20Regular } from "@fluentui/react-icons/headless/svg/branch";
-import { BranchRequest20Regular } from "@fluentui/react-icons/headless/svg/branch-request";
-import { DocumentText20Regular } from "@fluentui/react-icons/headless/svg/document-text";
-import { Folder20Filled } from "@fluentui/react-icons/headless/svg/folder";
-import { Globe20Regular } from "@fluentui/react-icons/headless/svg/globe";
-import { PersonAdd20Regular } from "@fluentui/react-icons/headless/svg/person-add";
-import { TaskListSquareLtr20Regular } from "@fluentui/react-icons/headless/svg/task-list-square-ltr";
 
 export type TabKind = "graph" | "agents" | "plan" | "file" | "diff" | "files" | "prs" | "browser" | "changes" | "todos";
 
@@ -33,6 +27,10 @@ export function uid(prefix: string) {
     return `${prefix}-${Math.random().toString(36).slice(2, 9)}`;
 }
 
+export function commitFileDiffTabId(path: string, commit: string) {
+    return `diff:c:${commit.slice(0, 12)}:${path.replace(/\\/g, "/")}`;
+}
+
 export function fileDisplayName(path: string) {
     const commit = path.match(/^diff:commit:[^:]+:(.+)$/);
     const source = (commit?.[1] ?? path.replace(/^diff:(staged:|unstaged:)/, "")).replace(/\\/g, "/");
@@ -48,23 +46,23 @@ export const DEFAULT_TABS: WorkspaceTab[] = [
 export function iconFor(kind: TabKind): IconGlyph {
     switch (kind) {
         case "graph":
-            return Branch20Regular;
+            return GitBranch;
         case "agents":
-            return PersonAdd20Regular;
+            return UserPlusCorner;
         case "plan":
-            return TaskListSquareLtr20Regular;
+            return ListCheck;
         case "diff":
-            return BranchRequest20Regular;
+            return GitPullRequest;
         case "files":
-            return Folder20Filled;
+            return Folder;
         case "prs":
         case "changes":
-            return BranchRequest20Regular;
+            return GitPullRequest;
         case "todos":
-            return TaskListSquareLtr20Regular;
+            return ListCheck;
         case "browser":
-            return Globe20Regular;
+            return Globe;
         default:
-            return DocumentText20Regular;
+            return FileText;
     }
 }

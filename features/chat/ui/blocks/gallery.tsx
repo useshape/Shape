@@ -1,11 +1,7 @@
 "use client";
 
-import { ArrowMaximize20Regular } from "@fluentui/react-icons/headless/svg/arrow-maximize";
-import { ArrowMinimize20Regular } from "@fluentui/react-icons/headless/svg/arrow-minimize";
-import { Checkmark20Regular } from "@fluentui/react-icons/headless/svg/checkmark";
-import { ChevronLeft20Regular } from "@fluentui/react-icons/headless/svg/chevron-left";
-import { ChevronRight20Regular } from "@fluentui/react-icons/headless/svg/chevron-right";
-import { TextFontSize20Regular } from "@fluentui/react-icons/headless/svg/text-font-size";
+import { Expand, Shrink, Check, ChevronLeft, ChevronRight, TextSize } from "@coolicons/react";
+
 
 
 import * as Lightbox from "@ramka/react/lightbox";
@@ -241,7 +237,7 @@ export function DesignPreviewGallery({
                             disabled={index === 0}
                             onClick={() => setIndex((i) => Math.max(0, i - 1))}
                         >
-                            <Icon icon={ChevronLeft20Regular} />
+                            <Icon icon={ChevronLeft} />
                         </button>
                         <button
                             type="button"
@@ -250,7 +246,7 @@ export function DesignPreviewGallery({
                             disabled={index >= items.length - 1}
                             onClick={() => setIndex((i) => Math.min(items.length - 1, i + 1))}
                         >
-                            <Icon icon={ChevronRight20Regular} />
+                            <Icon icon={ChevronRight} />
                         </button>
                         <div className="pointer-events-none absolute inset-x-0 bottom-2 z-1 flex justify-center gap-1">
                             {items.map((p, i) => (
@@ -274,7 +270,7 @@ export function DesignPreviewGallery({
                                 className="flex size-7 items-center justify-center rounded-full text-text-muted hover:bg-panel-hover hover:text-text-primary"
                                 onClick={() => setOpen(true)}
                             >
-                                <Icon icon={ArrowMaximize20Regular} />
+                                <Icon icon={Expand} />
                             </button>
                         </Tooltip>
                         {pending ? (
@@ -285,7 +281,7 @@ export function DesignPreviewGallery({
                                     className="flex size-7 items-center justify-center rounded-full text-text-muted hover:bg-panel-hover hover:text-text-primary disabled:opacity-40"
                                     onClick={() => choose(item.id)}
                                 >
-                                    <Icon icon={Checkmark20Regular} />
+                                    <Icon icon={Check} />
                                 </button>
                             </Tooltip>
                         ) : null}
@@ -316,7 +312,7 @@ export function DesignPreviewGallery({
                                                   disabled={index === 0}
                                                   onClick={() => setIndex((i) => Math.max(0, i - 1))}
                                               >
-                                                  <Icon icon={ChevronLeft20Regular} />
+                                                  <Icon icon={ChevronLeft} />
                                               </button>
                                               <button
                                                   type="button"
@@ -324,7 +320,7 @@ export function DesignPreviewGallery({
                                                   disabled={index >= items.length - 1}
                                                   onClick={() => setIndex((i) => Math.min(items.length - 1, i + 1))}
                                               >
-                                                  <Icon icon={ChevronRight20Regular} />
+                                                  <Icon icon={ChevronRight} />
                                               </button>
                                           </>
                                       ) : null}
@@ -336,7 +332,7 @@ export function DesignPreviewGallery({
                                                   className="rounded-md p-1.5 text-text-muted hover:bg-panel-hover hover:text-text-primary disabled:opacity-30"
                                                   onClick={() => choose(item.id)}
                                               >
-                                                  <Icon icon={Checkmark20Regular} />
+                                                  <Icon icon={Check} />
                                               </button>
                                           </Tooltip>
                                       ) : null}
@@ -346,7 +342,7 @@ export function DesignPreviewGallery({
                                           onClick={() => setOpen(false)}
                                           className="rounded-md p-1.5 text-text-muted hover:bg-panel-hover hover:text-text-primary"
                                       >
-                                          <Icon icon={ArrowMinimize20Regular} />
+                                          <Icon icon={Shrink} />
                                       </button>
                                   </div>
                               </div>
@@ -365,7 +361,7 @@ export function DesignPreviewGallery({
                                               onClick={() => setTweakTab("padding")}
                                               label="Padding"
                                           >
-                                              <Icon icon={TextFontSize20Regular} />
+                                              <Icon icon={TextSize} />
                                           </TabBtn>
                                           <TabBtn
                                               active={tweakTab === "gap"}

@@ -1,17 +1,13 @@
 "use client";
 
-import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
+import dynamic from "next/dynamic";
 import Image from "next/image";
-import Chat from "@/features/chat/ui/chat";
 import { useProjectState } from "@/lib/backend";
 import { cn } from "@/lib/utils";
-import { OverlayRootProvider } from "@/lib/ui/overlay-root";
 import { AgentSidebar, AGENT_SIDEBAR_NAV_SLOT } from "./sidebar";
-import { ChatList } from "./sidebar/chats";
 import { AgentChrome } from "./chrome";
-import { AgentWorkspace } from "./workspace";
-import { AgentOverlayView, type AgentOverlay } from "./overlay";
-import { SettingsView } from "@/features/settings/ui/settings";
+import type { AgentOverlay } from "./overlay";
 import { DevRunHost } from "@/features/terminal/dev-run-host";
 import { TerminalDock } from "./terminal-dock";
 import { ProjectQuickPickHost } from "@/features/chat/ui/shell/project-pick";
@@ -21,6 +17,20 @@ import { WindowControls } from "@/features/agent/workbench/titlebar/ui/window-co
 import { normalizePath } from "@/lib/path/utils";
 import { isTauriRuntime } from "@/lib/window/tauri-window";
 import { filesTabOnPanelOpen, workspacePaneWidth } from "./workspace-pane";
+
+const Chat = dynamic(() => import("@/features/chat/ui/chat"), { ssr: false });
+const AgentWorkspace = dynamic(
+    () => import("./workspace").then((mod) => mod.AgentWorkspace),
+    { ssr: false },
+);
+const AgentOverlayView = dynamic(
+    () => import("./overlay").then((mod) => mod.AgentOverlayView),
+    { ssr: false },
+);
+const SettingsView = dynamic(
+    () => import("@/features/settings/ui/settings").then((mod) => mod.SettingsView),
+    { ssr: false },
+);
 
 const MIN_WORKSPACE = 360;
 const MIN_WORKSPACE_SOFT = 280;
@@ -39,68 +49,6 @@ function layoutMinWidth(sidebarOpen: boolean, workspaceOpen: boolean) {
     return Math.max(WINDOW_MIN_WIDTH, sidebar + MIN_CHAT + workspace);
 }
 
-function isFlyoutUiTarget(target: EventTarget | null) {
-    if (!(target instanceof Element)) return false;
-    return Boolean(target.closest("[data-sidebar-peek], [data-sidebar-peek-toggle]"));
-}
-
-function SidebarPeek({
-    shown,
-    onEnter,
-    onLeave,
-}: {
-    shown: boolean;
-    onEnter: () => void;
-    onLeave: () => void;
-}) {
-    const hostRef = useRef<HTMLDivElement>(null);
-    const [host, setHost] = useState<HTMLElement>();
-    const [mounted, setMounted] = useState(shown);
-
-    useLayoutEffect(() => {
-        setHost(hostRef.current ?? undefined);
-    }, []);
-
-    useEffect(() => {
-        if (shown) {
-            setMounted(true);
-            return;
-        }
-        setMounted(false);
-    }, [shown]);
-
-    return (
-        <div
-            ref={hostRef}
-            data-sidebar-peek=""
-            className={cn(
-                "fixed z-30 flex w-82 flex-col overflow-visible",
-                shown ? "opacity-100" : "pointer-events-none opacity-0",
-            )}
-            style={{ top: 0, bottom: 8, left: 8 }}
-            onMouseEnter={onEnter}
-            onMouseLeave={(e) => {
-                if (isFlyoutUiTarget(e.relatedTarget)) return;
-                onLeave();
-            }}
-        >
-            <div className="h-titlebar w-10 shrink-0" aria-hidden />
-            <div className="flex min-h-0 flex-1 flex-col overflow-hidden squircle-2xl border border-border-subtle bg-sidebar shadow-md/40">
-                {mounted && host ? (
-                    <OverlayRootProvider value={host}>
-                        <ChatList
-                            onNewChat={() => {
-                                window.dispatchEvent(new Event("shape-chat-new"));
-                                window.dispatchEvent(new Event("shape-chat-focus-input"));
-                            }}
-                        />
-                    </OverlayRootProvider>
-                ) : null}
-            </div>
-        </div>
-    );
-}
-
 /**
  * Agent View — left sidebar, top chrome, then chat and the right panel side by side.
  */
@@ -115,9 +63,6 @@ export function AgentLayout({ children }: { children: React.ReactNode }) {
     const [splashVisible, setSplashVisible] = useState(false);
     const [isResizing, setIsResizing] = useState(false);
     const [navSlot, setNavSlot] = useState<HTMLElement | null>(null);
-    const [sidebarFlyout, setSidebarFlyout] = useState(false);
-    const flyoutTimer = useRef<number | null>(null);
-    const peekArmed = useRef(true);
     const dragging = useRef(false);
     const shellRef = useRef<HTMLDivElement>(null);
     const panelRef = useRef<HTMLDivElement>(null);
@@ -259,10 +204,8 @@ export function AgentLayout({ children }: { children: React.ReactNode }) {
     }, [persistWorkspace]);
 
     const toggleSidebar = useCallback(() => {
-        setSidebarFlyout(false);
         setSidebarOpen((prev) => {
             const next = !prev;
-            if (!next) peekArmed.current = false;
             try {
                 localStorage.setItem("shape-agent-sidebar", String(next));
             } catch {
@@ -270,19 +213,6 @@ export function AgentLayout({ children }: { children: React.ReactNode }) {
             }
             return next;
         });
-    }, []);
-
-    const openSidebarFlyout = useCallback(() => {
-        if (!peekArmed.current) return;
-        if (flyoutTimer.current) window.clearTimeout(flyoutTimer.current);
-        flyoutTimer.current = null;
-        setSidebarFlyout(true);
-    }, []);
-
-    const closeSidebarFlyout = useCallback(() => {
-        peekArmed.current = true;
-        if (flyoutTimer.current) window.clearTimeout(flyoutTimer.current);
-        flyoutTimer.current = window.setTimeout(() => setSidebarFlyout(false), 180);
     }, []);
 
     const toggleWorkspace = useCallback(() => {
@@ -581,13 +511,8 @@ export function AgentLayout({ children }: { children: React.ReactNode }) {
                     );
                 }}
             />
-            {sidebarOpen ? null : (
-                <SidebarPeek shown={sidebarFlyout} onEnter={openSidebarFlyout} onLeave={closeSidebarFlyout} />
-            )}
-
             <div className={cn(
-                "relative mb-1 mr-1 mt-0 flex min-h-0 min-w-0 flex-1 flex-row overflow-hidden border border-border/50 bg-panel squircle-l-3xl",
-                sidebarOpen ? "ml-1" : "ml-0",
+                "relative flex min-h-0 min-w-0 flex-1 flex-row overflow-hidden border-l border-border/50 bg-panel",
             )} data-agent-panel="">
                 <div className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
                 <AgentChrome
@@ -598,8 +523,6 @@ export function AgentLayout({ children }: { children: React.ReactNode }) {
                     padWindowControls={!rightExpanded}
                     sidebarOpen={sidebarOpen}
                     onToggleSidebar={toggleSidebar}
-                    onSidebarHoverStart={openSidebarFlyout}
-                    onSidebarHoverEnd={closeSidebarFlyout}
                 />
                 <div className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden">
                 <div className="relative flex min-w-0 flex-1 flex-col overflow-hidden" data-orbit-stage="">
@@ -640,7 +563,7 @@ export function AgentLayout({ children }: { children: React.ReactNode }) {
                                 transition: "none",
                             }}
                             className={cn(
-                                "relative z-10 h-full overflow-hidden bg-sidebar border-l border-border/30 squircle-l-3xl",
+                                "relative z-10 h-full overflow-hidden bg-sidebar border-l border-border/30",
                                 !rightExpanded && "pointer-events-none",
                             )}
                             aria-hidden={!rightExpanded}

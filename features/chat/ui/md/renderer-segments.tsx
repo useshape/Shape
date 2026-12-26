@@ -23,7 +23,6 @@ import { BrowseChatCard } from '../blocks/browse-frame';
 import { GeneratingMediaFrame } from '../blocks/border-glow';
 import { PlaceMap, ShownImages } from '../blocks/place-map';
 import { InsightCard } from '../blocks/chart';
-import { parseQuestionsPayload, QuestionsCard, type AgentQuestion, type QuestionAnswers } from '../blocks/questions';
 import { hostnameOf } from '@/lib/ui/favicon';
 
 import { hostnameFromUrl, parseCardJson, decodeXml, dedupeTerminalChunks } from "./renderer-chunk";
@@ -173,7 +172,6 @@ export const TALK_SKIP = new Set([
     "inspect_runtime",
     "plugin_call",
     "subagent",
-    "subagent_ref",
     "plan",
     "plan_saved",
     "think",

@@ -1,8 +1,7 @@
 "use client";
 
-import { Copy20Regular } from "@fluentui/react-icons/headless/svg/copy";
-import { Dismiss20Regular } from "@fluentui/react-icons/headless/svg/dismiss";
-import { WindowConsole20Regular } from "@fluentui/react-icons/headless/svg/window-console";
+import { Copy, CloseSmall, Terminal } from "@coolicons/react";
+
 
 
 
@@ -311,7 +310,7 @@ export function BrowseChatCard({
                                 className="pointer-events-auto flex size-10 items-center justify-center rounded-full bg-black text-white"
                                 onClick={copyLink}
                             >
-                                <Icon icon={Copy20Regular} className="icon-lg" />
+                                <Icon icon={Copy} className="icon-lg" />
                             </button>
                         ) : null}
                         {liveBusy ? (
@@ -323,7 +322,7 @@ export function BrowseChatCard({
                                     void commands.agentBrowseStop();
                                 }}
                             >
-                                <Icon icon={Dismiss20Regular} className="icon-lg" />
+                                <Icon icon={CloseSmall} className="icon-lg" />
                             </button>
                         ) : null}
                     </div>
@@ -348,7 +347,7 @@ export function BrowseChatCard({
                                         className="absolute bottom-2 left-2 z-20 inline-flex items-center gap-1 rounded-md bg-black/55 px-1.5 py-0.5 text-xs text-white"
                                         onClick={() => setConsoleOpen((open) => !open)}
                                     >
-                                        <Icon icon={WindowConsole20Regular} />
+                                        <Icon icon={Terminal} />
                                         Console
                                     </button>
                                 ) : null}
@@ -376,7 +375,7 @@ export function AgentControlBar() {
             <div className="flex h-8 shrink-0 items-center gap-2 border-b border-border-subtle bg-surface-2 px-2">
                 <span className="min-w-0 flex-1 truncate text-xs text-text-primary">The agent is controlling this tab</span>
                 <Button type="button" variant="ghost" size="icon" aria-label="Stop agent control" onClick={() => setConfirm(true)}>
-                    <Icon icon={Dismiss20Regular} />
+                    <Icon icon={CloseSmall} />
                 </Button>
             </div>
             <AlertDialog open={confirm} onOpenChange={setConfirm}>

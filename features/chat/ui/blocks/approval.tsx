@@ -1,7 +1,7 @@
 "use client";
 
-import { ArrowEnter20Filled } from "@fluentui/react-icons/headless/svg/arrow-enter";
-import { WindowConsole20Regular } from "@fluentui/react-icons/headless/svg/window-console";
+import { LogIn, Terminal } from "@coolicons/react";
+
 
 
 
@@ -83,7 +83,7 @@ export function ApprovalCard({
                     </Button>
                     <Button type="button" variant="default" size="sm" disabled={isProcessing} onClick={onAccept}>
                         {acceptLabel}
-                        <Icon icon={ArrowEnter20Filled} />
+                        <Icon icon={LogIn} />
                     </Button>
                 </div>
             </div>
@@ -138,7 +138,7 @@ export function ApprovalBar({
 }: ApprovalBarProps) {
     return (
         <ApprovalCard
-            icon={<Icon icon={WindowConsole20Regular} className="text-text-muted" />}
+            icon={<Icon icon={Terminal} className="text-text-muted" />}
             title={label}
             isProcessing={isProcessing}
             onSkip={onReject}

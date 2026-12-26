@@ -379,9 +379,9 @@ pub(super) fn provider_retry(
             || message.contains("no tool")
             || message.contains("finish_reason")
         {
-            "Model didn't respond — retrying"
+            "Model didn't respond, retrying"
         } else {
-            "Provider error — retrying"
+            "Provider error, retrying"
         };
         return Ok(ProviderRetry {
             delay_ms: if durable {

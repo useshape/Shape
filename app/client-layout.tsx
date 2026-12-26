@@ -1,32 +1,56 @@
 "use client";
 
 import React, { useEffect, useLayoutEffect } from "react";
+import dynamic from "next/dynamic";
 import { usePathname } from "next/navigation";
-import Main from "@/components/layout/main";
 import { useKeyboardShortcuts } from "@/lib/ui/shortcuts";
-import { Titlebar } from "@/features/agent/workbench";
 import { LoadingProvider } from "@/features/loading/context";
 import { NotificationProvider } from "@/components/ui/notification";
 import { GlobalContextMenu } from "@/core/providers/menu";
-import { ChatStreamProvider } from "@/features/chat/lib/chat-stream-store";
 import { initSettings } from "@/lib/settings";
-import { initGitHubAuth } from "@/lib/github/store";
-import { useShapeAuth } from "@/lib/cloud/store";
-import { LoginPromptDialog } from "@/features/agent/workbench/ui/login-prompt-dialog";
-import { CheckpointRestoreDialog } from "@/features/chat/ui/shell/checkpoint-restore-dialog";
-import { UpdateBootstrap } from "@/features/agent/workbench/update-bootstrap";
+import { hadShapeAuthSession, useShapeAuth } from "@/lib/cloud/store";
 import { installBenignErrorFilters } from "@/lib/editor/benign-errors";
 import { isMainTauriWindow, isTauriRuntime } from "@/lib/window/tauri-window";
 import { FilterProvider } from "@/features/git/ui/manager/filter-context";
 import { SuppressNativeTooltips } from "@/components/ui/suppress-native-tooltips";
-import { CommandPaletteBridge } from "@/features/agent/palette";
-import { cn } from "@/lib/utils";
 import Onboarding from "@/features/onboarding/ui/view";
-import { PromoCardHost } from "@/features/promo/host";
-import { DesignPreviewCaptureHost } from "@/features/chat/ui/design-capture";
 import { WebviewReconnect } from "@/components/layout/webview-reconnect";
 import { applyChromeDataset, useChromeKind } from "@/lib/ui/chrome-platform";
 import { useOverflowFade } from "@/components/ui/overflow-fade";
+
+const Main = dynamic(() => import("@/components/layout/main"), { ssr: false });
+const Titlebar = dynamic(
+    () => import("@/features/agent/workbench").then((mod) => mod.Titlebar),
+    { ssr: false },
+);
+const ChatStreamProvider = dynamic(
+    () => import("@/features/chat/lib/chat-stream-store").then((mod) => mod.ChatStreamProvider),
+    { ssr: false },
+);
+const LoginPromptDialog = dynamic(
+    () => import("@/features/agent/workbench/ui/login-prompt-dialog").then((mod) => mod.LoginPromptDialog),
+    { ssr: false },
+);
+const CheckpointRestoreDialog = dynamic(
+    () => import("@/features/chat/ui/shell/checkpoint-restore-dialog").then((mod) => mod.CheckpointRestoreDialog),
+    { ssr: false },
+);
+const UpdateBootstrap = dynamic(
+    () => import("@/features/agent/workbench/update-bootstrap").then((mod) => mod.UpdateBootstrap),
+    { ssr: false },
+);
+const CommandPaletteBridge = dynamic(
+    () => import("@/features/agent/palette").then((mod) => mod.CommandPaletteBridge),
+    { ssr: false },
+);
+const PromoCardHost = dynamic(
+    () => import("@/features/promo/host").then((mod) => mod.PromoCardHost),
+    { ssr: false },
+);
+const DesignPreviewCaptureHost = dynamic(
+    () => import("@/features/chat/ui/design-capture").then((mod) => mod.DesignPreviewCaptureHost),
+    { ssr: false },
+);
 
 function pathMatches(pathname: string | null, base: string) {
     if (!pathname) return false;
@@ -35,6 +59,7 @@ function pathMatches(pathname: string | null, base: string) {
 
 export default function ClientLayout({ children }: { children: React.ReactNode }) {
     const pathname = usePathname();
+    const auth = useShapeAuth();
     const chrome = useChromeKind();
     useOverflowFade();
     useLayoutEffect(() => {
@@ -50,18 +75,7 @@ export default function ClientLayout({ children }: { children: React.ReactNode }
     useEffect(() => {
         const bootstrap = async () => {
             void initSettings();
-            initGitHubAuth();
             void import("@/lib/cloud/store").then(({ initShapeAuth }) => initShapeAuth());
-
-            // MCP: sync user mcp.json so the agent sees tools without visiting Settings.
-            void (async () => {
-                try {
-                    const { syncActiveMcpServers } = await import("@/lib/mcp/registry");
-                    await syncActiveMcpServers();
-                } catch {
-                    /* ignore */
-                }
-            })();
 
             const isMain = !isTauriRuntime() || await isMainTauriWindow();
             if (!isMain) return;
@@ -76,6 +90,31 @@ export default function ClientLayout({ children }: { children: React.ReactNode }
 
         void bootstrap();
     }, []);
+
+    useEffect(() => {
+        if (!auth.loggedIn) return;
+        let cancelled = false;
+        void (async () => {
+            try {
+                const { initGitHubAuth } = await import("@/lib/github/store");
+                if (cancelled) return;
+                initGitHubAuth();
+
+                const isMain = !isTauriRuntime() || await isMainTauriWindow();
+                if (!isMain || cancelled) return;
+
+                const { syncActiveMcpServers } = await import("@/lib/mcp/registry");
+                if (cancelled) return;
+                await initSettings();
+                if (!cancelled) await syncActiveMcpServers();
+            } catch {
+                /* ignore */
+            }
+        })();
+        return () => {
+            cancelled = true;
+        };
+    }, [auth.loggedIn]);
 
     // Re-ensure benign error filters (idempotent; instrumentation-client runs earlier).
     useEffect(() => {
@@ -207,11 +246,15 @@ export default function ClientLayout({ children }: { children: React.ReactNode }
                             id="shape-popout"
                             className="relative flex h-screen w-full flex-col overflow-hidden bg-titlebar font-sans text-sm text-text-primary select-none"
                         >
-                            <Titlebar focus />
-                            <main className="min-h-0 flex-1 overflow-hidden bg-editor">
-                                {children}
-                            </main>
-                            <CommandPaletteBridge />
+                            <RequireShapeLogin>
+                                <>
+                                    <Titlebar focus />
+                                    <main className="min-h-0 flex-1 overflow-hidden bg-editor">
+                                        {children}
+                                    </main>
+                                    <CommandPaletteBridge />
+                                </>
+                            </RequireShapeLogin>
                             <div id="shape-overlays" />
                         </div>
                     </GlobalContextMenu>
@@ -224,11 +267,14 @@ export default function ClientLayout({ children }: { children: React.ReactNode }
         const windowTitle = isBranch ? "Git" : "Settings";
         const body = (
             <div id="shape-settings" className="relative flex h-screen w-full flex-col overflow-hidden bg-background font-sans text-sm text-text-primary select-none">
-                <Titlebar settings title={windowTitle} />
-                <main className="min-h-0 flex-1 overflow-hidden bg-background">
-                    {children}
-                </main>
-                <RequireShapeLogin />
+                <RequireShapeLogin>
+                    <>
+                        <Titlebar settings title={windowTitle} />
+                        <main className="min-h-0 flex-1 overflow-hidden bg-background">
+                            {children}
+                        </main>
+                    </>
+                </RequireShapeLogin>
                 <div id="shape-overlays" />
             </div>
         );
@@ -249,18 +295,30 @@ export default function ClientLayout({ children }: { children: React.ReactNode }
             <NotificationProvider>
                 <SuppressNativeTooltips />
                 <GlobalContextMenu>
-                    <ChatStreamProvider>
-                        <Content>{children}</Content>
-                    </ChatStreamProvider>
+                    <Content>{children}</Content>
                 </GlobalContextMenu>
             </NotificationProvider>
         </LoadingProvider>
     );
 }
 
-function RequireShapeLogin() {
+function RequireShapeLogin({ children }: { children: React.ReactNode }) {
     const auth = useShapeAuth();
-    if (auth.loggedIn || auth.isLoading) return null;
+    const hasAuthenticated = auth.loggedIn || hadShapeAuthSession();
+
+    if (auth.loggedIn || auth.isLoading) return children;
+    if (hasAuthenticated) {
+        return (
+            <>
+                <div className="absolute inset-0 invisible" aria-hidden="true">
+                    {children}
+                </div>
+                <div className="absolute inset-0 z-[80] bg-background">
+                    <Onboarding />
+                </div>
+            </>
+        );
+    }
     return (
         <div className="absolute inset-0 z-[80] bg-background">
             <Onboarding />
@@ -269,9 +327,38 @@ function RequireShapeLogin() {
 }
 
 function Content({ children }: { children: React.ReactNode }) {
-    useKeyboardShortcuts();
     const auth = useShapeAuth();
+    const hasAuthenticated = auth.loggedIn || hadShapeAuthSession();
     const needsLogin = !auth.loggedIn && !auth.isLoading;
+
+    if (needsLogin && !hasAuthenticated) {
+        return (
+            <div
+                id="shape-workbench"
+                className="relative flex h-full min-h-0 w-full flex-1 flex-col overflow-hidden bg-background select-none"
+            >
+                <Onboarding />
+                <WebviewReconnect />
+                <div id="shape-overlays" />
+            </div>
+        );
+    }
+
+    return (
+        <ChatStreamProvider>
+            <AuthenticatedContent needsLogin={needsLogin}>{children}</AuthenticatedContent>
+        </ChatStreamProvider>
+    );
+}
+
+function AuthenticatedContent({
+    children,
+    needsLogin,
+}: {
+    children: React.ReactNode;
+    needsLogin: boolean;
+}) {
+    useKeyboardShortcuts();
 
     return (
         <div
@@ -279,10 +366,8 @@ function Content({ children }: { children: React.ReactNode }) {
             className="relative flex h-full min-h-0 w-full flex-1 flex-col overflow-hidden bg-background select-none"
         >
             <div
-                className={cn(
-                    "relative z-10 flex min-h-0 w-full flex-1 flex-col",
-                    needsLogin && "invisible",
-                )}
+                className={`relative z-10 flex min-h-0 w-full flex-1 flex-col ${needsLogin ? "invisible" : ""}`}
+                aria-hidden={needsLogin}
             >
                 <Main>{children}</Main>
                 <LoginPromptDialog />

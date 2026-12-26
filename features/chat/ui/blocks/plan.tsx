@@ -1,5 +1,7 @@
 "use client";
 
+import { CalendarCheck } from "@coolicons/react";
+
 import React from "react";
 import { Icon } from "@/components/ui/icon";
 
@@ -11,7 +13,6 @@ import { displayPlanName, parsePlanMarkdown, type PlanPreview } from "@/lib/plan
 import { freezeActiveSteps } from "@/lib/chat/planning-block";
 import { Button } from "@/components/ui/button";
 import { ProgressTracker } from "./progress-tracker";
-import { CalendarCheckmark24Filled } from "@fluentui/react-icons";
 
 type PlanStep = {
     label: string;
@@ -155,7 +156,7 @@ export function PlanSavedBlock({
                 className="flex min-w-0 flex-1 items-center gap-2 text-left"
             >
                 <span className="flex size-4 shrink-0 items-center justify-center text-text-muted">
-                    <Icon icon={CalendarCheckmark24Filled} className="icon-sm" />
+                    <Icon icon={CalendarCheck} className="icon-sm" />
                 </span>
                 <span className="min-w-0 flex-1 truncate text-sm text-text-secondary">
                     {displayTitle}

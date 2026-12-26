@@ -1,10 +1,7 @@
 "use client";
 
-import { Camera20Filled } from "@fluentui/react-icons/headless/svg/camera";
-import { Code20Regular } from "@fluentui/react-icons/headless/svg/code";
-import { Dismiss20Regular } from "@fluentui/react-icons/headless/svg/dismiss";
-import { Options20Regular } from "@fluentui/react-icons/headless/svg/options";
-import { WindowConsole20Regular } from "@fluentui/react-icons/headless/svg/window-console";
+import { Camera, Code, CloseSmall, MoreHorizontal, Terminal } from "@coolicons/react";
+
 
 
 
@@ -192,10 +189,10 @@ function useObjectUrl(file: File | null, dataUrl?: string): string | null {
 }
 
 const KIND_ICON: Record<Exclude<AttachmentKind, "file">, IconGlyph> = {
-    image: Camera20Filled,
-    audio: Options20Regular,
-    terminal: WindowConsole20Regular,
-    code: Code20Regular,
+    image: Camera,
+    audio: MoreHorizontal,
+    terminal: Terminal,
+    code: Code,
 };
 
 function FileSkeletonIcon() {
@@ -223,7 +220,7 @@ function RemoveButton({ name, onRemove }: { name: string; onRemove: () => void }
                 onClick={onRemove}
                 className="absolute -right-1.5 -top-1.5 z-10 flex size-5 items-center justify-center rounded-full bg-surface-1 text-text-secondary opacity-0 shadow-sm hover:text-text-primary group-hover:opacity-100"
             >
-                <Icon icon={Dismiss20Regular} />
+                <Icon icon={CloseSmall} />
             </button>
         </Tooltip>
     );

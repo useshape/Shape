@@ -1,5 +1,7 @@
 "use client";
 
+import { Plus, Reload, CloseSmall, File, Folder, MoreHorizontal } from "@coolicons/react";
+
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useProjectState } from "@/lib/backend/project-state";
 import { addSkill, listSkills, removeSkill, subscribeSkills, type Skill } from "@/lib/chat/skills";
@@ -20,12 +22,6 @@ import {
 } from "@/lib/chat/skill-folders";
 import { displaySkillPath } from "@/lib/chat/skill-paths";
 import { SettingActionRow, SettingCard, SettingRow, SettingSection } from "../shared/controls";
-import { Add20Regular } from "@fluentui/react-icons/headless/svg/add";
-import { ArrowSync20Regular } from "@fluentui/react-icons/headless/svg/arrow-sync";
-import { Dismiss20Regular } from "@fluentui/react-icons/headless/svg/dismiss";
-import { Document20Regular } from "@fluentui/react-icons/headless/svg/document";
-import { Folder20Regular } from "@fluentui/react-icons/headless/svg/folder";
-import { MoreHorizontal20Regular } from "@fluentui/react-icons/headless/svg/more-horizontal";
 import { Icon } from "@/components/ui/icon";
 import { Button } from "@/components/ui/button";
 import {
@@ -120,14 +116,14 @@ export function SkillsSettings() {
                 {skills.length > 0 && skills.map((skill) => (
                     <SettingRow
                         key={skill.id}
-                        icon={Document20Regular}
+                        icon={File}
                         title={skill.name}
                         description={"@skill:" + skill.id}
                     >
                         <DropdownMenu>
                             <DropdownMenuTrigger asChild>
                                 <Button variant="ghost" size="icon" className="size-7" aria-label={"Skill actions for " + skill.name}>
-                                    <Icon icon={MoreHorizontal20Regular} />
+                                    <Icon icon={MoreHorizontal} />
                                 </Button>
                             </DropdownMenuTrigger>
                             <DropdownMenuContent align="end">
@@ -141,7 +137,7 @@ export function SkillsSettings() {
                 {folders.map((folder) => (
                     <SettingRow
                         key={folder}
-                        icon={Folder20Regular}
+                        icon={Folder}
                         title={displaySkillPath(folder, projectPath, homeDir)}
                         description="Skills folder · scanned for SKILL.md files"
                     >
@@ -152,7 +148,7 @@ export function SkillsSettings() {
                             aria-label={"Stop scanning " + folder}
                             onClick={() => setFolders(removeCustomSkillFolder(folder))}
                         >
-                            <Icon icon={Dismiss20Regular} />
+                            <Icon icon={CloseSmall} />
                         </Button>
                     </SettingRow>
                 ))}
@@ -166,7 +162,7 @@ export function SkillsSettings() {
                         disabled={busy}
                         onClick={() => void refreshSkillIndex()}
                     >
-                        <Icon icon={ArrowSync20Regular} className={cn(busy && "animate-spin")} />
+                        <Icon icon={Reload} className={cn(busy && "animate-spin")} />
                     </Button>
                 </div>
                 {error && !busy ? (
@@ -183,7 +179,7 @@ export function SkillsSettings() {
                 ) : rows.map((d) => (
                     <SettingRow
                         key={d.relPath}
-                        icon={Document20Regular}
+                        icon={File}
                         title={d.name}
                         description={rowDescription(d)}
                     >
@@ -204,7 +200,7 @@ export function SkillsSettings() {
                                 aria-label={"Dismiss " + d.name}
                                 onClick={() => dismissSkillRow(d)}
                             >
-                                <Icon icon={Dismiss20Regular} />
+                                <Icon icon={CloseSmall} />
                             </Button>
                         </div>
                     </SettingRow>
@@ -212,15 +208,15 @@ export function SkillsSettings() {
                 {dismissedCount > 0 && (
                     <SettingActionRow
                         title={`Restore ${dismissedCount} dismissed`}
-                        icon={ArrowSync20Regular}
+                        icon={Reload}
                         onClick={() => {
                             restoreDismissedFiles(projectPath ?? "");
                             void refreshSkillIndex();
                         }}
                     />
                 )}
-                <SettingActionRow title="Add skill folder" icon={Folder20Regular} onClick={() => void pickFolder()} />
-                <SettingActionRow title="Add skill" icon={Add20Regular} onClick={() => inputRef.current?.click()} />
+                <SettingActionRow title="Add skill folder" icon={Folder} onClick={() => void pickFolder()} />
+                <SettingActionRow title="Add skill" icon={Plus} onClick={() => inputRef.current?.click()} />
             </SettingCard>
         </SettingSection>
     );

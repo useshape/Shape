@@ -1,20 +1,18 @@
 "use client";
 
+import { PanelRight } from "@coolicons/react";
+
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { PanelRight20Filled } from "@fluentui/react-icons/headless/svg/panel-right";
+import dynamic from "next/dynamic";
 import { Icon } from "@/components/ui/icon";
 import { ChromeIconButton } from "@/features/agent/chrome";
 import { WindowControlsSpacer } from "@/features/agent/workbench/titlebar/ui/window-controls";
 import { useChromeKind } from "@/lib/ui/chrome-platform";
 import { useProjectState } from "@/lib/backend";
 import { EditorViewProvider, EditorSplitProvider } from "@/core/providers/editor";
-import { PlanTabView } from "./plan-tab";
-import { TaskPanel } from "./task-panel";
-import { ChangesRail } from "./changes-rail";
 import { getReviewSnapshot, subscribeReview } from "./review-store";
-import { FileEditor } from "./editor";
 import { FileTree } from "./tree";
-import { commitFileDiffTabId, SingleFileDiffEditor, type FileDiffTabInfo } from "./file-diff";
+import type { FileDiffTabInfo } from "./file-diff";
 import { isBrowserTab } from "@/lib/window/browser-tab";
 import { NewWorkspaceTabButton, WorkspaceTabs } from "./tabs";
 import { FileBar } from "./file-bar";
@@ -28,11 +26,21 @@ const SIDEBAR_SURFACE = {
 } as CSSProperties;
 import {
     DEFAULT_TABS,
+    commitFileDiffTabId,
     fileDisplayName,
     uid,
     type TabKind,
     type WorkspaceTab,
 } from "./model";
+
+const PlanTabView = dynamic(() => import("./plan-tab").then((mod) => mod.PlanTabView), { ssr: false });
+const TaskPanel = dynamic(() => import("./task-panel").then((mod) => mod.TaskPanel), { ssr: false });
+const ChangesRail = dynamic(() => import("./changes-rail").then((mod) => mod.ChangesRail), { ssr: false });
+const FileEditor = dynamic(() => import("./editor").then((mod) => mod.FileEditor), { ssr: false });
+const SingleFileDiffEditor = dynamic(
+    () => import("./file-diff").then((mod) => mod.SingleFileDiffEditor),
+    { ssr: false },
+);
 
 export function AgentWorkspace({
     projectPath,
@@ -297,27 +305,36 @@ export function AgentWorkspace({
 
     return (
         <aside className="relative z-10 flex h-full w-full min-w-0 flex-col overflow-hidden">
-            <div className="flex h-titlebar shrink-0 items-center gap-1.5 px-2">
-                <WorkspaceTabs
-                    dock
-                    className="min-w-0 flex-1"
-                    tabs={tabs}
-                    activeId={active?.id ?? ""}
-                    query={barQuery}
-                    onQuery={setBarQuery}
-                    onSelect={(id) => {
-                        activeIdRef.current = id;
-                        setActiveId(id);
-                    }}
-                    onClose={closeTab}
-                    onNew={(kind) => addTab(kind, { expand: true })}
-                    onReorder={(next) => commitTabs(next, activeIdRef.current)}
-                />
-                <div className="ml-auto flex h-10 shrink-0 items-center rounded-full border border-border/20 bg-surface-5 p-1">
-                    <NewWorkspaceTabButton onNew={(kind) => addTab(kind, { expand: true })} />
+            <div className="flex h-titlebar shrink-0 items-center gap-1 border-b border-border/50 px-2 pt-1">
+                {tabs.length === 0 ? (
+                    <>
+                        <NewWorkspaceTabButton onNew={(kind) => addTab(kind, { expand: true })} />
+                        <input
+                            value={barQuery}
+                            onChange={(event) => setBarQuery(event.target.value)}
+                            placeholder="Search"
+                            aria-label="Search"
+                            className="h-8 min-w-0 flex-1 rounded-md bg-transparent px-2 text-sm text-text-primary outline-none placeholder:text-text-muted"
+                        />
+                    </>
+                ) : (
+                    <WorkspaceTabs
+                        className="min-w-0 flex-1"
+                        tabs={tabs}
+                        activeId={active?.id ?? ""}
+                        onSelect={(id) => {
+                            activeIdRef.current = id;
+                            setActiveId(id);
+                        }}
+                        onClose={closeTab}
+                        onNew={(kind) => addTab(kind, { expand: true })}
+                        onReorder={(next) => commitTabs(next, activeIdRef.current)}
+                    />
+                )}
+                <div className="ml-auto flex h-8 shrink-0 items-center">
                     {onToggle ? (
                         <ChromeIconButton plain label="Hide panel" onClick={onToggle}>
-                            <Icon icon={PanelRight20Filled} />
+                            <Icon icon={PanelRight} />
                         </ChromeIconButton>
                     ) : null}
                 </div>

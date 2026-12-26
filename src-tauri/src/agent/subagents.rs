@@ -728,11 +728,14 @@ async fn run_thread_inner(
     if spawn_depth(Some(&id)) >= 2 || is_thread_id(&parent_id) {
         schema::strip_spawn_subagent(&mut tools);
     }
+    let parent_policy = agent_state.turn_policy_for(Some(&parent_id));
+    schema::strip_disabled_tools(&mut tools, &parent_policy.disabled_tools);
 
     let system = format!(
-        "{}\n\n{}You are named \"{title}\" (id {id}).",
+        "{}\n\n{}\n\n{}\n\nYou are named \"{title}\" (id {id}).",
         prompts::SUBAGENT_MD.trim(),
-        prompts::family_prompt(family),
+        prompts::family_prompt(family).trim(),
+        prompts::response_detail_instruction(parent_policy.response_detail),
     );
     let user = format!("{task}\n\n<isolation>\n{}\n</isolation>", checkout.note);
 
@@ -1028,6 +1031,23 @@ pub fn message_thread(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::agent::models::{AgentState, ResponseDetail, TurnPolicy};
+
+    #[test]
+    fn spawned_thread_policy_keeps_parent_response_detail() {
+        let agent = AgentState::new();
+        let policy = TurnPolicy {
+            response_detail: ResponseDetail::Detailed,
+            ..TurnPolicy::default()
+        };
+        agent.set_turn_policy_for("parent", policy.clone());
+        agent.set_turn_policy_for("child", agent.turn_policy_for(Some("parent")));
+
+        assert_eq!(
+            agent.turn_policy_for(Some("child")).response_detail,
+            ResponseDetail::Detailed
+        );
+    }
 
     #[test]
     fn empty_allowlist_is_auto_even_if_opus_requested() {

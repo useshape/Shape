@@ -1,6 +1,7 @@
 "use client";
 
-import { ChevronDown20Regular } from "@fluentui/react-icons/headless/svg/chevron-down";
+import { ChevronDown } from "@coolicons/react";
+
 import React, { useRef } from "react";
 import { Icon, type IconGlyph } from "@/components/ui/icon";
 import { cn } from "@/lib/utils";
@@ -199,7 +200,7 @@ export function SettingSelect<T extends string>({
                     className={cn(SETTING_CONTROL_BTN, className)}
                 >
                     <span className="truncate">{label}</span>
-                    <Icon icon={ChevronDown20Regular} className="shrink-0 text-text-muted" />
+                    <Icon icon={ChevronDown} className="shrink-0 text-text-muted" />
                 </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start" className="min-w-[180px]">
@@ -394,7 +395,7 @@ export function SettingMultiSelect({
                     className={cn("h-8 min-w-[200px] max-w-[280px] justify-between gap-2 border border-border bg-panel-hover px-3 font-normal text-text-primary hover:bg-white/12 [[data-theme=light]_&]:bg-black/6 [[data-theme=light]_&]:hover:bg-black/10", className)}
                 >
                     <span className="truncate">{summary}</span>
-                    <Icon icon={ChevronDown20Regular} className="shrink-0 text-text-muted" />
+                    <Icon icon={ChevronDown} className="shrink-0 text-text-muted" />
                 </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start" className="min-w-[200px]">

@@ -95,6 +95,9 @@ export async function shapeApiFetch<T>(
     res = await fetch(`${SHAPE_API_BASE}/api${path}`, {
       ...init,
       headers,
+      // Account and catalog reads must not reuse a previous user's HTTP cache
+      // entry after switching accounts. Callers can still override this.
+      cache: init.cache ?? "no-store",
     });
   } catch {
     throw new ShapeApiError(

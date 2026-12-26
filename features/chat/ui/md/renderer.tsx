@@ -23,7 +23,6 @@ import { BrowseChatCard } from '../blocks/browse-frame';
 import { GeneratingMediaFrame } from '../blocks/border-glow';
 import { PlaceMap, ShownImages } from '../blocks/place-map';
 import { InsightCard } from '../blocks/chart';
-import { parseQuestionsPayload, QuestionsCard, type AgentQuestion, type QuestionAnswers } from '../blocks/questions';
 import { hostnameOf } from '@/lib/ui/favicon';
 
 
@@ -31,8 +30,8 @@ import { hostnameFromUrl, parseCardJson, decodeXml, dedupeTerminalChunks } from 
 export { hostnameFromUrl, parseCardJson, decodeXml, dedupeTerminalChunks };
 import type { Chunk } from "./renderer-chunk";
 export type { Chunk };
-import { parseMessageContent } from "./renderer-parse";
-export { parseMessageContent };
+import { parseMessageContent, parseMessageForChat } from "./renderer-parse";
+export { parseMessageContent, parseMessageForChat };
 import { mergeAdjacentTextChunks, parseWebResults, extractWebSearchResults, buildSegments, isSelfTalk, talkProse, TALK_SKIP } from "./renderer-segments";
 export { mergeAdjacentTextChunks, parseWebResults, extractWebSearchResults, buildSegments, isSelfTalk, talkProse, TALK_SKIP };
 import type { WebSearchResultItem, Segment } from "./renderer-segments";
@@ -41,8 +40,10 @@ export function MessageRenderer({
     content,
     isGenerating,
     activityLabel,
+    statusText,
     isFileEditResolved,
     durationMs,
+    startedAt,
     skipSubagentSync = false,
     surface = "code",
     talkName = "Shape",
@@ -51,8 +52,10 @@ export function MessageRenderer({
     content: string;
     isGenerating?: boolean;
     activityLabel?: string | null;
+    statusText?: string | null;
     isFileEditResolved?: (file: string, replacement?: string) => boolean;
     durationMs?: number;
+    startedAt?: number;
     skipSubagentSync?: boolean;
     surface?: "code" | "talk";
     talkName?: string;
@@ -70,7 +73,14 @@ export function MessageRenderer({
     }, [chunks, isGenerating, skipSubagentSync, conversationId]);
 
     const contentChunks = useMemo(() => {
-        const merged = mergeAdjacentTextChunks(chunks);
+        const mentioned = chunks.map((chunk) => {
+            if (chunk.type !== "subagent_ref") return chunk;
+            const id = chunk.file || "";
+            if (!id) return chunk;
+            const name = (chunk.query || "Agent").replace(/[\[\]]/g, "");
+            return { type: "text" as const, content: `[${name}](agent:${id})`, isGenerating: chunk.isGenerating };
+        });
+        const merged = mergeAdjacentTextChunks(mentioned);
         // A running persona review is superseded by the final block with the same id.
         return merged.filter(
             (c, i) =>
@@ -124,7 +134,6 @@ export function MessageRenderer({
                     && b.commandStatus === 'pending',
             ),
         )
-        || contentChunks.some((b) => b.type === 'question' && b.commandStatus === 'pending')
         || contentChunks.some((b) => b.type === 'design_previews' && b.commandStatus === 'pending');
     const mediaOnly =
         !!isGenerating
@@ -162,13 +171,15 @@ export function MessageRenderer({
     })();
     const approvalPhrase = !hasPendingApproval
         ? null
-        : contentChunks.some((b) => b.type === 'question' && b.commandStatus === 'pending')
-          ? "Waiting for your answers"
-          : contentChunks.some((b) => b.type === 'design_previews' && b.commandStatus === 'pending')
+        : contentChunks.some((b) => b.type === 'design_previews' && b.commandStatus === 'pending')
             ? "Waiting for you to pick a design"
             : "Waiting for approval";
     const liveLabel = activityLabel?.trim() || "";
-    const statusPhrase = approvalPhrase ?? pendingMedia ?? pinnedActivityLabel(liveLabel);
+    const statusPhrase =
+        approvalPhrase
+        ?? pendingMedia
+        ?? pinnedActivityLabel(liveLabel);
+    const visibleStatusText = approvalPhrase || pendingMedia ? null : statusText;
 
     // Text keys follow prose order, not the segment index. A tool block
     // inserted ahead of an existing paragraph must not remount it — a remount
@@ -426,17 +437,7 @@ export function MessageRenderer({
             return null;
         }
         if (chunk.type === 'question') {
-            const questions = chunk.questions || [];
-            if (questions.length === 0) return null;
-            return (
-                <QuestionsCard
-                    key={`ask-${chunk.commandId || index}`}
-                    askId={chunk.commandId}
-                    status={chunk.commandStatus}
-                    questions={questions}
-                    answers={chunk.answers}
-                />
-            );
+            return null;
         }
         return null;
     });
@@ -446,7 +447,13 @@ export function MessageRenderer({
             {renderedSegments}
             {showStatusLine ? (
                 <div className="mt-1">
-                    <GeneratingIndicator label={statusPhrase ?? undefined} browsing={browseHost} />
+                    <GeneratingIndicator
+                        label={statusPhrase ?? undefined}
+                        statusText={visibleStatusText}
+                        browsing={browseHost}
+                        showTimer
+                        startedAt={startedAt}
+                    />
                 </div>
             ) : null}
         </div>

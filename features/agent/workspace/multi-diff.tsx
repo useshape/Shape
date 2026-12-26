@@ -1,7 +1,7 @@
 "use client";
 
-import { ArrowUndo20Regular } from "@fluentui/react-icons/headless/svg/arrow-undo";
-import { LayoutColumnTwo20Regular } from "@fluentui/react-icons/headless/svg/layout-column-two";
+import { Undo, Columns } from "@coolicons/react";
+
 
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -180,7 +180,7 @@ function LazyFileDiff({
                     aria-label="Restore"
                     title="Restore"
                 >
-                    <Icon icon={ArrowUndo20Regular} />
+                    <Icon icon={Undo} />
                 </Button>
             </div>
 
@@ -334,7 +334,7 @@ export function MultiDiffEditor({
                     aria-label="Toggle split"
                     title={split ? "Unified" : "Side by side"}
                 >
-                    <Icon icon={LayoutColumnTwo20Regular} />
+                    <Icon icon={Columns} />
                 </Button>
                 <Button
                     type="button"

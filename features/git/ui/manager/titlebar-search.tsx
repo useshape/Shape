@@ -1,6 +1,7 @@
 "use client";
 
-import { Search20Regular } from "@fluentui/react-icons/headless/svg/search";
+import { Search } from "@coolicons/react";
+
 
 
 import { useEffect, useRef, useState } from "react";
@@ -51,7 +52,7 @@ export function TitlebarSearch() {
                 aria-label={placeholder}
                 onClick={() => setExpanded(true)}
             >
-                <Icon icon={Search20Regular} className="text-input-placeholder" />
+                <Icon icon={Search} className="text-input-placeholder" />
             </button>
         );
     }

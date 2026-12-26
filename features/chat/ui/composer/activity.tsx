@@ -1,6 +1,7 @@
 "use client";
 
-import { Checkmark20Regular } from "@fluentui/react-icons/headless/svg/checkmark";
+import { Check } from "@coolicons/react";
+
 import React from "react";
 import { Icon } from "@/components/ui/icon";
 import { cn } from "@/lib/utils";
@@ -82,7 +83,7 @@ function TaskMark({ status }: { status: ComposerTaskItem["status"] }) {
     if (status === "done") {
         return (
             <span className="flex size-4 shrink-0 items-center justify-center">
-                <Icon icon={Checkmark20Regular} className="icon-sm text-success" />
+                <Icon icon={Check} className="icon-sm text-success" />
             </span>
         );
     }

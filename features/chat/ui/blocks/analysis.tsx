@@ -1,8 +1,7 @@
 "use client";
 
-import { ChevronDown20Regular } from "@fluentui/react-icons/headless/svg/chevron-down";
-import { Document20Regular } from "@fluentui/react-icons/headless/svg/document";
-import { Folder20Filled } from "@fluentui/react-icons/headless/svg/folder";
+import { ChevronDown, File, Folder } from "@coolicons/react";
+
 
 
 
@@ -37,7 +36,7 @@ export function CodebaseAnalysis({ items, isActive }: { items: AnalysisItem[]; i
                 className="flex items-center gap-2 py-1.5 text-xs text-text-muted hover:text-text-primary transition-colors group w-full text-left"
             >
                 <Icon
-                    icon={ChevronDown20Regular}
+                    icon={ChevronDown}
                     className={cn(
                         "text-text-muted transition-transform duration-[var(--transition-fast)]",
                         !isOpen && "-rotate-90"

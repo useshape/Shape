@@ -425,7 +425,7 @@ fn strip_tool_markup_for_api(content: &str) -> String {
         "<cat>", "</cat>", "<ls>", "</ls>", "<edit>", "</edit>",
         "<status>", "</status>", "<tool_result>", "</tool_result>",
         "<search_result", "<inspect_runtime", "<terminal_command", "</terminal_command>",
-        "<chat_renamed", "<forked_from",
+        "<chat_renamed", "<forked_from", "<turn_stopped",
         "<questions", "</questions>", "<question", "</question>",
     ];
     let mut out = strip_think_blocks(&content);

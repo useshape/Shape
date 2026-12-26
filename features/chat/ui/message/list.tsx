@@ -3,12 +3,15 @@
 import { useCallback, useLayoutEffect, useRef, useState, type RefObject, ReactNode } from "react";
 import { ChatMessageItem } from "./item";
 import type { ChatMessage } from "@/lib/backend";
+import { cn } from "@/lib/utils";
+import { chatDayKey, formatChatStamp } from "@/lib/ui/timestamp";
 
 export function ChatMessageList({
     messageGroups,
     messages,
     isLoading,
     activityLabel,
+    statusText,
     messagesEndRef,
     onRedo,
     onRestore,
@@ -20,11 +23,13 @@ export function ChatMessageList({
     talkMark = null,
     talkName = "Shape",
     conversationId,
+    footer = null,
 }: {
     messageGroups: { msg: ChatMessage; msgIdx: number }[][];
     messages: ChatMessage[];
     isLoading: boolean;
     activityLabel: string | null;
+    statusText?: string | null;
     messagesEndRef: RefObject<HTMLDivElement | null>;
     onRedo: (msgIdx: number) => void;
     onRestore: (msgIdx: number) => void;
@@ -39,6 +44,7 @@ export function ChatMessageList({
     talkMark?: { shape: "circle" | "square" | "triangle" | "cloud"; color: string } | null;
     talkName?: string;
     conversationId?: string | null;
+    footer?: ReactNode;
 }) {
     const redoRef = useRef(onRedo);
     const restoreRef = useRef(onRestore);
@@ -85,12 +91,24 @@ export function ChatMessageList({
             ) : (
                 <>
                     {visible.map((group, groupIdx) => {
+                        const absoluteIdx = count > shown ? count - shown + groupIdx : groupIdx;
+                        const stamp = group[0]?.msg.timestamp;
+                        const prevStamp = absoluteIdx > 0 ? messageGroups[absoluteIdx - 1]?.[0]?.msg.timestamp : undefined;
+                        const showDate = Boolean(stamp) && (absoluteIdx === 0 || (prevStamp != null && chatDayKey(stamp!) !== chatDayKey(prevStamp)));
                         return (
                         <div
                             key={`turn-${group[0]?.msg.timestamp ?? groupIdx}`}
                             data-chat-turn={groupIdx}
-                            className="relative mb-3 flex flex-col gap-2 overflow-visible scroll-mt-4 first:mt-2 last:mb-10 [content-visibility:auto] [contain-intrinsic-size:auto_96px] last:[content-visibility:visible]"
+                            className={cn(
+                                "relative mb-3 flex flex-col gap-2 overflow-visible scroll-mt-4 first:mt-2 [content-visibility:auto] [contain-intrinsic-size:auto_96px] last:[content-visibility:visible]",
+                                footer ? "last:mb-2" : "last:mb-10",
+                            )}
                         >
+                            {showDate ? (
+                                <div className="flex justify-center py-2 text-xs text-text-muted">
+                                    {formatChatStamp(stamp!)}
+                                </div>
+                            ) : null}
                             {group.map(({ msg, msgIdx }) => {
                                 const isGen =
                                     isLoading
@@ -110,6 +128,7 @@ export function ChatMessageList({
                                             model={msg.model}
                                             isGenerating={isGen}
                                             activityLabel={isGen ? activityLabel : null}
+                                            statusText={isGen ? statusText : null}
                                             index={msgIdx}
                                             onRedo={redo}
                                             onRestore={restore}
@@ -129,6 +148,7 @@ export function ChatMessageList({
                     })}
                 </>
             )}
+            {footer}
             <div ref={messagesEndRef} className="h-28 shrink-0" aria-hidden />
         </div>
     );

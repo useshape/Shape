@@ -1,7 +1,7 @@
 "use client";
 
-import { MoreHorizontal20Regular } from "@fluentui/react-icons/headless/svg/more-horizontal";
-import { TaskListSquareLtr20Regular } from "@fluentui/react-icons/headless/svg/task-list-square-ltr";
+import { MoreHorizontal, ListCheck } from "@coolicons/react";
+
 
 
 import React from "react";
@@ -104,7 +104,7 @@ export function PlanEditorHeader({
     return (
         <div className="flex w-full shrink-0 items-center justify-between gap-3 border-b border-border-subtle bg-editor px-3 min-h-[36px]">
             <div className="flex min-w-0 items-center gap-2 text-sm">
-                <Icon icon={TaskListSquareLtr20Regular} className="shrink-0 text-text-muted" />
+                <Icon icon={ListCheck} className="shrink-0 text-text-muted" />
                 <span className="truncate text-text-primary">{title}</span>
             </div>
             <div className="flex shrink-0 items-center gap-1">
@@ -131,7 +131,7 @@ export function PlanEditorHeader({
                                 className="size-7 text-text-muted"
                                 aria-label="Plan options"
                             >
-                                <Icon icon={MoreHorizontal20Regular} />
+                                <Icon icon={MoreHorizontal} />
                             </Button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end" className="min-w-[160px]">

@@ -1,10 +1,8 @@
 "use client";
 
-import { Bot20Regular } from "@fluentui/react-icons/headless/svg/bot";
-import { ChevronDown20Regular } from "@fluentui/react-icons/headless/svg/chevron-down";
+import { ChevronDown, Robot } from "@coolicons/react";
 
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
-import { Icon } from "@/components/ui/icon";
 import { cn } from "@/lib/utils";
 import {
     getSubagents,
@@ -41,22 +39,21 @@ export function AgentTabsChip() {
                 type="button"
                 onClick={() => setOpen((v) => !v)}
                 className={cn(
-                    "inline-flex w-fit max-w-full items-center gap-1.5 rounded-lg px-2 py-1",
+                    "inline-flex w-fit max-w-full items-center gap-1.5 px-2 py-1",
                     "text-sm font-normal text-text-secondary",
                     "hover:bg-panel-hover hover:text-text-primary",
                     "transition-colors duration-[var(--transition-fast)] ease-[var(--ease-out)]",
                 )}
             >
-                <Icon icon={Bot20Regular} className="text-text-muted" />
+                <Robot size={16} className="text-text-muted" />
                 <span>Agent tabs</span>
                 <span className="tabular-nums text-text-muted">{count}</span>
-                <Icon
-                    icon={ChevronDown20Regular}
+                <ChevronDown
+                    size={14}
                     className={cn(
                         "text-text-muted transition-transform duration-200",
                         open && "rotate-180",
                     )}
-                    style={{ ["--icon-size" as string]: "14px" }}
                 />
             </button>
             {open ? (
@@ -69,7 +66,7 @@ export function AgentTabsChip() {
                                 openSubagent(card.id);
                                 setOpen(false);
                             }}
-                            className="flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-1 text-left text-sm font-normal text-text-secondary hover:bg-panel-hover hover:text-text-primary"
+                            className="flex w-full min-w-0 items-center gap-2 px-2 py-1 text-left text-sm font-normal text-text-secondary hover:bg-panel-hover hover:text-text-primary"
                         >
                             <span className="min-w-0 flex-1 truncate">{card.title}</span>
                         </button>

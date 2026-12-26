@@ -617,7 +617,7 @@ pub(super) fn stop_subagent() -> Value {
 pub(super) fn report_progress() -> Value {
     tool(
         "report_progress",
-        "Share a short milestone in chat and keep working. Reference helpers as [Name](agent:thread-id).",
+        "Share a short plain milestone in chat and keep working. One sentence. Name helpers in plain words. No brackets, markdown links, or dashes.",
         json!({
             "type": "object",
             "properties": {"message": {"type": "string", "maxLength": 480}},

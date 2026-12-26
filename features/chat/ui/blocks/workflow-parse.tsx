@@ -1,7 +1,7 @@
 "use client";
 
-import { Globe20Filled } from "@fluentui/react-icons/headless/svg/globe";
-import { Search20Regular } from "@fluentui/react-icons/headless/svg/search";
+import { Globe, Search } from "@coolicons/react";
+
 
 import React from "react";
 import { Icon } from "@/components/ui/icon";
@@ -33,7 +33,6 @@ export const WORKFLOW_CHUNK_TYPES = new Set<Chunk["type"]>([
     "think", "thought", "run", "tool_result", "edit", "edit_pending", "terminal_command", "git_operation",
     "plugin_call",
     "subagent",
-    "subagent_ref",
     "re_view",
 ]);
 

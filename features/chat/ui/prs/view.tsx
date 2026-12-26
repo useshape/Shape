@@ -1,10 +1,7 @@
 "use client";
 
-import { ArrowLeft20Regular } from "@fluentui/react-icons/headless/svg/arrow-left";
-import { ArrowSortDown20Regular } from "@fluentui/react-icons/headless/svg/arrow-sort-down";
-import { ArrowSync20Filled } from "@fluentui/react-icons/headless/svg/arrow-sync";
-import { Checkmark20Regular } from "@fluentui/react-icons/headless/svg/checkmark";
-import { Filter20Regular } from "@fluentui/react-icons/headless/svg/filter";
+import { ArrowLeft, ArrowDownUp, Reload, Check, Filter } from "@coolicons/react";
+
 
 
 
@@ -348,7 +345,7 @@ export function PullRequestsPanel({ pane = "full" }: { pane?: "list" | "detail" 
                             onClick={() => selectPr(null)}
                             className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-md text-text-muted hover:bg-panel-hover hover:text-text-primary"
                         >
-                            <Icon icon={ArrowLeft20Regular} />
+                            <Icon icon={ArrowLeft} />
                         </button>
                     ) : null}
                     <div className="min-w-0 flex-1">
@@ -444,7 +441,7 @@ export function PullRequestsPanel({ pane = "full" }: { pane?: "list" | "detail" 
                             aria-label="Sort"
                             className="flex size-7 items-center justify-center rounded-md text-text-muted hover:bg-panel-hover hover:text-text-primary"
                         >
-                            <Icon icon={ArrowSortDown20Regular} />
+                            <Icon icon={ArrowDownUp} />
                         </button>
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="end" className="min-w-36">
@@ -459,13 +456,13 @@ export function PullRequestsPanel({ pane = "full" }: { pane?: "list" | "detail" 
                             aria-label="Filters"
                             className="flex size-7 items-center justify-center rounded-md text-text-muted hover:bg-panel-hover hover:text-text-primary"
                         >
-                            <Icon icon={Filter20Regular} />
+                            <Icon icon={Filter} />
                         </button>
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="end" className="min-w-32">
                         {(["open", "closed", "all"] as const).map((value) => (
                             <DropdownMenuItem key={value} onClick={() => setState(value)}>
-                                {state === value ? <Icon icon={Checkmark20Regular} /> : <span className="size-4" />}
+                                {state === value ? <Icon icon={Check} /> : <span className="size-4" />}
                                 <span className="capitalize">{value}</span>
                             </DropdownMenuItem>
                         ))}
@@ -477,7 +474,7 @@ export function PullRequestsPanel({ pane = "full" }: { pane?: "list" | "detail" 
                     onClick={() => void load()}
                     className="flex size-7 items-center justify-center rounded-md text-text-muted hover:bg-panel-hover hover:text-text-primary"
                 >
-                    <Icon icon={ArrowSync20Filled} />
+                    <Icon icon={Reload} />
                 </button>
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-4">

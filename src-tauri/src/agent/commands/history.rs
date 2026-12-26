@@ -617,6 +617,41 @@ pub(crate) fn rewrite_subagent_ref_status(content: &str, thread_id: &str, status
     out
 }
 
+pub fn mark_turn_stopped(content: &mut String) {
+    if content.contains("<turn_stopped") {
+        return;
+    }
+    if !content.is_empty() && !content.ends_with('\n') {
+        content.push('\n');
+    }
+    content.push_str("<turn_stopped/>");
+}
+
+/// Persist a stop marker on the last assistant turn so a refresh can still
+/// show that the agent never finished responding.
+pub fn mark_last_assistant_stopped(hist: &mut Vec<ChatMessage>) {
+    if let Some(last) = hist.last_mut() {
+        if last.role == "assistant" {
+            mark_turn_stopped(&mut last.content);
+            return;
+        }
+        if last.role != "user" {
+            return;
+        }
+    } else {
+        return;
+    }
+    hist.push(ChatMessage {
+        role: "assistant".to_string(),
+        content: "<turn_stopped/>".to_string(),
+        timestamp: now_f64(),
+        stats: None,
+        model: None,
+        feedback: None,
+        hidden: false,
+    });
+}
+
 /// One assistant bubble per user turn. Mid-stream snapshots already store a
 /// partial assistant; finishing the turn must replace it, not append.
 pub fn replace_or_push_assistant(hist: &mut Vec<ChatMessage>, msg: ChatMessage) {
@@ -769,6 +804,15 @@ mod tests {
         assert!(load_conversations(&b).iter().all(|c| c.id != id));
         let _ = std::fs::remove_file(get_chat_history_path(&a));
         let _ = std::fs::remove_file(get_chat_history_path(&b));
+    }
+
+    #[test]
+    fn stop_marker_survives_on_the_last_assistant() {
+        let mut hist = vec![msg("user", "hi"), msg("assistant", "<search query=\"composer\"></search>")];
+        mark_last_assistant_stopped(&mut hist);
+        assert!(hist[1].content.contains("<turn_stopped/>"));
+        mark_last_assistant_stopped(&mut hist);
+        assert_eq!(hist[1].content.matches("<turn_stopped/>").count(), 1);
     }
 
     #[test]

@@ -1,8 +1,7 @@
 "use client";
 
-import { ArrowSync20Regular } from "@fluentui/react-icons/headless/svg/arrow-sync";
-import { Open20Regular } from "@fluentui/react-icons/headless/svg/open";
-import { Tag20Regular } from "@fluentui/react-icons/headless/svg/tag";
+import { Reload, ExternalLink, Tag } from "@coolicons/react";
+
 
 
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -173,7 +172,7 @@ export function ReleasesPage() {
     const versionsPane = (
         <div className="workbench-panel flex h-full min-h-0 flex-col overflow-hidden">
             <div className="flex h-9 shrink-0 items-center gap-2 px-3">
-                <Icon icon={Tag20Regular} className="shrink-0 text-text-muted" />
+                <Icon icon={Tag} className="shrink-0 text-text-muted" />
                 <FadeTruncate
                     className="min-w-0 flex-1 text-sm font-medium"
                     title={owner && repoName ? `Releases · ${owner}/${repoName}` : "Releases"}
@@ -203,7 +202,7 @@ export function ReleasesPage() {
                     onClick={() => void load()}
                     aria-label="Refresh"
                 >
-                    <Icon icon={ArrowSync20Regular} />
+                    <Icon icon={Reload} />
                 </Button>
             </div>
             <div className="px-3 pb-1.5 text-xs font-medium text-text-muted">Versions</div>
@@ -236,7 +235,7 @@ export function ReleasesPage() {
                                 >
                                     <span className="flex min-w-0 items-center gap-1.5">
                                         <Icon
-                                            icon={Tag20Regular}
+                                            icon={Tag}
                                             className="shrink-0 text-text-muted"
                                         />
                                         <span className="truncate font-mono text-sm">{label}</span>
@@ -314,7 +313,7 @@ export function ReleasesPage() {
                                 ) : null}
                                 {selected.tagName ? (
                                     <span className="inline-flex items-center gap-1 font-mono text-text-secondary">
-                                        <Icon icon={Tag20Regular} />
+                                        <Icon icon={Tag} />
                                         {selected.tagName}
                                     </span>
                                 ) : null}
@@ -330,7 +329,7 @@ export function ReleasesPage() {
                                         void commands.openUrlExternal(selected.htmlUrl!)
                                     }
                                 >
-                                    <Icon icon={Open20Regular} />
+                                    <Icon icon={ExternalLink} />
                                     GitHub
                                 </Button>
                             ) : null}

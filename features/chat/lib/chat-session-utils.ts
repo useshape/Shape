@@ -1,5 +1,5 @@
 import type { ChatMessage } from "@/lib/backend";
-import { parseMessageContent, type Chunk } from "../ui/md/renderer";
+import { parseMessageForChat, type Chunk } from "../ui/md/renderer";
 import {
     clearAllProposedEdits,
     editContentHash,
@@ -23,7 +23,7 @@ export function syncProposedEditsFromMessages(history: ChatMessage[], convId: st
 
     history.forEach((m, msgIdx) => {
         if (m.role !== "assistant") return;
-        const chunks = parseMessageContent(m.content);
+        const chunks = parseMessageForChat(m);
         chunks
             .filter((c): c is Chunk & { file: string } => c.type === "edit" && !!c.file)
             .forEach((e, editIdx) => {

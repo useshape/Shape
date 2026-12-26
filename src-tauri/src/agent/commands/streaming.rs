@@ -14,6 +14,31 @@ use crate::core::error::AppError;
 use super::logging;
 use super::tool_call_leak_parser::{LeakedToolCallParser, ParsedLeakCall};
 
+const STREAM_RESPONSE_HEADERS_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(60);
+
+#[derive(Debug)]
+enum StreamRequestError {
+    Cancelled,
+    TimedOut,
+    Network(reqwest::Error),
+}
+
+async fn send_until_response_headers(
+    request: reqwest::RequestBuilder,
+    token: &tokio_util::sync::CancellationToken,
+    timeout: std::time::Duration,
+) -> Result<reqwest::Response, StreamRequestError> {
+    tokio::select! {
+        biased;
+        _ = token.cancelled() => Err(StreamRequestError::Cancelled),
+        result = tokio::time::timeout(timeout, request.send()) => match result {
+            Ok(Ok(response)) => Ok(response),
+            Ok(Err(error)) => Err(StreamRequestError::Network(error)),
+            Err(_) => Err(StreamRequestError::TimedOut),
+        }
+    }
+}
+
 pub fn completions_url() -> String {
     let base = crate::core::website_url::shape_website_base();
     format!("{}/api/ai/chat/completions", base)
@@ -264,6 +289,109 @@ pub(crate) fn chat_text_for_response(content: &str, has_tools: bool) -> String {
     }
 }
 
+/// A short, user-facing progress update that precedes a tool call.
+pub(crate) fn status_narration(text: &str) -> Option<String> {
+    let reply = visible_reply(text);
+    let reply = reply.trim();
+    if reply.is_empty() {
+        return None;
+    }
+    let mut lines = reply.lines().map(str::trim).filter(|line| !line.is_empty());
+    let line = lines.next()?;
+    if line.chars().count() > 120 {
+        return None;
+    }
+    // A finished answer can start with a short sentence. Only treat extra
+    // lines as a status when the whole reply is still a brief progress note.
+    if lines.next().is_some() && reply.chars().count() > 160 {
+        return None;
+    }
+    let clipped = clip_status_line(line);
+    if clipped.is_empty() {
+        None
+    } else {
+        Some(clipped)
+    }
+}
+
+fn unwrap_markdown_links(input: &str) -> String {
+    let chars: Vec<char> = input.chars().collect();
+    let mut out = String::new();
+    let mut i = 0;
+    while i < chars.len() {
+        if chars[i] == '[' {
+            if let Some(rel_close) = chars[i + 1..].iter().position(|&c| c == ']') {
+                let close = i + 1 + rel_close;
+                if close + 1 < chars.len() && chars[close + 1] == '(' {
+                    if let Some(rel_end) = chars[close + 2..].iter().position(|&c| c == ')') {
+                        out.extend(chars[i + 1..close].iter());
+                        i = close + 2 + rel_end + 1;
+                        continue;
+                    }
+                }
+            }
+        }
+        out.push(chars[i]);
+        i += 1;
+    }
+    out
+}
+
+/// Plain overview for tool and status lines: no links, brackets, or dashes.
+pub(crate) fn plain_overview(line: &str, max_words: usize, max_chars: usize) -> String {
+    let unwrapped = unwrap_markdown_links(line);
+    let mut cleaned = String::new();
+    for c in unwrapped.chars() {
+        match c {
+            '—' | '–' => cleaned.push(' '),
+            '[' | ']' => {}
+            _ => cleaned.push(c),
+        }
+    }
+    let words: Vec<&str> = cleaned.split_whitespace().collect();
+    let mut clipped = String::new();
+    for word in words.iter().take(max_words) {
+        if !clipped.is_empty() {
+            clipped.push(' ');
+        }
+        clipped.push_str(word);
+        if clipped.chars().count() >= max_chars {
+            break;
+        }
+    }
+    if clipped.chars().count() > max_chars {
+        clipped = clipped.chars().take(max_chars).collect::<String>().trim_end().to_string();
+    }
+    let source = cleaned.split_whitespace().collect::<Vec<_>>().join(" ");
+    if clipped.chars().count() < source.chars().count() {
+        clipped = clipped.trim_end_matches(['.', ',', ';', ':']).to_string();
+        clipped.push('…');
+    }
+    clipped
+}
+
+pub(crate) fn clip_status_line(line: &str) -> String {
+    plain_overview(line, 10, 64)
+}
+
+pub(crate) fn clip_progress_line(line: &str) -> String {
+    plain_overview(line, 16, 100)
+}
+
+fn emit_live_status(app_handle: &tauri::AppHandle, proxy_ctx: &ProxyContext, content: &str) {
+    let Some(status_text) = status_narration(content) else {
+        return;
+    };
+    emit_chat_status(
+        app_handle,
+        json!({
+            "phase": "tool",
+            "statusText": status_text,
+            "conversationId": proxy_ctx.conversation_id,
+        }),
+    );
+}
+
 /// A short "Let me check…" line is the model talking about the next tool.
 /// It is not the answer.
 pub(crate) fn is_status_narration(text: &str) -> bool {
@@ -499,21 +627,35 @@ pub async fn stream_chat(
                 "Cancelled".to_string(),
             )));
         }
-        tokio::select! {
-            biased;
-            _ = token.cancelled() => {
-                Err(backoff::Error::Permanent(AppError::Message(
-                    "Cancelled".to_string(),
-                )))
-            }
-            result = shape_proxy_request(client, api_key, proxy_ctx)
+        match send_until_response_headers(
+            shape_proxy_request(client, api_key, proxy_ctx)
                 .header("HTTP-Referer", "https://shape-ide.local")
-                .json(&body)
-                .send() => {
-                result.map_err(|e| {
-                    logging::warn("stream", &format!("Request failed (will retry): {}", e));
-                    backoff::Error::transient(AppError::Network(e))
-                })
+                .json(&body),
+            &token,
+            STREAM_RESPONSE_HEADERS_TIMEOUT,
+        )
+        .await
+        {
+            Ok(response) => Ok(response),
+            Err(StreamRequestError::Cancelled) => Err(backoff::Error::Permanent(
+                AppError::Message("Cancelled".to_string()),
+            )),
+            Err(StreamRequestError::Network(error)) => {
+                logging::warn("stream", &format!("Request failed (will retry): {error}"));
+                Err(backoff::Error::transient(AppError::Network(error)))
+            }
+            Err(StreamRequestError::TimedOut) => {
+                logging::warn(
+                    "stream",
+                    &format!(
+                        "No response headers within {} seconds (will retry)",
+                        STREAM_RESPONSE_HEADERS_TIMEOUT.as_secs()
+                    ),
+                );
+                Err(backoff::Error::transient(AppError::Message(format!(
+                    "Timed out waiting for model response headers after {} seconds.",
+                    STREAM_RESPONSE_HEADERS_TIMEOUT.as_secs()
+                ))))
             }
         }
     })
@@ -577,7 +719,7 @@ pub async fn stream_chat(
     logging::debug("stream", "SSE stream connected");
     emit_chat_status(
         app_handle,
-        serde_json::json!({ "phase": "model", "label": "Generating", "conversationId": proxy_ctx.conversation_id }),
+        serde_json::json!({ "phase": "model", "conversationId": proxy_ctx.conversation_id }),
     );
 
     let mut stream = resp.bytes_stream();
@@ -760,6 +902,12 @@ pub async fn stream_chat(
                         if !clean.is_empty() {
                             content.push_str(&clean);
                             token_count += 1;
+                            if defer_content_emit
+                                || !tool_call_buf.is_empty()
+                                || status_narration(&content).is_some()
+                            {
+                                emit_live_status(app_handle, proxy_ctx, &content);
+                            }
                         }
                     }
                 }
@@ -819,6 +967,7 @@ pub async fn stream_chat(
                         }
                         leak_parser = LeakedToolCallParser::new();
                         defer_content_emit = true;
+                        emit_live_status(app_handle, proxy_ctx, &content);
                     }
                 }
                 for tc in tool_calls {
@@ -854,25 +1003,15 @@ pub async fn stream_chat(
                         && announced_tool_name.as_deref() != Some(name.as_str());
                     if should_announce {
                         announced_tool_name = Some(name.clone());
-                        let label = if name == "render_design_previews" {
-                            "Creating designs".to_string()
-                        } else {
-                            let pretty = name.replace('_', " ");
-                            let mut chars = pretty.chars();
-                            match chars.next() {
-                                None => pretty,
-                                Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
-                            }
-                        };
                         emit_chat_status(
                             app_handle,
                             json!({
                                 "phase": "tool",
                                 "tool": name,
-                                "label": label,
                                 "conversationId": proxy_ctx.conversation_id,
                             }),
                         );
+                        emit_live_status(app_handle, proxy_ctx, &content);
                     }
                 }
             }
@@ -978,7 +1117,7 @@ pub async fn stream_chat(
             app_handle,
             serde_json::json!({
                 "phase": "model",
-                "label": "Hit output limit — retrying",
+                "label": "Hit output limit, retrying",
                 "conversationId": proxy_ctx.conversation_id,
             }),
         );
@@ -1474,5 +1613,105 @@ mod tests {
             chat_text_for_response("Let me know if you want this changed.", false),
             "Let me know if you want this changed."
         );
+        assert_eq!(
+            status_narration("Searching files for the auth store.\n"),
+            Some("Searching files for the auth store.".into())
+        );
+        assert_eq!(
+            status_narration("Let me look at how the composer is currently styled before changing anything."),
+            Some("Let me look at how the composer is currently styled…".into())
+        );
+        assert_eq!(
+            status_narration("The store writes through one path, then it updates the cache, returns the saved row to the caller, and keeps the previous session around for the next read."),
+            None
+        );
+        assert_eq!(
+            status_narration("Started the helper — [Marketing page + SEO](agent:thread-1)"),
+            Some("Started the helper Marketing page + SEO".into())
+        );
+        assert_eq!(
+            clip_progress_line("Waiting on [Marketing page + SEO](agent:thread-1) — still running."),
+            "Waiting on Marketing page + SEO still running."
+        );
+    }
+
+    #[tokio::test]
+    async fn stalled_response_headers_time_out() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let (_socket, _) = listener.accept().await.unwrap();
+            tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+        });
+        let token = tokio_util::sync::CancellationToken::new();
+
+        let result = send_until_response_headers(
+            Client::new().get(format!("http://{address}")),
+            &token,
+            std::time::Duration::from_millis(20),
+        )
+        .await;
+
+        assert!(matches!(result, Err(StreamRequestError::TimedOut)));
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn response_header_wait_remains_cancellable() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let token = tokio_util::sync::CancellationToken::new();
+        token.cancel();
+
+        let result = send_until_response_headers(
+            Client::new().get(format!("http://{address}")),
+            &token,
+            std::time::Duration::from_secs(5),
+        )
+        .await;
+
+        assert!(matches!(result, Err(StreamRequestError::Cancelled)));
+    }
+
+    #[tokio::test]
+    async fn response_body_is_not_limited_by_header_timeout() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut request = Vec::new();
+            let mut buffer = [0; 1024];
+            loop {
+                let read = socket.read(&mut buffer).await.unwrap();
+                if read == 0 {
+                    break;
+                }
+                request.extend_from_slice(&buffer[..read]);
+                if request.windows(4).any(|window| window == b"\r\n\r\n") {
+                    break;
+                }
+            }
+            socket
+                .write_all(
+                    b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\nconnection: close\r\n\r\n",
+                )
+                .await
+                .unwrap();
+            tokio::time::sleep(std::time::Duration::from_millis(80)).await;
+            socket.write_all(b"ok").await.unwrap();
+        });
+        let token = tokio_util::sync::CancellationToken::new();
+
+        let response = send_until_response_headers(
+            Client::new().get(format!("http://{address}")),
+            &token,
+            std::time::Duration::from_millis(20),
+        )
+        .await
+        .expect("headers arrive before the deadline");
+        assert_eq!(response.text().await.unwrap(), "ok");
+        server.await.unwrap();
     }
 }

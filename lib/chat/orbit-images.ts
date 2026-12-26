@@ -20,13 +20,18 @@ export function httpsImageUrls(results: Array<{ thumbnail?: unknown; url?: unkno
         .filter((item): item is string => Boolean(item));
 }
 
-export async function fetchOrbitImages(query: string, page: number): Promise<string[]> {
-    const pages = [page, page + 1, page + 2];
+export async function fetchOrbitImages(
+    query: string,
+    page: number,
+    signal?: AbortSignal,
+): Promise<string[]> {
+    const pages = [page];
     const batches = await Promise.all(
         pages.map(async (item) => {
             try {
                 const response = await fetch(openverseImageSearchUrl(query, item), {
                     headers: { Accept: "application/json" },
+                    signal,
                 });
                 if (!response.ok) return [];
                 const data = (await response.json()) as { results?: { thumbnail?: unknown; url?: unknown }[] };

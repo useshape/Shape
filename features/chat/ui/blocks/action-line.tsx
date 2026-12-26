@@ -1,6 +1,7 @@
 "use client";
 
-import { ChevronRight20Regular } from "@fluentui/react-icons/headless/svg/chevron-right";
+import { ChevronRight } from "@coolicons/react";
+
 
 import { useState, type AnimationEvent, type ReactNode } from "react";
 import { Icon } from "@/components/ui/icon";
@@ -180,7 +181,7 @@ export function ActionLine({
                 {extra}
                 {collapsible ? (
                     <Icon
-                        icon={ChevronRight20Regular}
+                        icon={ChevronRight}
                         className={cn(
                             "shrink-0 text-text-muted icon-sm opacity-0 transition-[opacity,transform] duration-[var(--transition-fast)] ease-[var(--ease-out)] group-hover/line:opacity-100",
                             isOpen && "rotate-90",

@@ -1,19 +1,7 @@
 "use client";
 
-import { ArrowLeft20Regular } from "@fluentui/react-icons/headless/svg/arrow-left";
-import { Branch20Regular } from "@fluentui/react-icons/headless/svg/branch";
-import { Chat20Filled } from "@fluentui/react-icons/headless/svg/chat";
-import { ChevronRight20Regular } from "@fluentui/react-icons/headless/svg/chevron-right";
-import { Code20Regular } from "@fluentui/react-icons/headless/svg/code";
-import { Color20Regular } from "@fluentui/react-icons/headless/svg/color";
-import { Document20Regular } from "@fluentui/react-icons/headless/svg/document";
-import { DocumentText20Regular } from "@fluentui/react-icons/headless/svg/document-text";
-import { Folder20Filled } from "@fluentui/react-icons/headless/svg/folder";
-import { Globe20Regular } from "@fluentui/react-icons/headless/svg/globe";
-import { Grid20Regular } from "@fluentui/react-icons/headless/svg/grid";
-import { Search20Regular } from "@fluentui/react-icons/headless/svg/search";
-import { Target20Regular } from "@fluentui/react-icons/headless/svg/target";
-import { WindowConsole20Regular } from "@fluentui/react-icons/headless/svg/window-console";
+import { ArrowLeft, GitBranch, Chat, ChevronRight, Code, Palette, File, FileText, Folder, Globe, Grid, Search, Target, Terminal } from "@coolicons/react";
+
 
 
 
@@ -46,16 +34,16 @@ const CATEGORIES: {
     label: string;
     icon: IconGlyph;
 }[] = [
-    { id: "files", label: "Files & Folders", icon: Folder20Filled },
-    { id: "code", label: "Code", icon: Code20Regular },
-    { id: "docs", label: "Docs", icon: Document20Regular },
-    { id: "branch", label: "Git", icon: Branch20Regular },
-    { id: "chats", label: "Past Chats", icon: Chat20Filled },
-    { id: "plugins", label: "Plugins", icon: Grid20Regular },
-    { id: "skills", label: "Skills", icon: DocumentText20Regular },
-    { id: "mcp", label: "MCP Servers", icon: Grid20Regular },
-    { id: "terminals", label: "Terminals", icon: WindowConsole20Regular },
-    { id: "design", label: "Design", icon: Color20Regular },
+    { id: "files", label: "Files & Folders", icon: Folder },
+    { id: "code", label: "Code", icon: Code },
+    { id: "docs", label: "Docs", icon: File },
+    { id: "branch", label: "Git", icon: GitBranch },
+    { id: "chats", label: "Past Chats", icon: Chat },
+    { id: "plugins", label: "Plugins", icon: Grid },
+    { id: "skills", label: "Skills", icon: FileText },
+    { id: "mcp", label: "MCP Servers", icon: Grid },
+    { id: "terminals", label: "Terminals", icon: Terminal },
+    { id: "design", label: "Design", icon: Palette },
 ];
 
 function pathDir(path: string): string {
@@ -495,7 +483,7 @@ export function MentionPicker({
                     onMouseDown={(e) => e.preventDefault()}
                     onClick={() => setActiveCategory(null)}
                 >
-                    <Icon icon={ArrowLeft20Regular} />
+                    <Icon icon={ArrowLeft} />
                     {CATEGORIES.find((c) => c.id === activeCategory)?.label ?? "Back"}
                 </button>
             ) : null}
@@ -529,7 +517,7 @@ export function MentionPicker({
                                         className="rounded-sm"
                                     />
                                 ) : (
-                                    <Icon icon={Code20Regular} className="shrink-0 text-text-muted" />
+                                    <Icon icon={Code} className="shrink-0 text-text-muted" />
                                 )}
                                 <span className="min-w-0 flex-1 truncate font-medium">{workflowSlashToken(w)}</span>
                                 <span className="ml-auto max-w-[50%] truncate text-sm text-text-muted">{w.name}</span>
@@ -575,26 +563,26 @@ export function MentionPicker({
                             <Icon
                                 icon={
                                     item.kind === "codebase"
-                                        ? Search20Regular
+                                        ? Search
                                         : item.kind === "selection"
-                                          ? Code20Regular
+                                          ? Code
                                           : item.kind === "design"
-                                            ? (designTokenById(item.id || item.path)?.icon ?? Color20Regular)
+                                            ? (designTokenById(item.id || item.path)?.icon ?? Palette)
                                             : item.kind === "chat"
-                                              ? Chat20Filled
+                                              ? Chat
                                               : item.kind === "terminal"
-                                                ? WindowConsole20Regular
+                                                ? Terminal
                                                 : item.kind === "branch"
-                                                  ? Branch20Regular
+                                                  ? GitBranch
                                                   : item.kind === "browser"
-                                                    ? Globe20Regular
+                                                    ? Globe
                                                     : item.kind === "mcp"
-                                                      ? Grid20Regular
+                                                      ? Grid
                                                       : item.kind === "element"
-                                                        ? Target20Regular
+                                                        ? Target
                                                         : item.kind === "skill"
-                                                          ? DocumentText20Regular
-                                                          : Document20Regular
+                                                          ? FileText
+                                                          : File
                                 }
                                 className="shrink-0 text-text-muted"
                             />
@@ -625,7 +613,7 @@ export function MentionPicker({
                             >
                                 <Icon icon={cat.icon} className="shrink-0 text-text-muted" />
                                 <span className="flex-1 font-medium">{cat.label}</span>
-                                <Icon icon={ChevronRight20Regular} className="text-text-muted" />
+                                <Icon icon={ChevronRight} className="text-text-muted" />
                             </button>
                         ))}
                     </>

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Dismiss20Regular } from "@fluentui/react-icons/headless/svg/dismiss";
+import { Close } from "@coolicons/react";
 import {
     AlertDialog,
     AlertDialogCancel,
@@ -11,7 +11,6 @@ import {
     AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
-import { Icon } from "@/components/ui/icon";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { FrostMark } from "@/components/ui/frost-mark";
@@ -80,8 +79,8 @@ export function CreateWorkerDialog({
             <AlertDialogContent sizeClassName="max-w-[360px]" aria-describedby={undefined}>
                 <AlertDialogHeader className="flex items-center justify-between px-3 pt-2">
                     <AlertDialogTitle>New worker</AlertDialogTitle>
-                    <AlertDialogCancel className="flex size-7 items-center justify-center rounded-md text-text-muted hover:bg-panel-hover hover:text-text-primary">
-                        <Icon icon={Dismiss20Regular} />
+                    <AlertDialogCancel className="flex size-7 items-center justify-center text-text-muted hover:bg-panel-hover hover:text-text-primary">
+                        <Close size={16} />
                     </AlertDialogCancel>
                 </AlertDialogHeader>
                 <div className="flex flex-col items-center gap-9 px-4 pb-2">
@@ -109,7 +108,7 @@ export function CreateWorkerDialog({
                             <button
                                 key={preset.name}
                                 type="button"
-                                className="rounded-full bg-panel-hover px-2 py-1 text-xs text-text-secondary hover:text-text-primary"
+                                className="bg-panel-hover px-2 py-1 text-xs text-text-secondary hover:text-text-primary"
                                 onClick={() => {
                                     setName(preset.name);
                                     setJob(preset.job);
@@ -128,7 +127,7 @@ export function CreateWorkerDialog({
                                 aria-pressed={item === shape}
                                 onClick={() => setShape(item)}
                                 className={cn(
-                                    "flex size-10 items-center justify-center rounded-lg",
+                                    "flex size-10 items-center justify-center",
                                     item === shape && "bg-panel-hover ring-1 ring-border-subtle",
                                 )}
                             >

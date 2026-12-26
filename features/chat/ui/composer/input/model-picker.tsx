@@ -1,18 +1,7 @@
 "use client";
 
-import { Add20Regular } from "@fluentui/react-icons/headless/svg/add";
-import { ChevronUp24Regular } from "@fluentui/react-icons/headless/svg/chevron-up";
-import { Calendar20Regular } from "@fluentui/react-icons/headless/svg/calendar";
-import { Chat20Filled } from "@fluentui/react-icons/headless/svg/chat";
-import { Checkmark20Regular } from "@fluentui/react-icons/headless/svg/checkmark";
-import { ChevronDown20Regular } from "@fluentui/react-icons/headless/svg/chevron-down";
-import { Color20Regular } from "@fluentui/react-icons/headless/svg/color";
-import { Document20Regular } from "@fluentui/react-icons/headless/svg/document";
-import { DocumentText20Regular } from "@fluentui/react-icons/headless/svg/document-text";
-import { Eye20Regular } from "@fluentui/react-icons/headless/svg/eye";
-import { DocumentEdit24Regular } from "@fluentui/react-icons/headless/svg/document-edit";
-import { Shield20Regular } from "@fluentui/react-icons/headless/svg/shield";
-import { Image20Regular } from "@fluentui/react-icons/headless/svg/image";
+import { Plus, ChevronUp, Calendar, Chat, Check, ChevronDown, Palette, File, FileText, Eye, FileEdit, Shield, Image } from "@coolicons/react";
+
 
 
 
@@ -86,7 +75,6 @@ import { ContextChip, MentionChipIcon, WorkflowChipIcon } from "../../message/co
 import { effortDisplayLabel, effortsForModel, type ReasoningEffort } from "../reasoning-effort";
 import { ShapeAutoIcon } from "@/lib/ui/provider-icon";
 import { WorkerMark } from "@/features/agent/sidebar/worker-mark";
-import { Add20Filled } from "@fluentui/react-icons";
 
 export function formatContextWindow(raw?: string): string {
     const t = (raw ?? "").trim();
@@ -124,29 +112,37 @@ export function estimateCredits(model: ModelInfo): string | null {
 
 /**
  * Artificial Analysis Intelligence Index, 0–100.
- * Scores OpenRouter publishes on `benchmarks.artificial_analysis.intelligence_index`
- * are copied from that field (checked 2026-11-21). Where that field is empty, the
- * number is a published Artificial Analysis Intelligence Index for the same model.
- * Models with no published index are omitted on purpose.
+ * Existing OpenRouter scores were checked 2026-11-21. Newly listed models use
+ * the current public index checked 2026-12-26. Models with no published index
+ * are omitted on purpose.
  */
 const INTELLIGENCE_INDEX: Record<string, number> = {
     "anthropic/claude-opus-5.5": 59.1,
+    "anthropic/claude-opus-5.6": 65,
     "anthropic/claude-sonnet-5.5": 54.5,
+    "anthropic/claude-sonnet-5.6": 59,
     "anthropic/claude-haiku-5.5": 36.5,
     "x-ai/grok-4.7": 35.5,
     "qwen/qwen3.8-max-0902": 33.7,
+    "qwen/qwen4-max": 39,
     "deepseek/deepseek-v4.1-flash": 32.6,
     "z-ai/glm-5.3": 31.7,
+    "z-ai/glm-5.4": 37,
     "google/gemini-3.8-flash": 30.8,
+    "google/gemini-4-carbon": 55,
+    "google/gemini-helium": 55,
     "qwen/qwen3.8-flash": 28.6,
     "z-ai/glm-5.3-flash": 27.8,
     "mistralai/mistral-large-4-0": 26.1,
+    "mistralai/mistral-5-flash": 37,
+    "mistralai/mistral-5-nano": 34,
     "openai/gpt-5.6-luna": 23.8,
+    "openai/gpt-6.3-astra": 61,
     "deepseek/deepseek-v4-pro": 20.8,
     "qwen/qwen3.8-27b": 20.1,
+    "moonshotai/kimi-k3.2-flash": 43,
     "minimax/minimax-m3": 18.9,
     "meta-llama/llama-4-maverick": 10,
-    "mistralai/devstral-2512": 9,
     "mistralai/mistral-small-2603": 4.3,
 };
 
@@ -280,7 +276,7 @@ export const ModelItem = ({
                     {isApiModel(model) ? (
                         <span className="shrink-0 text-sm font-normal text-text-muted">API</span>
                     ) : null}
-                    {isSelected && <Icon icon={Checkmark20Regular} className="text-text-primary font-bold" />}
+                    {isSelected && <Icon icon={Check} className="text-text-primary font-bold" />}
                 </div>
             </DropdownMenuItem>
         </Tooltip>

@@ -1,9 +1,6 @@
 "use client";
 
-import { BranchRequest20Regular } from "@fluentui/react-icons/headless/svg/branch-request";
-import { Settings20Regular } from "@fluentui/react-icons/headless/svg/settings";
-
-import { Icon } from "@/components/ui/icon";
+import { GitPullRequest, Settings } from "@coolicons/react";
 import { openSettingsWindow } from "@/lib/window/open-settings";
 import { Button } from "@/components/ui/button";
 
@@ -16,20 +13,20 @@ export function AccountRow() {
                 variant="ghost"
                 size="icon"
                 onClick={() => window.dispatchEvent(new Event("shape-open-pull-requests"))}
-                className="size-7 shrink-0 text-text-muted hover:text-text-primary"
+                className="size-7 shrink-0 rounded-md text-text-muted hover:text-text-primary"
                 aria-label="Pull requests"
             >
-                <Icon icon={BranchRequest20Regular} />
+                <GitPullRequest size={16} />
             </Button>
             <Button
                 type="button"
                 variant="ghost"
                 size="icon"
                 onClick={() => void openSettingsWindow()}
-                className="size-7 shrink-0 text-text-muted hover:text-text-primary"
+                className="size-7 shrink-0 rounded-md text-text-muted hover:text-text-primary"
                 aria-label="Settings"
             >
-                <Icon icon={Settings20Regular} />
+                <Settings size={16} />
             </Button>
         </div>
     );

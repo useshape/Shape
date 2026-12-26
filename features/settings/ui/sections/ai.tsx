@@ -1,6 +1,7 @@
 "use client";
 
-import { Link20Regular } from "@fluentui/react-icons/headless/svg/link";
+import { Link } from "@coolicons/react";
+
 import React from "react";
 import { Icon } from "@/components/ui/icon";
 import { listen } from "@tauri-apps/api/event";
@@ -20,9 +21,11 @@ import { getVisibleModels, isApiModel, isModelEnabled, isSubagentModelEnabled, r
 import { getShapeAccessToken } from "@/lib/cloud/store";
 import {
     type AutoRunModeSetting,
+    type ResponseDetailSetting,
     type ShapeSettings,
     updateSettingSection,
 } from "@/lib/settings";
+import { OPTIONAL_TOOL_GROUPS } from "@/lib/settings/optional-tools";
 import { Textarea } from "@/components/ui/textarea";
 import {
     SettingSection,
@@ -85,7 +88,7 @@ function ModelRow({
                 <div className="flex items-center gap-1.5 text-sm font-medium text-text-primary">
                     <span className="min-w-0 truncate">{model.name}</span>
                     {isApiModel(model) ? (
-                        <Icon icon={Link20Regular} className="shrink-0 text-text-muted" />
+                        <Icon icon={Link} className="shrink-0 text-text-muted" />
                     ) : null}
                 </div>
                 <div className="text-sm text-text-muted">
@@ -437,6 +440,23 @@ export function AiSettingsPanel({
                         }}
                     />
                 </SettingRow>
+                <SettingRow
+                    title="Response detail"
+                    description="How much context the agent includes in progress updates and final replies."
+                >
+                    <SettingSelect
+                        value={a.responseDetail}
+                        options={[
+                            { value: "concise", label: "Concise" },
+                            { value: "balanced", label: "Balanced" },
+                            { value: "detailed", label: "Detailed" },
+                        ] satisfies Array<{ value: ResponseDetailSetting; label: string }>}
+                        onChange={(responseDetail) => {
+                            updateSettingSection("ai", { responseDetail });
+                            void commands.updateTurnPolicy({ responseDetail });
+                        }}
+                    />
+                </SettingRow>
                 <SettingRow title="Browse" description="The agent can browse the web to find information.">
                     <SettingSwitch
                         checked={a.browseEnabled}
@@ -538,6 +558,18 @@ export function AiSettingsPanel({
                         }}
                     />
                 </SettingRow>
+                <SettingRow
+                    title="Confirm work is done"
+                    description="When the agent says it is finished, send one check. If work remains, the chat keeps going."
+                >
+                    <SettingSwitch
+                        checked={Boolean(a.confirmDoneEnabled)}
+                        onChange={(on) => {
+                            updateSettingSection("ai", { confirmDoneEnabled: on });
+                            void commands.updateTurnPolicy({ confirmDoneEnabled: on });
+                        }}
+                    />
+                </SettingRow>
                 <SettingRow title="Protect destructive git" description="Ask before destructive git commands.">
                     <SettingSwitch
                         checked={a.protectDestructiveGit}
@@ -566,6 +598,29 @@ export function AiSettingsPanel({
                         onChange={(on) => updateSettingSection("ai", { autoApplyEdits: on })}
                     />
                 </SettingRow>
+                </SettingCard>
+            </SettingSection>
+            <SettingSection id="settings-ai-tools" title="Tools">
+                <SettingCard>
+                    {OPTIONAL_TOOL_GROUPS.map((group) => {
+                        const disabled = new Set(a.disabledTools ?? []);
+                        const on = !disabled.has(group.id);
+                        return (
+                            <SettingRow key={group.id} title={group.title} description={group.description}>
+                                <SettingSwitch
+                                    checked={on}
+                                    onChange={(enabled) => {
+                                        const next = new Set(a.disabledTools ?? []);
+                                        if (enabled) next.delete(group.id);
+                                        else next.add(group.id);
+                                        const disabledTools = [...next];
+                                        updateSettingSection("ai", { disabledTools });
+                                        void commands.updateTurnPolicy({ disabledTools });
+                                    }}
+                                />
+                            </SettingRow>
+                        );
+                    })}
                 </SettingCard>
             </SettingSection>
                 </>

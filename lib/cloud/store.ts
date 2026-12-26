@@ -105,6 +105,7 @@ function bootAuth(): ShapeAuthState {
 }
 
 let state: ShapeAuthState = bootAuth();
+let hadAuthenticatedSession = state.loggedIn;
 const listeners = new Set<() => void>();
 let initialized = false;
 let pendingState: string | null = null;
@@ -139,7 +140,13 @@ function getSnapshot(): ShapeAuthState {
   return state;
 }
 
+/** Keep the current webview's workspace mounted if auth expires or is revoked mid-session. */
+export function hadShapeAuthSession(): boolean {
+  return hadAuthenticatedSession;
+}
+
 function setState(patch: Partial<ShapeAuthState>) {
+  if (patch.loggedIn) hadAuthenticatedSession = true;
   state = { ...state, ...patch };
   emit();
 }
@@ -404,7 +411,11 @@ function setupAuthSync() {
     });
 }
 
-async function applyToken(token: string | null, allowRefresh = true) {
+async function applyToken(
+  token: string | null,
+  allowRefresh = true,
+  catalogRefreshStarted = false,
+) {
   if (!token) {
     clearShapeCatalog();
     saveCachedProfile(null);
@@ -468,8 +479,11 @@ async function applyToken(token: string | null, allowRefresh = true) {
         applyTelemetryPreference(getSettings().privacy.telemetryEnabled);
       },
     );
-    if (account.tier !== prevTier) invalidateCatalogCache();
-    void refreshShapeCatalog(token).catch(() => undefined);
+    const cachedTierChanged = Boolean(cached && account.tier !== cached.tier);
+    if (cachedTierChanged) invalidateCatalogCache();
+    if (!catalogRefreshStarted || cachedTierChanged) {
+      void refreshShapeCatalog(token).catch(() => undefined);
+    }
     if (account.tier !== prevTier || !cached) {
       void refreshShapeRuntime({ userId: account.id, tier: account.tier }).catch(() => undefined);
     }
@@ -553,6 +567,22 @@ async function finishOAuth(code: string) {
   try {
     const result = await exchangeOAuthCode(code, REDIRECT_URI, pendingCodeVerifier ?? undefined);
     finishedOAuthCode = code;
+    // Drop the previous account before applying the new token so a stale
+    // profile cannot keep showing the old name and paid tier.
+    saveCachedProfile(null);
+    clearShapeCatalog();
+    if (result.user?.id && result.user.email) {
+      saveCachedProfile({
+        userId: result.user.id,
+        email: result.user.email,
+        name: result.user.name ?? null,
+        tier: result.tier ?? "free",
+        creditsRemaining: result.credits ?? 0,
+        creditsIncluded: 0,
+        freeAutoPercent: null,
+        cachedAt: Date.now(),
+      });
+    }
     await saveToken(result.accessToken);
     saveRefresh(result.refreshToken ?? null);
     pendingState = null;
@@ -679,9 +709,10 @@ export async function initShapeAuth() {
     if (cached) applyCachedProfile(token, cached);
     clearPendingOAuth();
   }
-  void refreshShapeCatalog(token).catch(() => undefined);
+  const catalogRefreshStarted = Boolean(token);
+  if (catalogRefreshStarted) void refreshShapeCatalog(token).catch(() => undefined);
   void refreshShapeRuntime().catch(() => undefined);
-  await applyToken(token);
+  await applyToken(token, true, catalogRefreshStarted);
 
   // Resume PKCE after rebuild/reload while the browser login is still in flight.
   // Must run after applyToken(null), which resets isLoggingIn via DEFAULT_STATE.

@@ -1,10 +1,8 @@
 "use client";
 
-import { ArrowLeft20Regular } from "@fluentui/react-icons/headless/svg/arrow-left";
-import { ChevronDown20Regular } from "@fluentui/react-icons/headless/svg/chevron-down";
-import { ChevronLeft20Regular } from "@fluentui/react-icons/headless/svg/chevron-left";
-import { ChevronRight20Regular } from "@fluentui/react-icons/headless/svg/chevron-right";
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ArrowLeft } from "@coolicons/react";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Icon } from "@/components/ui/icon";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -37,17 +35,9 @@ import {
     cleanPluginActionDescription,
     humanizePluginActionName,
 } from "@/lib/plugins/logos";
-import {
-    DropdownMenu,
-    DropdownMenuContent,
-    DropdownMenuRadioGroup,
-    DropdownMenuRadioItem,
-    DropdownMenuTrigger,
-} from "@/components/ui/dropdown";
 import { SettingCard, SettingRow, SettingSection, SettingSelect, SettingSwitch, SETTING_CONTROL_BTN } from "../shared/controls";
 import { ComposioHandoff } from "./composio-handoff";
 import { Skeleton } from "@/features/git/ui/shared/skeletons";
-import { SphereOrbit } from "@/features/chat/ui/shell/sphere-orbit";
 
 const APPROVAL_OPTIONS: Array<{ value: AutoRunModeSetting; label: string }> = [
     { value: "ask", label: "Ask for approval" },
@@ -76,47 +66,6 @@ const POPULAR_TOOLKITS = [
     "figma",
     "jira",
     "googledrive",
-];
-
-const INBOX_TOOLKITS = [
-    "gmail",
-    "outlook",
-    "slack",
-    "discord",
-    "microsoft_teams",
-    "zoom",
-];
-
-const DATA_TOOLKITS = [
-    "googlesheets",
-    "airtable",
-    "notion",
-    "hubspot",
-    "salesforce",
-    "stripe",
-];
-
-const SHIP_TOOLKITS = [
-    "github",
-    "gitlab",
-    "vercel",
-    "netlify",
-    "sentry",
-    "cloudflare",
-    "linear",
-];
-
-const COLLAB_TOOLKITS = [
-    "slack",
-    "discord",
-    "microsoft_teams",
-    "notion",
-    "zoom",
-    "linear",
-    "asana",
-    "clickup",
-    "trello",
-    "todoist",
 ];
 
 /** Shown even when the server catalog is short. Connect goes through Composio. */
@@ -220,49 +169,6 @@ function PluginActionsSkeleton() {
     );
 }
 
-const PLUGIN_EXAMPLES = ["Gmail", "Slack", "Linear", "Notion", "Google Calendar", "Figma"];
-
-function useTypedExample(active: boolean) {
-    const [text, setText] = useState(PLUGIN_EXAMPLES[0] ?? "");
-    useEffect(() => {
-        if (!active) return;
-        if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-            setText(PLUGIN_EXAMPLES[0] ?? "");
-            return;
-        }
-        let word = 0;
-        let count = 0;
-        let deleting = false;
-        let timer = 0;
-        const tick = () => {
-            const example = PLUGIN_EXAMPLES[word % PLUGIN_EXAMPLES.length] ?? "";
-            if (!deleting) {
-                count += 1;
-                setText(example.slice(0, count));
-                if (count >= example.length) {
-                    deleting = true;
-                    timer = window.setTimeout(tick, 1400);
-                    return;
-                }
-                timer = window.setTimeout(tick, 72);
-                return;
-            }
-            count -= 1;
-            setText(example.slice(0, Math.max(0, count)));
-            if (count <= 0) {
-                deleting = false;
-                word += 1;
-                timer = window.setTimeout(tick, 280);
-                return;
-            }
-            timer = window.setTimeout(tick, 36);
-        };
-        timer = window.setTimeout(tick, 400);
-        return () => window.clearTimeout(timer);
-    }, [active]);
-    return text;
-}
-
 function pickByToolkit(plugins: PluginRow[], slugs: string[]): PluginRow[] {
     const map = new Map(plugins.map((p) => [p.toolkit, p]));
     return slugs.map((s) => map.get(s)).filter((p): p is PluginRow => Boolean(p));
@@ -279,19 +185,20 @@ function PluginCard({
         <button
             type="button"
             onClick={onOpen}
-            className="flex h-full w-full items-start gap-3 squircle-2xl bg-surface-4 p-3 text-left transition-colors hover:bg-panel-hover"
+            className="flex h-full w-full items-start gap-3 rounded-xl px-1 py-2 text-left transition-colors hover:bg-panel-hover"
         >
             <PluginLogo toolkit={plugin.toolkit} name={plugin.name} logo={plugin.logo} size={36} />
             <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-2">
-                    <div className="truncate text-md font-medium text-text-primary">{plugin.name}</div>
+                    <div className="truncate text-sm font-medium text-text-primary">{plugin.name}</div>
                     {plugin.connected ? (
-                        <span className="shrink-0 rounded-md border border-border bg-panel-hover px-1.5 text-xs">
-                            Connected
-                        </span>
+                        <span className="shrink-0 text-xs text-text-muted">Connected</span>
                     ) : null}
                 </div>
-                <div className="line-clamp-1 text-sm text-text-muted">{plugin.description}</div>
+                <div className="line-clamp-2 text-sm text-text-muted">{plugin.description}</div>
+                <div className="mt-0.5 truncate text-xs text-text-muted">
+                    Connector · {plugin.category || "Plugin"}
+                </div>
             </div>
         </button>
     );
@@ -307,117 +214,17 @@ function ConnectedList({
     if (plugins.length === 0) return null;
     return (
         <section className="space-y-3">
-            <h2 className="text-md font-medium text-text-muted">Connected</h2>
-            <div className="overflow-hidden squircle-2xl bg-surface-4">
-                {plugins.map((plugin, index) => (
-                    <button
-                        key={plugin.id}
-                        type="button"
-                        onClick={() => onOpen(plugin)}
-                        className={cn(
-                            "flex w-full items-center gap-3 px-3 py-2 text-left transition-colors hover:bg-panel-hover",
-                            index > 0 && "border-t border-border-subtle",
-                        )}
-                    >
-                        <PluginLogo toolkit={plugin.toolkit} name={plugin.name} logo={plugin.logo} size={32} />
-                        <div className="min-w-0 flex-1">
-                            <div className="truncate text-md font-medium text-text-primary">{plugin.name}</div>
-                            <div className="truncate text-sm text-text-muted">{plugin.description}</div>
-                        </div>
-                        <span className="shrink-0 rounded-md border border-border bg-panel-hover px-1.5 py-0.5 text-xs">
-                            Connected
-                        </span>
-                    </button>
-                ))}
+            <div className="flex items-center justify-between gap-3">
+                <h2 className="text-sm font-medium text-text-primary">Your plugins</h2>
             </div>
-        </section>
-    );
-}
-
-function PluginCarousel({
-    title,
-    plugins,
-    onOpen,
-}: {
-    title: string;
-    plugins: PluginRow[];
-    onOpen: (plugin: PluginRow) => void;
-}) {
-    const scrollerRef = useRef<HTMLDivElement>(null);
-    const [canPrev, setCanPrev] = useState(false);
-    const [canNext, setCanNext] = useState(false);
-
-    const sync = useCallback(() => {
-        const el = scrollerRef.current;
-        if (!el) return;
-        const max = el.scrollWidth - el.clientWidth;
-        setCanPrev(el.scrollLeft > 12);
-        setCanNext(max > 12 && el.scrollLeft < max - 12);
-    }, []);
-
-    useEffect(() => {
-        const el = scrollerRef.current;
-        if (!el) return;
-        sync();
-        el.addEventListener("scroll", sync, { passive: true });
-        const observer = new ResizeObserver(sync);
-        observer.observe(el);
-        return () => {
-            el.removeEventListener("scroll", sync);
-            observer.disconnect();
-        };
-    }, [plugins, sync]);
-
-    const scrollByPage = (direction: -1 | 1) => {
-        const el = scrollerRef.current;
-        if (!el) return;
-        el.scrollBy({ left: direction * Math.max(el.clientWidth * 0.8, 280), behavior: "smooth" });
-    };
-
-    if (plugins.length === 0) return null;
-
-    return (
-        <section className="space-y-3">
-            <h2 className="text-sm font-medium text-text-muted">{title}</h2>
-            <div className="relative">
-                <div
-                    ref={scrollerRef}
-                    className="no-scrollbar flex gap-3 overflow-x-auto scroll-smooth px-1 pb-1"
-                    style={{
-                        maskImage: "linear-gradient(to right, transparent, black 36px, black calc(100% - 36px), transparent)",
-                        WebkitMaskImage: "linear-gradient(to right, transparent, black 36px, black calc(100% - 36px), transparent)",
-                    }}
-                >
-                    {plugins.map((plugin) => (
-                        <div key={plugin.id} className="w-72 shrink-0">
-                            <PluginCard plugin={plugin} onOpen={() => onOpen(plugin)} />
-                        </div>
-                    ))}
-                </div>
-                <button
-                    type="button"
-                    aria-label={`Previous ${title}`}
-                    disabled={!canPrev}
-                    onClick={() => scrollByPage(-1)}
-                    className={cn(
-                        "absolute top-1/2 left-1 z-10 flex size-8 -translate-y-1/2 items-center justify-center rounded-full border border-border-subtle bg-surface-3 text-text-primary shadow-sm transition-opacity",
-                        canPrev ? "opacity-100" : "pointer-events-none opacity-0",
-                    )}
-                >
-                    <Icon icon={ChevronLeft20Regular} />
-                </button>
-                <button
-                    type="button"
-                    aria-label={`Next ${title}`}
-                    disabled={!canNext}
-                    onClick={() => scrollByPage(1)}
-                    className={cn(
-                        "absolute top-1/2 right-1 z-10 flex size-8 -translate-y-1/2 items-center justify-center rounded-full border border-border-subtle bg-surface-3 text-text-primary shadow-sm transition-opacity",
-                        canNext ? "opacity-100" : "pointer-events-none opacity-0",
-                    )}
-                >
-                    <Icon icon={ChevronRight20Regular} />
-                </button>
+            <div className="grid grid-cols-1 gap-x-8 gap-y-1 sm:grid-cols-2">
+                {plugins.map((plugin) => (
+                    <PluginCard
+                        key={plugin.id}
+                        plugin={plugin}
+                        onOpen={() => onOpen(plugin)}
+                    />
+                ))}
             </div>
         </section>
     );
@@ -502,7 +309,7 @@ function PluginDetail({
                 size="sm"
                 className={cn(SETTING_CONTROL_BTN, "mb-10 w-auto")}
             >
-                <Icon icon={ArrowLeft20Regular} />
+                <Icon icon={ArrowLeft} />
                 Back
             </Button>
             <div className="flex items-start gap-4">
@@ -590,8 +397,7 @@ export function PluginsSettingsView() {
     const [category, setCategory] = useState("all");
     const [openToolkit, setOpenToolkit] = useState<string | null>(null);
     const [handoff, setHandoff] = useState<{ name: string; url: string } | null>(null);
-    const heroHoleRef = useRef<HTMLDivElement>(null);
-    const example = useTypedExample(!openToolkit && !query.trim());
+    const [showAll, setShowAll] = useState(false);
 
     const load = useCallback(
         async (force = false, quiet = false) => {
@@ -685,13 +491,10 @@ export function PluginsSettingsView() {
     const browsing = category === "all" && !query.trim();
     const connected = useMemo(() => plugins.filter((p) => p.connected), [plugins]);
     const popular = useMemo(() => pickByToolkit(plugins, POPULAR_TOOLKITS), [plugins]);
-    const inbox = useMemo(() => pickByToolkit(plugins, INBOX_TOOLKITS), [plugins]);
-    const data = useMemo(() => pickByToolkit(plugins, DATA_TOOLKITS), [plugins]);
-    const ship = useMemo(() => pickByToolkit(plugins, SHIP_TOOLKITS), [plugins]);
-    const collab = useMemo(() => pickByToolkit(plugins, COLLAB_TOOLKITS), [plugins]);
 
     const openPlugin = openToolkit ? plugins.find((p) => p.toolkit === openToolkit) : undefined;
     const categoryLabel = category === "all" ? "All" : category;
+    const popularGrid = browsing && !showAll ? popular : filtered;
 
     async function connect(plugin: PluginRow) {
         setBusy(plugin.toolkit);
@@ -731,130 +534,86 @@ export function PluginsSettingsView() {
                         onDisconnect={() => void disconnect(openPlugin)}
                     />
                 ) : (
-                    <div className="mx-auto w-full max-w-7xl">
-                        <div className="relative flex h-[36rem] flex-col items-center justify-center">
-                            <div
-                                className="pointer-events-none absolute inset-0 overflow-hidden"
-                                style={{
-                                    maskImage: "radial-gradient(ellipse 92% 78% at 50% 38%, black 42%, transparent 78%)",
-                                    WebkitMaskImage: "radial-gradient(ellipse 92% 78% at 50% 38%, black 42%, transparent 78%)",
-                                }}
-                            >
-                                <SphereOrbit
-                                    holeRef={heroHoleRef}
-                                    query={query}
-                                    className="absolute inset-0"
-                                />
-                            </div>
-                            <div ref={heroHoleRef} className="relative z-10 mx-auto flex w-full max-w-xl flex-col items-center px-2">
-                                <h1 className="text-center text-5xl font-regular leading-[1.15] tracking-tight text-text-primary">
-                                    Explore what people are
-                                    <br />
-                                    using for skills
-                                </h1>
-                                <div className="relative mt-8 flex h-14 w-full items-center gap-2 rounded-full bg-surface-3 px-2.5">
-                                    <div className="relative min-w-0 flex-1">
-                                        <SearchInput
-                                            borderless
-                                            stickyFade={false}
-                                            clearable
-                                            aria-label="Search skills"
-                                            placeholder=""
-                                            value={query}
-                                            onChange={(e) => setQuery(e.target.value)}
-                                            className="h-14 border-0 bg-transparent"
-                                        />
-                                        {!query ? (
-                                            <span className="pointer-events-none absolute top-1/2 left-9 -translate-y-1/2 text-sm text-text-muted">
-                                                {example}
-                                                <span className="ml-px inline-block h-4 w-px translate-y-0.5 bg-text-muted motion-safe:animate-pulse" />
-                                            </span>
-                                        ) : null}
-                                    </div>
-                                    <DropdownMenu>
-                                        <DropdownMenuTrigger asChild>
-                                            <Button
-                                                variant="ghost"
-                                                size="sm"
-                                                className={cn(SETTING_CONTROL_BTN, "shrink-0")}
-                                            >
-                                                {categoryLabel}
-                                                <Icon icon={ChevronDown20Regular} className="shrink-0 text-text-muted" />
-                                            </Button>
-                                        </DropdownMenuTrigger>
-                                        <DropdownMenuContent align="end" className="min-w-40">
-                                            <DropdownMenuRadioGroup value={category} onValueChange={setCategory}>
-                                                <DropdownMenuRadioItem value="all">All</DropdownMenuRadioItem>
-                                                {categories.map((c) => (
-                                                    <DropdownMenuRadioItem key={c} value={c}>
-                                                        {c}
-                                                    </DropdownMenuRadioItem>
-                                                ))}
-                                            </DropdownMenuRadioGroup>
-                                        </DropdownMenuContent>
-                                    </DropdownMenu>
-                                </div>
-                            </div>
+                    <div className="mx-auto w-full max-w-4xl">
+                        <div className="flex items-start justify-between gap-4">
+                            <h1 className="text-[28px] font-medium tracking-tight text-text-primary">Plugins</h1>
+                        </div>
+                        <div className="mt-5">
+                            <SearchInput
+                                clearable
+                                aria-label="Search plugins"
+                                placeholder="Search"
+                                value={query}
+                                onChange={(e) => setQuery(e.target.value)}
+                                className="h-10 rounded-full bg-surface-3"
+                            />
+                        </div>
+                        <div className="mt-4 flex flex-wrap items-center gap-1.5">
+                            {["all", ...categories].map((value) => {
+                                const active = category === value;
+                                return (
+                                    <button
+                                        key={value}
+                                        type="button"
+                                        onClick={() => {
+                                            setCategory(value);
+                                            setShowAll(false);
+                                        }}
+                                        className={cn(
+                                            "h-8 rounded-full px-3 text-sm transition-colors",
+                                            active
+                                                ? "bg-white/10 text-text-primary"
+                                                : "text-text-muted hover:bg-panel-hover hover:text-text-primary",
+                                        )}
+                                    >
+                                        {value === "all" ? "All" : value}
+                                    </button>
+                                );
+                            })}
                         </div>
 
-                        <div className="relative z-10 mt-2 space-y-8">
+                        <div className="mt-8 space-y-10">
                             {!pluginsAvailable ? (
-                                <div className="squircle-2xl bg-surface-2 px-4 py-10 text-center text-sm text-text-muted">
+                                <div className="px-1 py-10 text-center text-sm text-text-muted">
                                     {auth.loggedIn
                                         ? "Connect to Shape to manage cloud plugins. Local MCP servers still work under MCP."
                                         : "Sign in to Shape to connect plugins. Local MCP servers still work under MCP."}
                                 </div>
                             ) : !configured ? (
-                                <div className="rounded-xl bg-surface-2 px-4 py-10 text-center text-sm text-text-muted">
+                                <div className="px-1 py-10 text-center text-sm text-text-muted">
                                     Plugins are not configured on the server.
                                 </div>
                             ) : loading && plugins.length === 0 ? (
                                 <PluginsCatalogSkeleton />
                             ) : filtered.length === 0 ? (
-                                <div className="rounded-xl bg-surface-2 px-4 py-10 text-center text-sm text-text-muted">
+                                <div className="px-1 py-10 text-center text-sm text-text-muted">
                                     No plugins match
                                 </div>
                             ) : (
                                 <>
-                                    {browsing ? (
-                                        <>
-                                            <ConnectedList
-                                                plugins={connected}
-                                                onOpen={(p) => setOpenToolkit(p.toolkit)}
-                                            />
-                                            <PluginCarousel
-                                                title="Popular"
-                                                plugins={popular}
-                                                onOpen={(p) => setOpenToolkit(p.toolkit)}
-                                            />
-                                            <PluginCarousel
-                                                title="Inbox"
-                                                plugins={inbox}
-                                                onOpen={(p) => setOpenToolkit(p.toolkit)}
-                                            />
-                                            <PluginCarousel
-                                                title="Data"
-                                                plugins={data}
-                                                onOpen={(p) => setOpenToolkit(p.toolkit)}
-                                            />
-                                            <PluginCarousel
-                                                title="Ship code"
-                                                plugins={ship}
-                                                onOpen={(p) => setOpenToolkit(p.toolkit)}
-                                            />
-                                            <PluginCarousel
-                                                title="Stay in the loop"
-                                                plugins={collab}
-                                                onOpen={(p) => setOpenToolkit(p.toolkit)}
-                                            />
-                                        </>
+                                    {browsing && connected.length > 0 ? (
+                                        <ConnectedList
+                                            plugins={connected}
+                                            onOpen={(p) => setOpenToolkit(p.toolkit)}
+                                        />
                                     ) : null}
                                     <section className="space-y-3">
-                                        <h2 className="text-sm font-medium text-text-muted">
-                                            {browsing ? "All plugins" : categoryLabel}
-                                        </h2>
-                                        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
-                                            {filtered.map((plugin) => (
+                                        <div className="flex items-center justify-between gap-3">
+                                            <h2 className="text-sm font-medium text-text-primary">
+                                                {browsing && !showAll ? "Popular plugins" : categoryLabel === "All" ? "All plugins" : categoryLabel}
+                                            </h2>
+                                            {browsing && !showAll && filtered.length > popular.length ? (
+                                                <button
+                                                    type="button"
+                                                    className="text-sm text-text-muted hover:text-text-primary"
+                                                    onClick={() => setShowAll(true)}
+                                                >
+                                                    Show all →
+                                                </button>
+                                            ) : null}
+                                        </div>
+                                        <div className="grid grid-cols-1 gap-x-8 gap-y-1 sm:grid-cols-2">
+                                            {popularGrid.map((plugin) => (
                                                 <PluginCard
                                                     key={plugin.id}
                                                     plugin={plugin}

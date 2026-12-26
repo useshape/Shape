@@ -207,6 +207,9 @@ pub async fn execute_tool(name: &str, args_json: &str, ctx: &ToolCtx<'_>) -> Too
     if !policy.web_search_enabled && matches!(name, "web_search" | "visit_url") {
         return blocked_outcome(name, "Web search is turned off in settings.");
     }
+    if policy.disabled_tools.iter().any(|tool| tool == name) {
+        return blocked_outcome(name, "That tool is turned off in settings.");
+    }
 
     let talk_store = ctx.project_path.is_empty() || ctx.project_path == "__shape_talk__";
     let chat_scratch = crate::agent::commands::history::is_chat_work_dir(ctx.project_path);

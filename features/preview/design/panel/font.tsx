@@ -1,6 +1,7 @@
 "use client";
 
-import { ChevronDown20Regular } from "@fluentui/react-icons/headless/svg/chevron-down";
+import { ChevronDown } from "@coolicons/react";
+
 
 
 import { useRef, useState } from "react";
@@ -101,7 +102,7 @@ export function FontField({
                     )}
                 >
                     <span className="min-w-0 flex-1 truncate text-left font-normal">{value}</span>
-                    <Icon icon={ChevronDown20Regular} className="text-text-muted" />
+                    <Icon icon={ChevronDown} className="text-text-muted" />
                 </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent
@@ -183,7 +184,7 @@ export function WeightField({
                     )}
                 >
                     <span className="min-w-0 flex-1 truncate text-left font-normal">{current}</span>
-                    <Icon icon={ChevronDown20Regular} className="text-text-muted" />
+                    <Icon icon={ChevronDown} className="text-text-muted" />
                 </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent

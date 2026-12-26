@@ -1,6 +1,4 @@
-import { BranchRequest20Regular } from "@fluentui/react-icons/headless/svg/branch-request";
-import { Clipboard20Regular } from "@fluentui/react-icons/headless/svg/clipboard";
-import { Open20Regular } from "@fluentui/react-icons/headless/svg/open";
+import { GitPullRequest, Copy, ExternalLink } from "@coolicons/react";
 import React, { useState, useCallback, useRef, useMemo } from "react";
 import { Icon } from "@/components/ui/icon";
 
@@ -232,7 +230,7 @@ export const GraphCommitRow = React.memo(function GraphCommitRow({
                                     </Tooltip>
                                 )
                             )}
-                            {!compact && isMerge && <Icon icon={BranchRequest20Regular} className="text-text-primary shrink-0 opacity-80" />}
+                            {!compact && isMerge && <Icon icon={GitPullRequest} className="text-text-primary shrink-0 opacity-80" />}
                             {isManager ? (
                                 <span
                                     className={cn(
@@ -304,14 +302,14 @@ export const GraphCommitRow = React.memo(function GraphCommitRow({
                                                 className="flex items-center gap-1.5 cursor-pointer hover:text-text-primary transition-colors py-0.5"
                                                 onClick={(e) => { e.preventDefault(); e.stopPropagation(); navigator.clipboard.writeText(log.hash); notify.success("Copied", "Commit hash copied to clipboard"); }}
                                             >
-                                                <Icon icon={Clipboard20Regular} />
+                                                <Icon icon={Copy} />
                                                 <span className="text-sm font-medium select-text">{log.hash.slice(0, 7)}</span>
                                             </div>
                                             <div
                                                 className="flex items-center gap-1.5 cursor-pointer hover:text-text-primary transition-colors py-0.5"
                                                 onClick={handleOpenGitHub}
                                             >
-                                                <Icon icon={Open20Regular} />
+                                                <Icon icon={ExternalLink} />
                                                 <span className="text-sm">Open in GitHub</span>
                                             </div>
                                         </div>

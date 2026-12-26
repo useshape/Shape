@@ -1,7 +1,7 @@
 "use client";
 
-import { Globe20Filled } from "@fluentui/react-icons/headless/svg/globe";
-import { Search20Regular } from "@fluentui/react-icons/headless/svg/search";
+import { Globe, Search } from "@coolicons/react";
+
 
 import React from "react";
 import { AgentReference } from "@/features/agent/subagents/reference";
@@ -491,7 +491,7 @@ export function ActionItem({
             favicons={favicons}
             icon={
                 "chromiumIcon" in config && config.chromiumIcon ? (
-                    <Icon icon={Globe20Filled} className="text-text-muted" />
+                    <Icon icon={Globe} className="text-text-muted" />
                 ) : undefined
             }
             onClick={

@@ -1,8 +1,7 @@
 "use client";
 
-import { BranchRequest20Regular } from "@fluentui/react-icons/headless/svg/branch-request";
-import { Add20Regular } from "@fluentui/react-icons/headless/svg/add";
-import { Dismiss20Regular } from "@fluentui/react-icons/headless/svg/dismiss";
+import { GitPullRequest, Plus, CloseSmall } from "@coolicons/react";
+
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { arrayMove, useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
@@ -26,7 +25,6 @@ import {
 } from "@/components/ui/context";
 import { TabBarShell } from "@/features/editor/ui/tabs/tab-bar-shell";
 import {
-    WORKBENCH_TAB_ACTION_BUTTON_CLASS,
     WORKBENCH_TAB_CONTENT_ACTIVE_CLASS,
     WORKBENCH_TAB_CONTENT_CLASS,
     workbenchTabItemClass,
@@ -134,11 +132,14 @@ function SortableWorkspaceTab({
                     {...attributes}
                     {...listeners}
                     onClick={() => onSelect(tab.id)}
-                    className={cn(workbenchTabItemClass(isActive, isDragging))}
+                    className={cn(
+                        workbenchTabItemClass(isActive, isDragging, true),
+                        "h-8 w-auto min-w-[72px] max-w-[200px] rounded-lg px-2.5",
+                        isActive && "bg-white/10",
+                    )}
                 >
-                    <div className={cn(WORKBENCH_TAB_CONTENT_CLASS, isActive && WORKBENCH_TAB_CONTENT_ACTIVE_CLASS)}>
+                    <div className={cn(WORKBENCH_TAB_CONTENT_CLASS, "min-w-0 flex-1", isActive && WORKBENCH_TAB_CONTENT_ACTIVE_CLASS)}>
                     <div className="relative flex h-4 w-4 shrink-0 items-center justify-center">
-                        <span className={cn("flex items-center justify-center", canClose && "group-hover:opacity-0")}>
                             {tab.kind === "browser" && tab.url ? (
                                 <Favicon url={tab.url} src={tab.favicon} size={16} />
                             ) : tab.kind === "file" || tab.kind === "diff" ? (
@@ -146,7 +147,16 @@ function SortableWorkspaceTab({
                             ) : (
                                 <Icon icon={iconFor(tab.kind)} className="text-text-muted" />
                             )}
-                        </span>
+                    </div>
+                        <FadingLabel text={tab.title} />
+                        {prMark ? (
+                            <Icon
+                                icon={GitPullRequest}
+                                className={cn("ml-auto size-3.5 shrink-0", prMarkClass(prMark))}
+                                aria-label={`Pull request ${prMark}`}
+                            />
+                        ) : null}
+                    </div>
                         {canClose ? (
                             <button
                                 type="button"
@@ -156,21 +166,14 @@ function SortableWorkspaceTab({
                                     event.stopPropagation();
                                     onClose(tab.id);
                                 }}
-                                className="absolute inset-0 flex items-center justify-center text-text-muted opacity-0 hover:text-text-primary group-hover:opacity-100"
+                                className={cn(
+                                    "ml-0.5 flex size-5 shrink-0 items-center justify-center rounded-sm text-text-muted hover:bg-white/10 hover:text-text-primary",
+                                    isActive ? "opacity-100" : "opacity-0 group-hover:opacity-100",
+                                )}
                             >
-                                <Icon icon={Dismiss20Regular} className="icon-sm" />
+                                <Icon icon={CloseSmall} className="icon-sm" />
                             </button>
                         ) : null}
-                    </div>
-                        <FadingLabel text={tab.title} />
-                        {prMark ? (
-                            <Icon
-                                icon={BranchRequest20Regular}
-                                className={cn("ml-auto size-3.5 shrink-0", prMarkClass(prMark))}
-                                aria-label={`Pull request ${prMark}`}
-                            />
-                        ) : null}
-                    </div>
                 </div>
             </ContextMenuTrigger>
             <ContextMenuContent className="min-w-44">
@@ -226,10 +229,11 @@ export function NewWorkspaceTabButton({ onNew }: { onNew: (kind: TabKind) => voi
             <DropdownMenuTrigger asChild>
                 <button
                     type="button"
-                    className="flex size-8 shrink-0 items-center justify-center rounded-full text-text-muted [--icon-size:14px] hover:bg-panel-hover hover:text-text-primary"
+                    className="flex size-8 shrink-0 items-center justify-center rounded-lg text-text-muted hover:bg-panel-hover hover:text-text-primary"
                     aria-label="New tab"
+                    data-no-drag
                 >
-                    <Icon icon={Add20Regular} />
+                    <Icon icon={Plus} className="[--icon-size:16px]" />
                 </button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
@@ -243,78 +247,6 @@ export function NewWorkspaceTabButton({ onNew }: { onNew: (kind: TabKind) => voi
     );
 }
 
-function DockTabs({
-    tabs,
-    activeId,
-    onSelect,
-    onClose,
-    query,
-    onQuery,
-    className,
-}: {
-    tabs: WorkspaceTab[];
-    activeId: string;
-    onSelect: (id: string) => void;
-    onClose: (id: string) => void;
-    query: string;
-    onQuery: (value: string) => void;
-    className?: string;
-}) {
-    return (
-        <div className={cn("flex h-10 min-w-0 flex-1 items-center", className)}>
-            <div
-                role="tablist"
-                className="flex h-10 min-w-0 flex-1 items-center rounded-full border border-border/20 bg-surface-5 p-1"
-            >
-                {tabs.length === 0 ? (
-                    <input
-                        value={query}
-                        onChange={(event) => onQuery(event.target.value)}
-                        placeholder="Search"
-                        aria-label="Search"
-                        className="h-full min-w-0 flex-1 bg-transparent px-3 text-sm text-text-primary outline-none placeholder:text-text-muted"
-                    />
-                ) : (
-                    tabs.map((tab) => {
-                        const active = tab.id === activeId;
-                        return (
-                            <div
-                                key={tab.id}
-                                role="tab"
-                                aria-label={tab.title}
-                                aria-selected={active}
-                                onClick={() => onSelect(tab.id)}
-                                className={cn(
-                                    "group relative flex h-full min-w-0 flex-1 cursor-pointer items-center justify-center rounded-full px-3 text-sm",
-                                    active
-                                        ? "bg-white/10 text-text-primary"
-                                        : "text-text-muted hover:text-text-primary",
-                                )}
-                            >
-                                {tab.kind === "file" || tab.kind === "diff" ? (
-                                    <FileIcon name={fileDisplayName(tab.path || tab.title)} className="mr-1.5 size-4 shrink-0" />
-                                ) : null}
-                                <FadingLabel text={tab.title} fill />
-                                <button
-                                    type="button"
-                                    aria-label={`Close ${tab.title}`}
-                                    onClick={(event) => {
-                                        event.stopPropagation();
-                                        onClose(tab.id);
-                                    }}
-                                    className="absolute right-2 top-1/2 flex -translate-y-1/2 text-text-muted opacity-0 hover:text-text-primary group-hover:opacity-100"
-                                >
-                                    <Icon icon={Dismiss20Regular} className="icon-sm" />
-                                </button>
-                            </div>
-                        );
-                    })
-                )}
-            </div>
-        </div>
-    );
-}
-
 export function WorkspaceTabs({
     tabs,
     activeId,
@@ -322,11 +254,8 @@ export function WorkspaceTabs({
     onClose,
     onNew,
     onReorder,
-    query = "",
-    onQuery,
     className,
     fade,
-    dock = false,
 }: {
     tabs: WorkspaceTab[];
     activeId: string;
@@ -334,11 +263,8 @@ export function WorkspaceTabs({
     onClose: (id: string) => void;
     onNew: (kind: TabKind) => void;
     onReorder: (next: WorkspaceTab[]) => void;
-    query?: string;
-    onQuery?: (value: string) => void;
     className?: string;
     fade?: boolean;
-    dock?: boolean;
 }) {
     const { project_path } = useProjectState();
     useEffect(() => {
@@ -366,57 +292,22 @@ export function WorkspaceTabs({
         [onReorder, uniqueTabs],
     );
 
-    if (dock) {
-        return (
-            <DockTabs
-                tabs={uniqueTabs}
-                activeId={activeId}
-                onSelect={onSelect}
-                onClose={onClose}
-                query={query}
-                onQuery={onQuery ?? (() => {})}
-                className={className}
-            />
-        );
-    }
-
-    const newMenu = (
-        <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-                <button
-                    type="button"
-                    className={WORKBENCH_TAB_ACTION_BUTTON_CLASS}
-                    aria-label="New tab"
-                    data-no-drag
-                >
-                    <Icon icon={Add20Regular} />
-                </button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-                {PANE_KINDS.map(([kind, label]) => (
-                    <DropdownMenuItem key={kind} onSelect={() => onNew(kind)}>
-                        {label}
-                    </DropdownMenuItem>
-                ))}
-            </DropdownMenuContent>
-        </DropdownMenu>
-    );
-
     return (
         <TabBarShell
             dndId="agent-workspace-tabs"
             itemIds={uniqueTabs.map((t) => t.id)}
             onDragEnd={handleDragEnd}
-            actions={newMenu}
+            listEnd={<NewWorkspaceTabButton onNew={onNew} />}
             fade={fade}
-            className={cn("h-titlebar bg-panel px-1", className)}
+            shrink
+            className={cn("h-full min-w-0 flex-1 bg-transparent px-0", className)}
         >
             {uniqueTabs.map((tab) => (
                 <SortableWorkspaceTab
                     key={tab.id}
                     tab={tab}
                     isActive={tab.id === activeId}
-                    canClose={uniqueTabs.length > 1}
+                    canClose
                     onSelect={onSelect}
                     onClose={onClose}
                     onCloseOthers={(id) => {

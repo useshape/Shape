@@ -1,45 +1,101 @@
 "use client";
 
 import { GithubMark } from "@/components/ui/github-mark";
-import { Compose20Regular } from "@fluentui/react-icons/headless/svg/compose";
-import { Settings24Regular } from "@fluentui/react-icons/headless/svg/settings";
-import { PuzzlePiece20Regular } from "@fluentui/react-icons/headless/svg/puzzle-piece";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { type IconGlyph, Icon } from "@/components/ui/icon";
+import { ArrowLeft, ArrowRight, Blocks, CloudEditCorner, FolderSearchCorner, NoteEdit, Settings } from "@coolicons/react";
+import type { IconComponent } from "@coolicons/react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { Icon } from "@/components/ui/icon";
 import { cn } from "@/lib/utils";
 import { loginGitHub, useGitHubAuth } from "@/lib/github/store";
 import { openSettingsWindow } from "@/lib/window/open-settings";
 import { ChatList } from "./chats";
-import { AccountMenuButton } from "./menu";
+import { AccountMenuButton, UpgradeToPlusButton } from "./menu";
 import { useChromeKind } from "@/lib/ui/chrome-platform";
 import { Button } from "@/components/ui/button";
 import { ChromeIconButton, SidebarToggleBtn, AGENT_SIDEBAR_BACK_SLOT } from "../chrome";
 import type { AgentOverlay } from "../overlay";
+import {
+    chatNavBack,
+    chatNavForward,
+    ensureChatNav,
+    getChatNav,
+    subscribeChatNav,
+} from "@/features/chat/lib/chat-nav";
 export const AGENT_SIDEBAR_NAV_SLOT = "shape-agent-sidebar-nav";
 
 function NavItem({
     label,
-    icon,
+    icon: Glyph,
+    iconClassName,
     onClick,
     collapsed,
     active,
 }: {
     label: string;
-    icon: IconGlyph;
+    icon: IconComponent;
+    iconClassName?: string;
     onClick: () => void;
     collapsed?: boolean;
     active?: boolean;
 }) {
+    if (collapsed) {
+        return (
+            <ChromeIconButton
+                label={label}
+                onClick={onClick}
+                collapsed
+                active={active}
+                square
+                side="right"
+            >
+                <Glyph size={16} className={iconClassName} />
+            </ChromeIconButton>
+        );
+    }
     return (
-        <ChromeIconButton
-            label={label}
+        <button
+            type="button"
             onClick={onClick}
-            collapsed={collapsed}
-            active={active}
-            side={collapsed ? "right" : "bottom"}
+            className={cn(
+                "flex h-9 w-full items-center gap-2 rounded-md px-2 text-left text-[15px] text-text-secondary",
+                "hover:bg-panel-hover hover:text-text-primary",
+                active && "bg-panel-hover text-text-primary",
+            )}
         >
-            <Icon icon={icon} />
-        </ChromeIconButton>
+            <span className="flex size-[17px] shrink-0 items-center justify-center">
+                <Glyph size={17} className={iconClassName} />
+            </span>
+            <span className="min-w-0 truncate">{label}</span>
+        </button>
+    );
+}
+
+function HistoryArrows({ collapsed }: { collapsed?: boolean }) {
+    const nav = useSyncExternalStore(subscribeChatNav, getChatNav, getChatNav);
+    useEffect(() => {
+        ensureChatNav();
+    }, []);
+    return (
+        <div className={cn("flex items-center", collapsed ? "flex-col gap-1" : "gap-0.5")}>
+            <button
+                type="button"
+                aria-label="Back"
+                disabled={!nav.canBack}
+                onClick={chatNavBack}
+                className="flex size-8 items-center justify-center rounded-md text-text-muted hover:bg-panel-hover hover:text-text-primary disabled:pointer-events-none disabled:text-text-disabled"
+            >
+                <ArrowLeft size={20} />
+            </button>
+            <button
+                type="button"
+                aria-label="Forward"
+                disabled={!nav.canForward}
+                onClick={chatNavForward}
+                className="flex size-8 items-center justify-center rounded-md text-text-muted hover:bg-panel-hover hover:text-text-primary disabled:pointer-events-none disabled:text-text-disabled"
+            >
+                <ArrowRight size={20} />
+            </button>
+        </div>
     );
 }
 
@@ -61,8 +117,7 @@ export function AgentSidebar({
     const macos = useChromeKind() === "macos";
     const showHostedNav = overlay != null && overlay.type !== "settings";
     const [sideWidth, setSideWidth] = useState(360);
-    const [sideResizing, setSideResizing] = useState(false);
-    const [sideTabNear, setSideTabNear] = useState(false);
+    const [, setSideResizing] = useState(false);
     const sideWidthRef = useRef(360);
     const sideDragging = useRef(false);
     const sideRef = useRef<HTMLDivElement>(null);
@@ -87,11 +142,6 @@ export function AgentSidebar({
             const left = shell?.getBoundingClientRect().left ?? 0;
             const max = Math.max(220, Math.min(480, Math.round(window.innerWidth * 0.42)));
             const next = Math.max(200, Math.min(max, Math.round(e.clientX - left)));
-            const tab = sideTabRef.current;
-            if (tab) {
-                const lean = Math.max(-5, Math.min(5, (e.clientX - tab.getBoundingClientRect().left) * 0.12));
-                tab.style.transform = `translate(calc(100% + ${lean}px), -50%)`;
-            }
             sideWidthRef.current = next;
             paintSidebar(next);
         };
@@ -100,7 +150,6 @@ export function AgentSidebar({
             sideDragging.current = false;
             setSideResizing(false);
             setSideWidth(sideWidthRef.current);
-            if (sideTabRef.current) sideTabRef.current.style.transform = "translate(100%, -50%)";
             document.body.style.cursor = "";
             document.body.style.userSelect = "";
         };
@@ -133,10 +182,20 @@ export function AgentSidebar({
         void openSettingsWindow({ category: "agents", section: "plugins" });
     };
 
+    const openExplorer = () => {
+        window.dispatchEvent(new CustomEvent("shape-layout-toggle", { detail: { id: "files-mode" } }));
+    };
+
+    const openChanges = () => {
+        window.dispatchEvent(new CustomEvent("shape-set-active-tab", { detail: "changes" }));
+    };
+
     const nav = (
-        <nav className={cn("flex shrink-0", expanded ? "flex-row items-center gap-1" : "flex-col items-center gap-1 px-1.5")}>
-            <NavItem label="New chat" icon={Compose20Regular} onClick={newChat} collapsed={!expanded} />
-            <NavItem label="Plugins" icon={PuzzlePiece20Regular} onClick={openPlugins} collapsed={!expanded} />
+        <nav className={cn("flex shrink-0", expanded ? "flex-col gap-0.5 px-1.5" : "flex-col items-center gap-1 px-1.5")}>
+            <NavItem label="New chat" icon={NoteEdit} onClick={newChat} collapsed={!expanded} />
+            <NavItem label="Plugins" icon={Blocks} onClick={openPlugins} collapsed={!expanded} />
+            <NavItem label="Explorer" icon={FolderSearchCorner} onClick={openExplorer} collapsed={!expanded} />
+            <NavItem label="Changes" icon={CloudEditCorner} iconClassName="translate-x-px" onClick={openChanges} collapsed={!expanded} />
         </nav>
     );
 
@@ -151,21 +210,11 @@ export function AgentSidebar({
                 flexBasis: !open ? 0 : !expanded ? 48 : sideWidth,
                 transition: "none",
             }}
-            onMouseMove={(e) => {
-                if (!expanded || !open || sideDragging.current) return;
-                const bounds = e.currentTarget.getBoundingClientRect();
-                const dist = Math.hypot(e.clientX - bounds.right, e.clientY - (bounds.top + bounds.height / 2));
-                const near = dist < 128;
-                setSideTabNear((prev) => (prev === near ? prev : near));
-            }}
-            onMouseLeave={() => {
-                if (!sideDragging.current) setSideTabNear(false);
-            }}
         >
         <aside
             aria-hidden={!open}
             className={cn(
-                "flex h-full w-full flex-col overflow-hidden bg-panel text-text-primary",
+                "flex h-full w-full flex-col overflow-hidden bg-sidebar text-text-primary",
                 !expanded && open && "w-12",
             )}
         >
@@ -182,17 +231,17 @@ export function AgentSidebar({
                 <div
                     className={cn(
                         "relative z-20 flex h-titlebar shrink-0 items-center",
-                        expanded ? "justify-between pl-2 pr-2" : "justify-center px-1.5",
+                        expanded ? "justify-between pl-3 pr-1.5" : "justify-center px-1",
                     )}
                     data-chrome-leading="true"
-                    style={macos && expanded ? { paddingLeft: "var(--traffic-lights-inset)" } : undefined}
+                    style={macos && expanded ? { paddingLeft: "calc(var(--traffic-lights-inset) + 6px)" } : undefined}
                 >
                     {expanded ? (
                         <div className="flex min-w-0 items-center gap-1">
                             {showHostedNav ? (
                                 <div id={AGENT_SIDEBAR_BACK_SLOT} className="flex min-w-0 items-center" />
                             ) : (
-                                nav
+                                <HistoryArrows />
                             )}
                         </div>
                     ) : null}
@@ -212,14 +261,18 @@ export function AgentSidebar({
                 ) : (
                     <>
                         {expanded ? (
-                            <ChatList
-                                onNewChat={() => {
-                                    window.dispatchEvent(new Event("shape-chat-new"));
-                                    window.dispatchEvent(new Event("shape-chat-focus-input"));
-                                }}
-                            />
+                            <>
+                                {nav}
+                                <ChatList
+                                    onNewChat={() => {
+                                        window.dispatchEvent(new Event("shape-chat-new"));
+                                        window.dispatchEvent(new Event("shape-chat-focus-input"));
+                                    }}
+                                />
+                            </>
                         ) : (
                             <>
+                                <HistoryArrows collapsed />
                                 {nav}
                                 <div className="min-h-0 flex-1" />
                             </>
@@ -247,28 +300,32 @@ export function AgentSidebar({
                                     Connect GitHub
                                 </Button>
                             ) : null}
-                            <div className="flex items-center">
-                                <AccountMenuButton
-                                    side="top"
-                                    align="start"
-                                    chevron={false}
-                                    showName
-                                    avatarSize={22}
-                                    className="h-10 min-w-0 flex-1 justify-start gap-2 px-1.5"
-                                />
-                                <ChromeIconButton
-                                    label="Settings"
-                                    onClick={() => void openSettingsWindow()}
-                                    side="top"
-                                >
-                                    <Icon icon={Settings24Regular} />
-                                </ChromeIconButton>
+                            <div className="flex flex-col gap-1 px-1 pb-1">
+                                <div className="flex items-center">
+                                    <AccountMenuButton
+                                        side="top"
+                                        align="start"
+                                        chevron
+                                        showName
+                                        avatarSize={22}
+                                        className="h-10 min-w-0 flex-1 justify-start gap-2 px-1.5"
+                                    />
+                                    <ChromeIconButton
+                                        label="Settings"
+                                        onClick={() => void openSettingsWindow()}
+                                        side="top"
+                                        square
+                                    >
+                                        <Settings size={16} />
+                                    </ChromeIconButton>
+                                </div>
+                                <UpgradeToPlusButton />
                             </div>
                         </>
                     ) : (
                         <NavItem
                             label="Settings"
-                            icon={Settings24Regular}
+                            icon={Settings}
                             onClick={() => void openSettingsWindow()}
                             collapsed
                         />
@@ -281,29 +338,15 @@ export function AgentSidebar({
                     ref={sideTabRef}
                     type="button"
                     aria-label="Resize sidebar"
-                    className={cn(
-                        "absolute top-1/2 right-0 z-40 flex h-11 w-4 cursor-col-resize items-center justify-center",
-                        "transition-opacity duration-150 ease-[cubic-bezier(0.22,1,0.36,1)]",
-                        sideTabNear || sideResizing ? "opacity-100" : "opacity-0",
-                    )}
-                    style={{ transform: "translate(100%, -50%)" }}
+                    className="absolute inset-y-0 right-0 z-40 w-1.5 cursor-col-resize"
                     onMouseDown={(e) => {
                         e.preventDefault();
                         sideDragging.current = true;
                         setSideResizing(true);
-                        setSideTabNear(true);
                         document.body.style.cursor = "col-resize";
                         document.body.style.userSelect = "none";
                     }}
-                >
-                    <span
-                        className={cn(
-                            "block w-[3px] rounded-full bg-text-muted/55 shadow-[0_1px_1px_rgba(0,0,0,0.45)]",
-                            "transition-[height,background-color] duration-150",
-                            sideResizing ? "h-9 bg-text-primary/80" : "h-7",
-                        )}
-                    />
-                </button>
+                />
             ) : null}
         </div>
         </>

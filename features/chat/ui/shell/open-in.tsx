@@ -1,6 +1,7 @@
 "use client";
 
-import { ChevronDown20Regular } from "@fluentui/react-icons/headless/svg/chevron-down";
+import { ChevronDown } from "@coolicons/react";
+
 import type { IconModule } from "thesvg";
 import androidStudio from "thesvg/android-studio";
 import antigravity from "thesvg/google-antigravity";
@@ -111,7 +112,7 @@ export function OpenInMenu({ path }: { path?: string | null } = {}) {
                     >
                         <BrandIcon icon={cursor} />
                         <span>Open</span>
-                        <Icon icon={ChevronDown20Regular} className="opacity-60" />
+                        <Icon icon={ChevronDown} className="opacity-60" />
                     </Button>
                 </DropdownMenuTrigger>
             </Tooltip>

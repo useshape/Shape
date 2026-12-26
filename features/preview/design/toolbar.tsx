@@ -1,12 +1,7 @@
 "use client";
 
-import { Add20Regular } from "@fluentui/react-icons/headless/svg/add";
-import { ArrowLeft20Regular } from "@fluentui/react-icons/headless/svg/arrow-left";
-import { ArrowRight20Regular } from "@fluentui/react-icons/headless/svg/arrow-right";
-import { ArrowSync20Regular } from "@fluentui/react-icons/headless/svg/arrow-sync";
-import { ArrowUndo20Regular } from "@fluentui/react-icons/headless/svg/arrow-undo";
-import { Dismiss20Regular } from "@fluentui/react-icons/headless/svg/dismiss";
-import { Edit20Regular } from "@fluentui/react-icons/headless/svg/edit";
+import { Plus, ArrowLeft, ArrowRight, Reload, Undo, CloseSmall, Pencil } from "@coolicons/react";
+
 
 
 import { Button } from "@/components/ui/button";
@@ -150,7 +145,7 @@ export function DesignToolbar({
                                             onCloseTab(tab.id);
                                         }}
                                     >
-                                        <Icon icon={Dismiss20Regular} />
+                                        <Icon icon={CloseSmall} />
                                     </button>
                                 ) : null}
                             </div>
@@ -166,7 +161,7 @@ export function DesignToolbar({
                             data-no-drag
                             onClick={onNewTab}
                         >
-                            <Icon icon={Add20Regular} />
+                            <Icon icon={Plus} />
                         </Button>
                     </Tooltip>
                 </div>
@@ -180,7 +175,7 @@ export function DesignToolbar({
                         disabled={!canBack}
                         onClick={onBack}
                     >
-                        <Icon icon={ArrowLeft20Regular} />
+                        <Icon icon={ArrowLeft} />
                     </Button>
                 </Tooltip>
                 <Tooltip content="Forward">
@@ -191,12 +186,12 @@ export function DesignToolbar({
                         disabled={!canForward}
                         onClick={onForward}
                     >
-                        <Icon icon={ArrowRight20Regular} />
+                        <Icon icon={ArrowRight} />
                     </Button>
                 </Tooltip>
                 <Tooltip content="Reload">
                     <Button variant="ghost" size="icon" aria-label="Reload" onClick={onReload}>
-                        <Icon icon={ArrowSync20Regular} />
+                        <Icon icon={Reload} />
                     </Button>
                 </Tooltip>
                 <form
@@ -218,7 +213,7 @@ export function DesignToolbar({
                 </form>
                 <Tooltip content="Undo">
                     <Button variant="ghost" size="icon" aria-label="Undo" onClick={onUndo}>
-                        <Icon icon={ArrowUndo20Regular} />
+                        <Icon icon={Undo} />
                     </Button>
                 </Tooltip>
                 <Button
@@ -227,7 +222,7 @@ export function DesignToolbar({
                     className={cn("gap-1.5", designOn && "bg-panel-active")}
                     onClick={() => onModeChange(designOn ? "normal" : "select")}
                 >
-                    <Icon icon={Edit20Regular} />
+                    <Icon icon={Pencil} />
                     Design Mode
                 </Button>
             </div>

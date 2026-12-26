@@ -927,9 +927,13 @@ pub(super) fn tool_report_progress(args: &Value) -> ToolOutcome {
     if text.is_empty() || text.chars().count() > 480 || text.contains('<') {
         return error_outcome("report_progress", "Use a short message without tags (1-480 characters).");
     }
+    let plain = streaming::clip_progress_line(text);
+    if plain.is_empty() {
+        return error_outcome("report_progress", "Use a short plain sentence.");
+    }
     ToolOutcome {
         tool_result: "Update shared. Continue the remaining work.".into(),
-        ui_chunk: format!("\n\n{text}\n\n"),
+        ui_chunk: format!("\n\n{plain}\n\n"),
         side_effect: None,
     }
 }

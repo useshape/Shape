@@ -1,14 +1,7 @@
 "use client";
 
-import { Add20Regular } from "@fluentui/react-icons/headless/svg/add";
-import { Camera20Filled } from "@fluentui/react-icons/headless/svg/camera";
-import { Dismiss20Regular } from "@fluentui/react-icons/headless/svg/dismiss";
-import { Eye20Regular } from "@fluentui/react-icons/headless/svg/eye";
-import { EyeOff20Regular } from "@fluentui/react-icons/headless/svg/eye-off";
-import { LinkDismiss20Regular } from "@fluentui/react-icons/headless/svg/link-dismiss";
-import { Stop20Filled } from "@fluentui/react-icons/headless/svg/stop";
-import { Subtract20Regular } from "@fluentui/react-icons/headless/svg/subtract";
-import { WeatherSunny20Regular } from "@fluentui/react-icons/headless/svg/weather-sunny";
+import { Plus, Camera, CloseSmall, Eye, EyeOff, LinkBreak, Stop, Minus, Sun } from "@coolicons/react";
+
 
 
 import { convertFileSrc } from "@tauri-apps/api/core";
@@ -297,7 +290,7 @@ export function ColorField({
                                 className="size-6"
                                 onClick={() => setOpen(false)}
                             >
-                                <Icon icon={Dismiss20Regular} />
+                                <Icon icon={CloseSmall} />
                             </Button>
                         </div>
                         <div
@@ -423,13 +416,13 @@ export function ColorField({
                 <span className="pr-2 text-xs font-medium text-text-muted">%</span>
             </div>
             {bound ? (
-                <IconButton label="Detach token" icon={LinkDismiss20Regular} onClick={detach} />
+                <IconButton label="Detach token" icon={LinkBreak} onClick={detach} />
             ) : null}
             {compact ? null : (
             <>
             <IconButton
                 label="Toggle visibility"
-                icon={visible ? Eye20Regular : EyeOff20Regular}
+                icon={visible ? Eye : EyeOff}
                 active={visible}
                 onClick={() => {
                     const next = visible ? "transparent" : cssColor(normalizedHex);
@@ -440,7 +433,7 @@ export function ColorField({
             />
             <IconButton
                 label="Remove"
-                icon={Subtract20Regular}
+                icon={Minus}
                 onClick={() => {
                     setVisible(false);
                     onPreview({ [property]: mapValue("transparent") });
@@ -528,7 +521,7 @@ function ImageFillField({
                 </Button>
                 <IconButton
                     label="Clear image"
-                    icon={Subtract20Regular}
+                    icon={Minus}
                     onClick={() =>
                         write({
                             "background-image": "none",
@@ -676,7 +669,7 @@ function GradientEditor({
                 />
                 <IconButton
                     label="Add stop"
-                    icon={Add20Regular}
+                    icon={Plus}
                     onClick={() => {
                         const at = 50;
                         const stops = [...parsed.stops, { color: active.color, at }].sort((a, b) => a.at - b.at);
@@ -792,9 +785,9 @@ export function FillControls({
                     setImageIntent(true);
                 }}
                 items={[
-                    { value: "solid", icon: Stop20Filled, title: "Solid fill" },
-                    { value: "gradient", icon: WeatherSunny20Regular, title: "Gradient fill" },
-                    { value: "image", icon: Camera20Filled, title: "Image fill" },
+                    { value: "solid", icon: Stop, title: "Solid fill" },
+                    { value: "gradient", icon: Sun, title: "Gradient fill" },
+                    { value: "image", icon: Camera, title: "Image fill" },
                 ]}
             />
             {mode === "image" ? (

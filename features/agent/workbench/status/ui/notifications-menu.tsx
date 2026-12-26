@@ -1,9 +1,7 @@
 "use client";
 
-import { Alert20Filled, Alert20Regular } from "@fluentui/react-icons/headless/svg/alert";
-import { CheckmarkCircle20Filled } from "@fluentui/react-icons/headless/svg/checkmark-circle";
-import { DismissCircle20Filled } from "@fluentui/react-icons/headless/svg/dismiss-circle";
-import { Info20Regular } from "@fluentui/react-icons/headless/svg/info";
+import { Bell, CircleCheck, CircleClose, Info } from "@coolicons/react";
+
 
 
 import { Icon } from "@/components/ui/icon";
@@ -40,7 +38,7 @@ export function NotificationsMenu() {
                     size="sm"
                     className="relative h-full px-2 shrink-0 text-text-muted hover:text-text-primary"
                 >
-                    <Icon icon={Alert20Filled} />
+                    <Icon icon={Bell} />
                     {unreadCount > 0 && (
                         <span className="absolute top-1 right-1 flex h-3.5 min-w-[14px] items-center justify-center rounded-full bg-accent px-1 text-2xs font-medium text-accent-fg">
                             {Math.min(unreadCount, 99)}
@@ -65,12 +63,12 @@ export function NotificationsMenu() {
                                 <Icon
                                     icon={
                                         notification.type === "error"
-                                            ? DismissCircle20Filled
+                                            ? CircleClose
                                             : notification.type === "warning"
-                                                ? Alert20Regular
+                                                ? Bell
                                                 : notification.type === "success"
-                                                    ? CheckmarkCircle20Filled
-                                                    : Info20Regular
+                                                    ? CircleCheck
+                                                    : Info
                                     }
                                     className={cn(
                                         "mt-0.5 shrink-0",

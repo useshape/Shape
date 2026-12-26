@@ -152,7 +152,7 @@ pub(in crate::agent::tools::dispatch) async fn execute_terminal_session(command:
         json!({
             "phase": "tool",
             "tool": "run_terminal",
-            "label": format!("Running {}", clip(command, 60)),
+            "label": "Working",
         }),
     );
 

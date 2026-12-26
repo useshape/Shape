@@ -1,12 +1,7 @@
 "use client";
 
-import { ArrowLeft20Regular } from "@fluentui/react-icons/headless/svg/arrow-left";
-import { Chat20Filled } from "@fluentui/react-icons/headless/svg/chat";
-import { Circle20Filled } from "@fluentui/react-icons/headless/svg/circle";
-import { Note20Regular } from "@fluentui/react-icons/headless/svg/note";
-import { Open20Regular } from "@fluentui/react-icons/headless/svg/open";
-import { Search20Regular } from "@fluentui/react-icons/headless/svg/search";
-import { Sparkle20Filled } from "@fluentui/react-icons/headless/svg/sparkle";
+import { ArrowLeft, Chat, Circle, Note, ExternalLink, Search, Sparkle } from "@coolicons/react";
+
 
 
 
@@ -121,7 +116,7 @@ function FindingCard({
                     className="h-6 gap-1 px-1.5 text-2xs"
                     onClick={onFix}
                 >
-                    <Icon icon={Chat20Filled} />
+                    <Icon icon={Chat} />
                     Fix in chat
                 </Button>
             </div>
@@ -624,7 +619,7 @@ export function GitHubDetailPane({
                             onClick={onBack}
                             aria-label="Back to list"
                         >
-                            <Icon icon={ArrowLeft20Regular} />
+                            <Icon icon={ArrowLeft} />
                         </Button>
                     ) : null}
                 </div>
@@ -652,7 +647,7 @@ export function GitHubDetailPane({
                             onClick={onBack}
                             aria-label="Back to list"
                         >
-                            <Icon icon={ArrowLeft20Regular} />
+                            <Icon icon={ArrowLeft} />
                         </Button>
                     ) : null}
                     <div className="min-w-0 flex-1">
@@ -730,7 +725,7 @@ export function GitHubDetailPane({
                             className="h-7 gap-1 px-2"
                             onClick={() => openUrl(url)}
                         >
-                            <Icon icon={Open20Regular} />
+                            <Icon icon={ExternalLink} />
                             Open
                         </Button>
                     ) : null}
@@ -771,7 +766,7 @@ export function GitHubDetailPane({
                                 onClick={() => void runWalkthrough()}
                             >
                                 <Icon
-                                    icon={Sparkle20Filled}
+                                    icon={Sparkle}
                                     className={cn(walkthroughLoading && "animate-spin")}
                                 />
                                 {walkthroughLoading ? "Walking through…" : "Walk through"}
@@ -784,7 +779,7 @@ export function GitHubDetailPane({
                                 onClick={() => void runFindIssues()}
                             >
                                 <Icon
-                                    icon={Search20Regular}
+                                    icon={Search}
                                     className={cn(findingsLoading && "animate-spin")}
                                 />
                                 {findingsLoading ? "Finding issues…" : "Find issues"}
@@ -795,7 +790,7 @@ export function GitHubDetailPane({
                                 className="h-7 gap-1 px-2 text-xs"
                                 onClick={askInChat}
                             >
-                                <Icon icon={Chat20Filled} />
+                                <Icon icon={Chat} />
                                 Ask in chat
                             </Button>
                         </div>
@@ -832,7 +827,7 @@ export function GitHubDetailPane({
                                             onClick={() => void runWalkthrough()}
                                         >
                                             <Icon
-                                                icon={Sparkle20Filled}
+                                                icon={Sparkle}
                                             />
                                             Walk through this pull request
                                         </Button>
@@ -1112,7 +1107,7 @@ export function GitHubDetailPane({
                                             }
                                         >
                                             <Icon
-                                                icon={Circle20Filled}
+                                                icon={Circle}
                                                 className="shrink-0 text-text-muted"
                                             />
                                             <span className="min-w-0 flex-1 truncate text-sm">
@@ -1423,7 +1418,7 @@ export function GitHubDetailPane({
                         className="h-7 w-full gap-1 text-xs"
                         onClick={askInChat}
                     >
-                        <Icon icon={Chat20Filled} />
+                        <Icon icon={Chat} />
                         Ask in chat
                     </Button>
                 </div>

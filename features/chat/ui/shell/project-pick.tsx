@@ -1,8 +1,7 @@
 "use client";
 
-import { Add20Regular } from "@fluentui/react-icons/headless/svg/add";
-import { Folder20Filled } from "@fluentui/react-icons/headless/svg/folder";
-import { FolderOpen20Regular } from "@fluentui/react-icons/headless/svg/folder-open";
+import { Plus, Folder, FolderOpen } from "@coolicons/react";
+
 
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { QuickPick, type QuickPickItem } from "@/components/ui/quick-pick";
@@ -187,7 +186,7 @@ export function ProjectQuickPick({
                 id: r.path,
                 label: getRepoName(r.path),
                 description: r.path,
-                icon: Folder20Filled,
+                icon: Folder,
                 hint: i < 9 ? `Ctrl+${i + 1}` : undefined,
             }));
         const extras: QuickPickItem[] = [
@@ -195,13 +194,13 @@ export function ProjectQuickPick({
                 id: "__browse__",
                 label: "Open folder",
                 description: "Browse a folder on disk",
-                icon: FolderOpen20Regular,
+                icon: FolderOpen,
             },
             {
                 id: "__create__",
                 label: "Create new project",
                 description: "Scaffold or clone a repository",
-                icon: Add20Regular,
+                icon: Plus,
             },
         ];
         return [...rows, ...extras.filter((item) => matchesQuery(item, q))];

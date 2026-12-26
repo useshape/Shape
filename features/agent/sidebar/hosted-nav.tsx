@@ -1,13 +1,8 @@
 "use client";
 
-import { ArrowLeft20Regular } from "@fluentui/react-icons/headless/svg/arrow-left";
-import { Dismiss20Regular } from "@fluentui/react-icons/headless/svg/dismiss";
-
-
+import { ArrowLeft, Close } from "@coolicons/react";
 import { useEffect, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { Icon } from "@/components/ui/icon";
-
 import { Button } from "@/components/ui/button";
 import { Tooltip } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
@@ -45,7 +40,7 @@ export function HostedSidebarBack({
         };
     }, [collapsed]);
 
-    const icon = closeIcon ? Dismiss20Regular : ArrowLeft20Regular;
+    const Glyph = closeIcon ? Close : ArrowLeft;
 
     if (slot && !collapsed) {
         return createPortal(
@@ -56,7 +51,7 @@ export function HostedSidebarBack({
                     aria-label={label}
                     className="flex size-7 items-center justify-center rounded-md text-text-muted hover:bg-panel-hover hover:text-text-primary"
                 >
-                    <Icon icon={icon} />
+                    <Glyph size={16} />
                 </button>
             </Tooltip>,
             slot,
@@ -73,7 +68,7 @@ export function HostedSidebarBack({
                         aria-label={label}
                         className="flex size-9 items-center justify-center rounded-md text-text-secondary transition-colors duration-[var(--transition-fast)] ease-[var(--ease-out)] hover:bg-panel-hover hover:text-text-primary"
                     >
-                        <Icon icon={icon} />
+                        <Glyph size={16} />
                     </button>
                 </Tooltip>
             </div>
@@ -88,9 +83,9 @@ export function HostedSidebarBack({
                 size="sm"
                 onClick={onBack}
                 aria-label={label}
-                className="gap-2 px-1.5!"
+                className="gap-2 rounded-md px-1.5!"
             >
-                <Icon icon={icon} />
+                <Glyph size={16} />
                 <span className="min-w-0 truncate">{label}</span>
             </Button>
         </div>

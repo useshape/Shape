@@ -1,7 +1,7 @@
 "use client";
 
-import { ChevronRight20Regular } from "@fluentui/react-icons/headless/svg/chevron-right";
-import { Edit20Regular } from "@fluentui/react-icons/headless/svg/edit";
+import { ChevronRight, Pencil } from "@coolicons/react";
+
 
 
 
@@ -35,6 +35,7 @@ import { parseWebSearchHits, WebSearchBlock, WebSearchTrail } from "./search";
 import { countChangedLines } from "@/lib/ui/diff-count";
 import { ChatEditDiff } from "./chat-diff";
 import { ActionLine, splitActionLabel } from "./action-line";
+import { clipStatusText } from "./generating";
 import { joinThoughtLines } from "@/lib/chat/thought-text";
 import { PluginLogo } from "@/components/ui/plugin-logo";
 import { ApprovalCard } from "./approval";
@@ -91,9 +92,9 @@ export function workflowIsVisible(blocks: Chunk[], isActive?: boolean): boolean 
 
 export function turnSummary(blocks: Chunk[], stats: ReturnType<typeof computeTurnStats>, isActive?: boolean, activityLabel?: string | null) {
     const status = [...blocks].reverse().find((b) => b.type === "status" && b.content?.trim());
-    if (status?.content?.trim()) return status.content.trim();
+    if (status?.content?.trim()) return clipStatusText(status.content) || status.content.trim();
     if (isActive && activityLabel?.trim() && !/^(working|thinking)$/i.test(activityLabel.trim())) {
-        return activityLabel.trim();
+        return clipStatusText(activityLabel) || activityLabel.trim();
     }
     const parts: string[] = [];
     if (stats.editFileCount > 0) {

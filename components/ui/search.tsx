@@ -1,8 +1,7 @@
 "use client";
 
-import { ArrowSync20Regular } from "@fluentui/react-icons/headless/svg/arrow-sync";
-import { Dismiss20Regular } from "@fluentui/react-icons/headless/svg/dismiss";
-import { Search20Regular } from "@fluentui/react-icons/headless/svg/search";
+import { Reload, CloseSmall, Search } from "@coolicons/react";
+
 
 
 import * as React from "react";
@@ -88,7 +87,7 @@ export const SearchInput = React.forwardRef<HTMLInputElement, SearchInputProps>(
             >
                 {hideIcon ? null : (
                 <Icon
-                    icon={Search20Regular}
+                    icon={Search}
                     className="pointer-events-none absolute top-1/2 left-3 z-10 -translate-y-1/2 [--icon-size:14px] text-input-placeholder"
                 />
                 )}
@@ -126,7 +125,7 @@ export const SearchInput = React.forwardRef<HTMLInputElement, SearchInputProps>(
                 <div className="absolute right-1 z-10 flex h-full items-center">
                     {isLoading ? (
                         <Icon
-                            icon={ArrowSync20Regular}
+                            icon={Reload}
                             className="mr-1.5 animate-spin text-input-placeholder"
                         />
                     ) : showClear ? (
@@ -144,7 +143,7 @@ export const SearchInput = React.forwardRef<HTMLInputElement, SearchInputProps>(
                                 innerRef.current?.focus();
                             }}
                         >
-                            <Icon icon={Dismiss20Regular} />
+                            <Icon icon={CloseSmall} />
                         </Button>
                     ) : null}
                 </div>

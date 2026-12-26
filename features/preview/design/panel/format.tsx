@@ -1,12 +1,7 @@
 "use client";
 
-import { Dismiss20Regular } from "@fluentui/react-icons/headless/svg/dismiss";
-import { Options20Regular } from "@fluentui/react-icons/headless/svg/options";
-import { TextAlignCenter20Regular } from "@fluentui/react-icons/headless/svg/text-align-center";
-import { TextAlignJustify20Regular } from "@fluentui/react-icons/headless/svg/text-align-justify";
-import { TextAlignLeft20Regular } from "@fluentui/react-icons/headless/svg/text-align-left";
-import { TextAlignRight20Regular } from "@fluentui/react-icons/headless/svg/text-align-right";
-import { TextFontSize20Regular } from "@fluentui/react-icons/headless/svg/text-font-size";
+import { CloseSmall, MoreHorizontal, TextAlignCenter, TextAlignJustify, TextAlignLeft, TextAlignRight, TextSize } from "@coolicons/react";
+
 
 
 import { useRef, useState, type CSSProperties } from "react";
@@ -121,7 +116,7 @@ export function FormatMenu({
                     type="button"
                     variant="ghost"
                     size="icon"
-                    icon={Options20Regular}
+                    icon={MoreHorizontal}
                     aria-label="Formatting"
                     title="Formatting"
                     onPointerDown={measure}
@@ -137,7 +132,7 @@ export function FormatMenu({
             >
                 <div className="flex h-9 items-center border-b border-border px-2">
                     <span className="min-w-0 flex-1 px-1 text-sm font-medium text-text-primary">Formatting</span>
-                    <IconButton label="Close" icon={Dismiss20Regular} onClick={() => setOpen(false)} />
+                    <IconButton label="Close" icon={CloseSmall} onClick={() => setOpen(false)} />
                 </div>
                 <div className="space-y-2 p-3">
                     <div
@@ -161,10 +156,10 @@ export function FormatMenu({
                             value={css(style, "text-align", "left")}
                             onChange={(value) => setStyle("text-align", value)}
                             items={[
-                                { value: "left", icon: TextAlignLeft20Regular, title: "Align left" },
-                                { value: "center", icon: TextAlignCenter20Regular, title: "Align center" },
-                                { value: "right", icon: TextAlignRight20Regular, title: "Align right" },
-                                { value: "justify", icon: TextAlignJustify20Regular, title: "Justify" },
+                                { value: "left", icon: TextAlignLeft, title: "Align left" },
+                                { value: "center", icon: TextAlignCenter, title: "Align center" },
+                                { value: "right", icon: TextAlignRight, title: "Align right" },
+                                { value: "justify", icon: TextAlignJustify, title: "Justify" },
                             ]}
                         />
                     </Row>
@@ -182,7 +177,7 @@ export function FormatMenu({
                     </Row>
                     <Row label="Wrap">
                         <SelectField
-                            icon={TextFontSize20Regular}
+                            icon={TextSize}
                             value={wrap === "pre-wrap" ? "pre-wrap" : wrap === "nowrap" ? "nowrap" : wrap === "balance" ? "balance" : "normal"}
                             options={[
                                 ["normal", "Normal"],

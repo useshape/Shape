@@ -1,6 +1,7 @@
 "use client";
 
-import { Delete20Filled } from "@fluentui/react-icons/headless/svg/delete";
+import { Trash } from "@coolicons/react";
+
 
 
 import { providerIcon } from "@/lib/ui/provider-icon";
@@ -773,7 +774,7 @@ export function CommandPalette() {
                                                     className="ml-2 shrink-0 rounded p-1 text-text-muted transition-colors hover:bg-error/10 hover:text-error"
                                                     title="Delete"
                                                 >
-                                                    <Icon icon={Delete20Filled} />
+                                                    <Icon icon={Trash} />
                                                 </button>
                                             ) : null}
                                         </div>

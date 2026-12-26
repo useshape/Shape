@@ -1,9 +1,5 @@
+import { Reload, CircleCheck, Circle, CircleClose, Stop } from "@coolicons/react";
 import type { IconGlyph } from "@/components/ui/icon";
-import { ArrowSync20Regular } from "@fluentui/react-icons/headless/svg/arrow-sync";
-import { CheckmarkCircle20Filled } from "@fluentui/react-icons/headless/svg/checkmark-circle";
-import { Circle20Regular } from "@fluentui/react-icons/headless/svg/circle";
-import { DismissCircle20Filled } from "@fluentui/react-icons/headless/svg/dismiss-circle";
-import { Stop20Filled } from "@fluentui/react-icons/headless/svg/stop";
 import { commands } from "@/lib/backend";
 
 export function formatRelative(iso?: string | null): string {
@@ -64,24 +60,24 @@ export function statusIcon(
 ): StatusIconDef {
     const s = (conclusion || status || "").toLowerCase();
     if (["success", "completed", "passed"].includes(s)) {
-        return { icon: CheckmarkCircle20Filled };
+        return { icon: CircleCheck };
     }
     if (["failure", "failed", "error", "timed_out"].includes(s)) {
-        return { icon: DismissCircle20Filled };
+        return { icon: CircleClose };
     }
     if (["cancelled", "canceled", "skipped", "neutral", "closed"].includes(s)) {
-        return { icon: Stop20Filled };
+        return { icon: Stop };
     }
     if (["open"].includes(s)) {
-        return { icon: Circle20Regular };
+        return { icon: Circle };
     }
     if (["in_progress", "pending", "waiting", "requested"].includes(s)) {
-        return { icon: ArrowSync20Regular, spin: true };
+        return { icon: Reload, spin: true };
     }
     if (["queued"].includes(s)) {
-        return { icon: Circle20Regular };
+        return { icon: Circle };
     }
-    return { icon: Circle20Regular };
+    return { icon: Circle };
 }
 
 export function actorAvatarUrl(actor?: {

@@ -1,7 +1,7 @@
 "use client";
 
-import { Checkmark20Regular } from "@fluentui/react-icons/headless/svg/checkmark";
-import { ChevronRight20Regular } from "@fluentui/react-icons/headless/svg/chevron-right";
+import { Check, ChevronRight } from "@coolicons/react";
+
 
 
 import * as React from "react";
@@ -60,9 +60,11 @@ function DropdownScrollScrim({ side, visible }: { side: "up" | "down"; visible: 
 function DropdownScrollArea({
     className,
     children,
+    scrollable = true,
 }: {
     className?: string;
     children: React.ReactNode;
+    scrollable?: boolean;
 }) {
     const ref = React.useRef<HTMLDivElement>(null);
     const hoverItem = React.useRef<HTMLElement | null>(null);
@@ -76,11 +78,11 @@ function DropdownScrollArea({
         const el = ref.current;
         if (!el) return;
         const { scrollTop, scrollHeight, clientHeight } = el;
-        const overflow = scrollHeight > clientHeight + 1;
+        const overflow = scrollable && scrollHeight > clientHeight + 1;
         setCanUp(overflow && scrollTop > 2);
         setCanDown(overflow && scrollTop + clientHeight < scrollHeight - 2);
         setHasStickySearch(!!el.querySelector("[data-dropdown-search]"));
-    }, []);
+    }, [scrollable]);
 
     React.useLayoutEffect(() => {
         const el = ref.current;
@@ -139,7 +141,7 @@ function DropdownScrollArea({
 
     return (
         <div className="relative min-h-0 max-h-[inherit]">
-            <DropdownScrollScrim side="up" visible={canUp && !hasStickySearch} />
+            {scrollable ? <DropdownScrollScrim side="up" visible={canUp && !hasStickySearch} /> : null}
             <div
                 ref={ref}
                 onScroll={update}
@@ -157,14 +159,16 @@ function DropdownScrollArea({
                     if (!itemFromEvent(event.relatedTarget)) fitHoveredItem(null);
                 }}
                 className={cn(
-                    "max-h-[inherit] overflow-y-auto no-scrollbar dropdown-menu-scroll",
+                    scrollable
+                        ? "max-h-[inherit] overflow-y-auto no-scrollbar dropdown-menu-scroll"
+                        : "overflow-visible",
                     className,
                     menuInsetClasses,
                 )}
             >
                 {children}
             </div>
-            <DropdownScrollScrim side="down" visible={canDown} />
+            {scrollable ? <DropdownScrollScrim side="down" visible={canDown} /> : null}
         </div>
     );
 }
@@ -210,7 +214,7 @@ const DropdownMenuSubTrigger = React.forwardRef<
         {...props}
     >
         {children}
-        <Icon icon={ChevronRight20Regular} className="ml-auto"  />
+        <Icon icon={ChevronRight} className="ml-auto"  />
     </DropdownMenuPrimitive.SubTrigger>
 ));
 DropdownMenuSubTrigger.displayName = DropdownMenuPrimitive.SubTrigger.displayName;
@@ -250,8 +254,9 @@ const DropdownMenuContent = React.forwardRef<
         portalled?: boolean;
         /** Override the default 18rem cap, e.g. a taller model list. */
         menuClassName?: string;
+        scrollable?: boolean;
     }
->(({ className, menuClassName, sideOffset = 4, align = "start", collisionPadding = menuCollisionPadding, children, portalled = true, ...props }, ref) => {
+>(({ className, menuClassName, scrollable = true, sideOffset = 4, align = "start", collisionPadding = menuCollisionPadding, children, portalled = true, ...props }, ref) => {
     const overlayRoot = useOverlayRoot();
     const content = (
         <DropdownMenuPrimitive.Content
@@ -268,6 +273,7 @@ const DropdownMenuContent = React.forwardRef<
         >
             <DropdownScrollArea
                 className={className}
+                scrollable={scrollable}
             >
                 {children}
             </DropdownScrollArea>
@@ -319,7 +325,7 @@ const DropdownMenuCheckboxItem = React.forwardRef<
     >
         <span className="min-w-0 flex-1 truncate">{children}</span>
         <span className="ml-auto flex size-4 shrink-0 items-center justify-center">
-            {checked ? <Icon icon={Checkmark20Regular} className="[--icon-size:14px] text-text-primary" /> : null}
+            {checked ? <Icon icon={Check} className="[--icon-size:14px] text-text-primary" /> : null}
         </span>
     </DropdownMenuPrimitive.CheckboxItem>
 ));
@@ -340,7 +346,7 @@ const DropdownMenuRadioItem = React.forwardRef<
     >
         <span className="flex w-4 shrink-0 items-center justify-center">
             <DropdownMenuPrimitive.ItemIndicator>
-                <Icon icon={Checkmark20Regular} className="[--icon-size:14px]" />
+                <Icon icon={Check} className="[--icon-size:14px]" />
             </DropdownMenuPrimitive.ItemIndicator>
         </span>
         {children}
@@ -416,7 +422,7 @@ const DropdownMenuNestedTrigger = React.forwardRef<
         {...props}
     >
         {children}
-        <Icon icon={ChevronRight20Regular} className={cn("ml-auto transition-transform duration-200", isOpened && "rotate-90")}  />
+        <Icon icon={ChevronRight} className={cn("ml-auto transition-transform duration-200", isOpened && "rotate-90")}  />
     </DropdownMenuItem>
 ));
 DropdownMenuNestedTrigger.displayName = "DropdownMenuNestedTrigger";
@@ -557,7 +563,7 @@ const MenubarSubTrigger = React.forwardRef<
         {...props}
     >
         {children}
-        <Icon icon={ChevronRight20Regular} className="ml-auto"  />
+        <Icon icon={ChevronRight} className="ml-auto"  />
     </MenubarPrimitive.SubTrigger>
 ));
 MenubarSubTrigger.displayName = MenubarPrimitive.SubTrigger.displayName;
@@ -636,7 +642,7 @@ const MenubarCheckboxItem = React.forwardRef<
     >
         <span className="flex w-4 shrink-0 items-center justify-center">
             <MenubarPrimitive.ItemIndicator>
-                <Icon icon={Checkmark20Regular}   />
+                <Icon icon={Check}   />
             </MenubarPrimitive.ItemIndicator>
         </span>
         {children}
@@ -659,7 +665,7 @@ const MenubarRadioItem = React.forwardRef<
     >
         <span className="flex w-4 shrink-0 items-center justify-center">
             <MenubarPrimitive.ItemIndicator>
-                <Icon icon={Checkmark20Regular} className="[--icon-size:14px]" />
+                <Icon icon={Check} className="[--icon-size:14px]" />
             </MenubarPrimitive.ItemIndicator>
         </span>
         {children}
@@ -735,7 +741,7 @@ const MenubarNestedTrigger = React.forwardRef<
         {...props}
     >
         {children}
-        <Icon icon={ChevronRight20Regular} className={cn("ml-auto transition-transform duration-200", isOpened && "rotate-90")}  />
+        <Icon icon={ChevronRight} className={cn("ml-auto transition-transform duration-200", isOpened && "rotate-90")}  />
     </MenubarItem>
 ));
 MenubarNestedTrigger.displayName = "MenubarNestedTrigger";

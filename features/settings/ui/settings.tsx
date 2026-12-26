@@ -1,6 +1,7 @@
 "use client";
 
-import { Dismiss20Regular } from "@fluentui/react-icons/headless/svg/dismiss";
+import { CloseSmall } from "@coolicons/react";
+
 import React, { useMemo, useState, useCallback, useEffect } from "react";
 import { createPortal } from "react-dom";
 import { useSearchParams } from "next/navigation";
@@ -1180,7 +1181,7 @@ export function SettingsView({
                         className="absolute top-3 right-3 z-10 flex size-8 items-center justify-center rounded-full border border-border/20 bg-surface-5 text-text-muted hover:bg-panel-hover hover:text-text-primary"
                         onClick={onBack}
                     >
-                        <Icon icon={Dismiss20Regular} />
+                        <Icon icon={CloseSmall} />
                     </button>
                 ) : null}
                 {frame}

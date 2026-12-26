@@ -1,6 +1,7 @@
 "use client";
 
-import { PanelBottom20Filled } from "@fluentui/react-icons/headless/svg/panel-bottom";
+import { PanelBottom } from "@coolicons/react";
+
 
 
 
@@ -9,15 +10,9 @@ import { createPortal } from "react-dom";
 import { Icon } from "@/components/ui/icon";
 
 
-import { Breadcrumb, BreadcrumbItem } from "@/components/ui/breadcrumb";
 import { getRepoName } from "@/lib/workspace/repo-history";
 import { useProjectState } from "@/lib/backend";
-import { AGENT_CHROME_ACTIONS_SLOT, AGENT_TABS_SLOT, ChromeIconButton, ChromePill } from "@/features/agent/chrome";
-import {
-    DropdownMenu,
-    DropdownMenuContent,
-    DropdownMenuTrigger,
-} from "@/components/ui/dropdown";
+import { AGENT_CHROME_ACTIONS_SLOT, AGENT_TABS_SLOT, ChromeIconButton } from "@/features/agent/chrome";
 import {
     getSubagents,
     openSubagent,
@@ -26,7 +21,6 @@ import {
     upsertSubagent,
     type SubagentCard,
 } from "@/features/agent/subagents/store";
-import { ThreadReplies } from "@/features/agent/sidebar/chats";
 import { cn } from "@/lib/utils";
 import { RevealName } from "@/components/ui/reveal-name";
 import { parseUserAttachments } from "../../lib/user-attachments";
@@ -85,7 +79,6 @@ function chatSubagents(parentId: string | null, extra: SubagentCard[]): Subagent
 export function ChatTitlebar({
     title,
     conversationId,
-    onSelect,
     subagentTitle,
     onCloseSubagent,
     extractedSubagents = [],
@@ -108,12 +101,8 @@ export function ChatTitlebar({
     const [actionsSlot, setActionsSlot] = useState<HTMLElement | null>(null);
     const [tabsSlot, setTabsSlot] = useState<HTMLElement | null>(null);
     const [terminalOpen, setTerminalOpen] = useState(false);
-    const [threadMenuOpen, setThreadMenuOpen] = useState(false);
     useSyncExternalStore(subscribeSubagents, getSubagents, getSubagents);
     const subagents = chatSubagents(conversationId, extractedSubagents);
-    const runningThread = [...subagents]
-        .filter((card) => card.status === "running" || card.status === "pending")
-        .sort((a, b) => b.updatedAt - a.updatedAt)[0];
 
     useEffect(() => {
         const find = () => {
@@ -159,7 +148,7 @@ export function ChatTitlebar({
             active={terminalOpen}
             onClick={toggleTerminal}
         >
-            <Icon icon={PanelBottom20Filled} />
+            <Icon icon={PanelBottom} />
         </ChromeIconButton>
     );
 
@@ -179,94 +168,52 @@ export function ChatTitlebar({
         window.dispatchEvent(new CustomEvent("shape-open-subagent", {
             detail: { id: card.id, parentId: parent },
         }));
-        setThreadMenuOpen(false);
     };
 
-    const chatCrumb = subagents.length > 0 ? (
-        <li className="flex min-w-0 items-center ">
-            <DropdownMenu open={threadMenuOpen} onOpenChange={setThreadMenuOpen}>
-                <DropdownMenuTrigger asChild>
-                    <button
-                        type="button"
-                        className={cn(
-                            "-mx-1 flex min-w-0 max-w-[220px] items-center gap-0.5 rounded-md px-1 py-0.5 text-left text-sm whitespace-nowrap",
-                            subagentTitle
-                                ? "text-text-tertiary hover:bg-background-primary-hover hover:text-text-secondary"
-                                : "text-text-secondary",
-                        )}
-                    >
-                        {busy ? <AgentSnake state={activityState("Working")} className="shrink-0" /> : null}
-                        <RevealName text={title} className="min-w-0 truncate" />
-                    </button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="start" className="w-64 overflow-visible p-1.5">
-                    <button
-                        type="button"
-                        className="relative z-10 flex h-10 w-full items-center rounded-md bg-sidebar px-2 text-left text-sm text-text-secondary hover:bg-panel-hover hover:text-text-primary"
-                        onClick={() => {
-                            onCloseSubagent?.();
-                            setThreadMenuOpen(false);
-                        }}
-                    >
-                        <span className="min-w-0 flex-1 truncate">{title}</span>
-                    </button>
-                    <ThreadReplies
-                        cards={subagents}
-                        color={null}
-                        onOpen={(id) => {
-                            const card = subagents.find((item) => item.id === id);
-                            if (card) openListedThread(card);
-                        }}
-                    />
-                </DropdownMenuContent>
-            </DropdownMenu>
-        </li>
-    ) : subagentTitle ? (
-        <BreadcrumbItem onClick={() => onCloseSubagent?.()} className="min-w-0 truncate">
-            <span className="flex min-w-0 items-center gap-1.5">
-                {busy ? <AgentSnake state={activityState("Working")} className="shrink-0" /> : null}
-                <RevealName text={title} />
-            </span>
-        </BreadcrumbItem>
-    ) : (
-        <BreadcrumbItem current className="min-w-0 truncate">
-            <span className="flex min-w-0 items-center gap-1.5">
-                {busy ? <AgentSnake state={activityState("Working")} className="shrink-0" /> : null}
-                <RevealName text={title} />
-            </span>
-        </BreadcrumbItem>
-    );
+    const tabClass = (current: boolean) =>
+        cn(
+            "flex h-8 w-auto max-w-[220px] shrink-0 items-center gap-1.5 overflow-hidden rounded-lg px-2.5 text-left text-sm hover:bg-panel-hover",
+            current ? "text-text-primary" : "text-text-muted hover:text-text-secondary",
+        );
 
     const crumb = (
         <>
-            <ChromePill className="max-w-[min(36rem,calc(100%-11rem))]">
-                <Breadcrumb className="w-auto min-w-0 max-w-full overflow-hidden" aria-label="Project">
-                    {repo ? (
-                        <BreadcrumbItem onClick={() => window.dispatchEvent(new Event("shape-open-project-pick"))}>
-                            {repo}
-                        </BreadcrumbItem>
-                    ) : null}
-                    {chatCrumb}
-                    {subagentTitle ? (
-                        <BreadcrumbItem current className="min-w-0 max-w-[24rem] ">
-                            <span className="flex min-w-0 items-center gap-1.5">
-                                {subagentBusy ? <AgentSnake state={activityState("Working")} className="shrink-0" /> : null}
-                                <RevealName text={subagentTitle} appear className="min-w-0 truncate" />
-                            </span>
-                        </BreadcrumbItem>
-                    ) : runningThread ? (
-                        <BreadcrumbItem
-                            onClick={() => openListedThread(runningThread)}
-                            className="min-w-0 max-w-[24rem]"
+            <div className="pointer-events-auto flex min-w-0 max-w-full items-center gap-1 overflow-hidden pl-1">
+                {repo ? (
+                    <button
+                        type="button"
+                        className={tabClass(false)}
+                        onClick={() => window.dispatchEvent(new Event("shape-open-project-pick"))}
+                    >
+                        <span className="truncate">{repo}</span>
+                    </button>
+                ) : null}
+                <button
+                    type="button"
+                    className={tabClass(!subagentTitle)}
+                    onClick={() => onCloseSubagent?.()}
+                >
+                    {busy && !subagentTitle ? <AgentSnake state={activityState("Working")} className="shrink-0" /> : null}
+                    <RevealName text={title} className="truncate" />
+                </button>
+                {subagents.map((card) => {
+                    const active = Boolean(subagentTitle && (card.title === subagentTitle || subagentDisplayTitle(card) === subagentTitle));
+                    const running = card.status === "running" || card.status === "pending";
+                    return (
+                        <button
+                            key={card.id}
+                            type="button"
+                            className={tabClass(active)}
+                            onClick={() => openListedThread(card)}
                         >
-                            <span className="flex min-w-0 items-center gap-1.5">
-                                <AgentSnake state={activityState(runningThread.activity || "Working")} className="shrink-0" />
-                                <RevealName text={subagentDisplayTitle(runningThread)} className="min-w-0 truncate" />
-                            </span>
-                        </BreadcrumbItem>
-                    ) : null}
-                </Breadcrumb>
-            </ChromePill>
+                            {running || (active && subagentBusy) ? (
+                                <AgentSnake state={activityState(card.activity || "Working")} className="shrink-0" />
+                            ) : null}
+                            <RevealName text={subagentDisplayTitle(card)} appear={active} className="truncate" />
+                        </button>
+                    );
+                })}
+            </div>
             {actionsSlot && actionsSlot.isConnected ? createPortal(actions, actionsSlot) : null}
         </>
     );

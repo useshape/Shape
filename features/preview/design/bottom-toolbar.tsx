@@ -1,15 +1,8 @@
 "use client";
 
+import { Camera, Cursor, ChartPie, Pencil, Grid, Phone, Diamond, Tablet, Window } from "@coolicons/react";
+
 import { GithubMark } from "@/components/ui/github-mark";
-import { Camera20Filled } from "@fluentui/react-icons/headless/svg/camera";
-import { Cursor20Filled } from "@fluentui/react-icons/headless/svg/cursor";
-import { DataPie20Filled } from "@fluentui/react-icons/headless/svg/data-pie";
-import { Edit20Regular } from "@fluentui/react-icons/headless/svg/edit";
-import { Grid20Regular } from "@fluentui/react-icons/headless/svg/grid";
-import { Phone20Regular } from "@fluentui/react-icons/headless/svg/phone";
-import { Rhombus20Filled } from "@fluentui/react-icons/headless/svg/rhombus";
-import { Tablet20Regular } from "@fluentui/react-icons/headless/svg/tablet";
-import { Window20Filled } from "@fluentui/react-icons/headless/svg/window";
 
 
 
@@ -91,19 +84,19 @@ export function DesignBottomToolbar({
             <div className="flex items-center gap-0.5">
                 <Tool
                     label="Inspect"
-                    icon={Edit20Regular}
+                    icon={Pencil}
                     active={mode === "select"}
                     onClick={() => onModeChange("select")}
                 />
                 <Tool
                     label="Normal"
-                    icon={Cursor20Filled}
+                    icon={Cursor}
                     active={mode === "normal"}
                     onClick={() => onModeChange("normal")}
                 />
                 <Tool
                     label="Auto layout"
-                    icon={Grid20Regular}
+                    icon={Grid}
                     active={mode === "autolayout"}
                     onClick={() => onModeChange("autolayout")}
                 />
@@ -117,7 +110,7 @@ export function DesignBottomToolbar({
                             aria-label="Capture"
                             className="size-10 rounded-lg"
                         >
-                            <Icon icon={Camera20Filled} />
+                            <Icon icon={Camera} />
                         </Button>
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="center" className="min-w-36">
@@ -125,11 +118,11 @@ export function DesignBottomToolbar({
                             disabled={!canCaptureElement}
                             onClick={onCaptureElement}
                         >
-                            <Icon icon={Rhombus20Filled} />
+                            <Icon icon={Diamond} />
                             Element
                         </DropdownMenuItem>
                         <DropdownMenuItem disabled={!canCapture} onClick={onCaptureScreen}>
-                            <Icon icon={Window20Filled} />
+                            <Icon icon={Window} />
                             Screen
                         </DropdownMenuItem>
                     </DropdownMenuContent>
@@ -142,7 +135,7 @@ export function DesignBottomToolbar({
                 />
                 <Tool
                     label="Rotate"
-                    icon={DataPie20Filled}
+                    icon={ChartPie}
                     active={mode === "rotate"}
                     onClick={() => onModeChange("rotate")}
                 />
@@ -151,19 +144,19 @@ export function DesignBottomToolbar({
             <div className="flex rounded-lg bg-panel-hover p-0.5">
                 <Tool
                     label="Desktop"
-                    icon={Window20Filled}
+                    icon={Window}
                     active={viewport === "desktop"}
                     onClick={() => onViewportChange("desktop")}
                 />
                 <Tool
                     label="Tablet"
-                    icon={Tablet20Regular}
+                    icon={Tablet}
                     active={viewport === "tablet"}
                     onClick={() => onViewportChange("tablet")}
                 />
                 <Tool
                     label="Mobile"
-                    icon={Phone20Regular}
+                    icon={Phone}
                     active={viewport === "mobile"}
                     onClick={() => onViewportChange("mobile")}
                 />

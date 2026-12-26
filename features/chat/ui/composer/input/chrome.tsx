@@ -1,18 +1,7 @@
 "use client";
 
-import { Add20Regular } from "@fluentui/react-icons/headless/svg/add";
-import { ChevronUp24Regular } from "@fluentui/react-icons/headless/svg/chevron-up";
-import { Calendar20Regular } from "@fluentui/react-icons/headless/svg/calendar";
-import { Chat20Filled } from "@fluentui/react-icons/headless/svg/chat";
-import { Checkmark20Regular } from "@fluentui/react-icons/headless/svg/checkmark";
-import { ChevronDown20Regular } from "@fluentui/react-icons/headless/svg/chevron-down";
-import { Color20Regular } from "@fluentui/react-icons/headless/svg/color";
-import { Document20Regular } from "@fluentui/react-icons/headless/svg/document";
-import { DocumentText20Regular } from "@fluentui/react-icons/headless/svg/document-text";
-import { Eye20Regular } from "@fluentui/react-icons/headless/svg/eye";
-import { DocumentEdit24Regular } from "@fluentui/react-icons/headless/svg/document-edit";
-import { Shield20Regular } from "@fluentui/react-icons/headless/svg/shield";
-import { Image20Regular } from "@fluentui/react-icons/headless/svg/image";
+import { Plus, ChevronUp, Calendar, Chat, Check, ChevronDown, Palette, File, FileText, Eye, FileEdit, Shield, Image } from "@coolicons/react";
+
 
 
 
@@ -87,7 +76,6 @@ import { ContextChip, MentionChipIcon, WorkflowChipIcon } from "../../message/co
 import { effortDisplayLabel, effortsForModel, type ReasoningEffort } from "../reasoning-effort";
 import { ShapeAutoIcon } from "@/lib/ui/provider-icon";
 import { WorkerMark } from "@/features/agent/sidebar/worker-mark";
-import { Add20Filled } from "@fluentui/react-icons";
 
 import { formatContextWindow, contextWindowTokens, CREDIT_USD, COST_MARKUP, ESTIMATE_INPUT_TOKENS, ESTIMATE_OUTPUT_TOKENS, estimateCredits, QUALITY_STOPS, QUALITY_STOP_COLORS, intelligenceFor, ModelTooltip, ModelItem } from "./model-picker";
 
@@ -112,7 +100,7 @@ export function SlideChevron({ group }: { group: "model" | "effort" | "permissio
             )}
         >
             <Icon
-                icon={ChevronDown20Regular}
+                icon={ChevronDown}
                 className="size-4"
                 style={{ width: 16, height: 16, minWidth: 16, minHeight: 16 }}
             />

@@ -1,6 +1,7 @@
 "use client";
 
-import { Globe20Regular } from "@fluentui/react-icons/headless/svg/globe";
+import { Globe } from "@coolicons/react";
+
 
 
 import { useEffect, useMemo, useState } from "react";
@@ -37,7 +38,7 @@ export function Favicon({
 
     const current = chain[index];
     if (!current) {
-        return <Icon icon={Globe20Regular} className={cn("shrink-0 text-text-muted", className)} />;
+        return <Icon icon={Globe} className={cn("shrink-0 text-text-muted", className)} />;
     }
 
     return (

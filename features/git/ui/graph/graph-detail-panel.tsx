@@ -1,11 +1,7 @@
 "use client";
 
-import { ArrowLeft20Regular } from "@fluentui/react-icons/headless/svg/arrow-left";
-import { Circle20Filled } from "@fluentui/react-icons/headless/svg/circle";
-import { Dismiss20Regular } from "@fluentui/react-icons/headless/svg/dismiss";
-import { Document20Regular } from "@fluentui/react-icons/headless/svg/document";
-import { LayoutColumnTwo20Regular } from "@fluentui/react-icons/headless/svg/layout-column-two";
-import { LayoutRowTwo20Regular } from "@fluentui/react-icons/headless/svg/layout-row-two";
+import { ArrowLeft, Circle, CloseSmall, File, Columns, Rows } from "@coolicons/react";
+
 
 
 import { useEffect, useMemo, useState } from "react";
@@ -152,7 +148,7 @@ export function GraphDetailPanel({
     if (!selection || !log) {
         return (
             <div className="workbench-panel flex h-full flex-col items-center justify-center gap-2 border border-border-subtle bg-editor px-6 text-center text-sm text-text-muted">
-                <Icon icon={Circle20Filled} className="text-text-muted" />
+                <Icon icon={Circle} className="text-text-muted" />
                 <p>Select a commit</p>
             </div>
         );
@@ -170,7 +166,7 @@ export function GraphDetailPanel({
                             className="shrink-0"
                             onClick={onClearFile}
                         >
-                            <Icon icon={ArrowLeft20Regular} />
+                            <Icon icon={ArrowLeft} />
                         </Button>
                     </Tooltip>
                 ) : null}
@@ -196,7 +192,7 @@ export function GraphDetailPanel({
                                 className="shrink-0"
                                 onClick={() => setSideBySide((v) => !v)}
                             >
-                                <Icon icon={sideBySide ? LayoutRowTwo20Regular : LayoutColumnTwo20Regular} />
+                                <Icon icon={sideBySide ? Rows : Columns} />
                             </Button>
                         </Tooltip>
                     </>
@@ -216,7 +212,7 @@ export function GraphDetailPanel({
                     className="shrink-0"
                     onClick={onClose}
                 >
-                    <Icon icon={Dismiss20Regular} />
+                    <Icon icon={CloseSmall} />
                 </Button>
             </div>
 

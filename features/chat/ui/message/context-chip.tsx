@@ -1,7 +1,7 @@
 "use client";
 
-import { Code20Regular } from "@fluentui/react-icons/headless/svg/code";
-import { Target20Regular } from "@fluentui/react-icons/headless/svg/target";
+import { Code, Target } from "@coolicons/react";
+
 
 
 import type { ReactNode } from "react";
@@ -63,7 +63,7 @@ export function MentionChipIcon({ mention }: { mention: ChatMention }) {
         return <Favicon url={mention.path || label} size={12} />;
     }
     if (mention.kind === "element") {
-        return <Icon icon={Target20Regular} className="text-accent-text" />;
+        return <Icon icon={Target} className="text-accent-text" />;
     }
     const token = mention.kind === "design" ? designTokenById(mention.id || mention.path) : undefined;
     if (token) {
@@ -83,5 +83,5 @@ export function WorkflowChipIcon({ workflow }: { workflow?: AgentWorkflow }) {
             />
         );
     }
-    return <Icon icon={Code20Regular} className="text-accent-text" />;
+    return <Icon icon={Code} className="text-accent-text" />;
 }

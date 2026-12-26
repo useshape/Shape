@@ -23,7 +23,7 @@ import { BrowseChatCard } from '../blocks/browse-frame';
 import { GeneratingMediaFrame } from '../blocks/border-glow';
 import { PlaceMap, ShownImages } from '../blocks/place-map';
 import { InsightCard } from '../blocks/chart';
-import { parseQuestionsPayload, QuestionsCard, type AgentQuestion, type QuestionAnswers } from '../blocks/questions';
+import { type AgentQuestion, type QuestionAnswers } from '../blocks/questions';
 import { hostnameOf } from '@/lib/ui/favicon';
 
 export function hostnameFromUrl(url: string): string {

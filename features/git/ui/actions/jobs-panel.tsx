@@ -1,8 +1,8 @@
 "use client";
 
+import { ChevronRight, Terminal } from "@coolicons/react";
+
 import { GithubMark } from "@/components/ui/github-mark";
-import { ChevronRight20Regular } from "@fluentui/react-icons/headless/svg/chevron-right";
-import { WindowConsole20Regular } from "@fluentui/react-icons/headless/svg/window-console";
 
 
 import type { ReactNode } from "react";
@@ -145,7 +145,7 @@ export function JobsPanel({
                                     onClick={() => onToggleJob(job.id)}
                                 >
                                     <Icon
-                                        icon={ChevronRight20Regular}
+                                        icon={ChevronRight}
                                         className={cn(
                                             "mt-0.5 shrink-0 text-text-muted transition-transform duration-200 ease-[var(--ease-out)]",
                                             open && "rotate-90",
@@ -198,7 +198,7 @@ export function JobsPanel({
                                             className="gap-1"
                                             onClick={() => onViewLogs(job.id)}
                                         >
-                                            <Icon icon={WindowConsole20Regular} />
+                                            <Icon icon={Terminal} />
                                             View logs
                                         </Button>
                                         {job.html_url ? (

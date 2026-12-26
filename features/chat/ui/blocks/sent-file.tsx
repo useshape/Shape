@@ -1,7 +1,7 @@
 "use client";
 
-import { ArrowDownload20Regular } from "@fluentui/react-icons/headless/svg/arrow-download";
-import { Document20Regular } from "@fluentui/react-icons/headless/svg/document";
+import { Download, File } from "@coolicons/react";
+
 
 import { Icon } from "@/components/ui/icon";
 import { saveDownloadOrNotify } from "@/lib/ui/save-download";
@@ -33,7 +33,7 @@ export function SentFileCard({
     return (
         <div className="group/file my-2 flex max-w-md items-center gap-2 squircle-xl border border-border-subtle/30 bg-surface-3 px-3 py-2">
             <span className="flex size-9 shrink-0 items-center justify-center text-text-secondary">
-                <Icon icon={Document20Regular} className="icon-lg" />
+                <Icon icon={File} className="icon-lg" />
             </span>
             <span className="min-w-0 flex-1 pr-2">
                 <span className="block truncate text-md text-text-primary">{heading}</span>
@@ -48,7 +48,7 @@ export function SentFileCard({
                     if (canDownload) void saveDownloadOrNotify(name, src, mime);
                 }}
             >
-                <Icon icon={ArrowDownload20Regular} />
+                <Icon icon={Download} />
             </button>
         </div>
     );

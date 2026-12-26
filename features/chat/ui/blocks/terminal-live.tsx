@@ -1,10 +1,7 @@
 "use client";
 
-import { Checkmark20Regular } from "@fluentui/react-icons/headless/svg/checkmark";
-import { ChevronDown20Regular } from "@fluentui/react-icons/headless/svg/chevron-down";
-import { Info20Regular } from "@fluentui/react-icons/headless/svg/info";
-import { MoreHorizontal20Regular } from "@fluentui/react-icons/headless/svg/more-horizontal";
-import { WindowConsole20Regular } from "@fluentui/react-icons/headless/svg/window-console";
+import { Check, ChevronDown, Info, MoreHorizontal, Terminal } from "@coolicons/react";
+
 
 
 /**
@@ -251,7 +248,7 @@ function TerminalCommandMenu({ command }: { command: string }) {
                     aria-label="Command options"
                     className="rounded p-1 text-text-muted hover:bg-panel-hover hover:text-text-primary"
                 >
-                    <Icon icon={MoreHorizontal20Regular} />
+                    <Icon icon={MoreHorizontal} />
                 </button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-76">
@@ -269,7 +266,7 @@ function TerminalCommandMenu({ command }: { command: string }) {
                         >
                             <span className="flex w-full items-center gap-2 text-sm text-text-primary">
                                 <span className="flex-1">{opt.label}</span>
-                                {selected ? <Icon icon={Checkmark20Regular} /> : null}
+                                {selected ? <Icon icon={Check} /> : null}
                             </span>
                             <span className="text-text-muted">{opt.description}</span>
                         </DropdownMenuItem>
@@ -373,7 +370,7 @@ function AutoRunModePicker({ disabled }: { disabled?: boolean }) {
                 >
                     {AUTO_RUN_OPTIONS.find((o) => o.value === settings.ai.autoRunMode)?.label
                         ?? "Ask for approval"}
-                    <Icon icon={ChevronDown20Regular} className="opacity-70" />
+                    <Icon icon={ChevronDown} className="opacity-70" />
                 </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start" className="w-64">
@@ -392,7 +389,7 @@ function AutoRunModePicker({ disabled }: { disabled?: boolean }) {
                                 <span className="text-sm text-text-primary">{opt.label}</span>
                                 <span className="text-xs text-text-muted leading-snug">{opt.description}</span>
                             </span>
-                            {selected ? <Icon icon={Checkmark20Regular} className="mt-0.5 shrink-0" /> : null}
+                            {selected ? <Icon icon={Check} className="mt-0.5 shrink-0" /> : null}
                         </DropdownMenuItem>
                     );
                 })}
@@ -421,13 +418,13 @@ export function CommandApprovalCard({
 }) {
     return (
         <ApprovalCard
-            icon={<Icon icon={WindowConsole20Regular} className="shrink-0 text-text-muted" />}
+            icon={<Icon icon={Terminal} className="shrink-0 text-text-muted" />}
             title={
                 <span className="inline-flex min-w-0 items-center gap-1.5">
                     <span>Run command</span>
                     {reason ? (
                         <Tooltip content={reason} side="top">
-                            <Icon icon={Info20Regular} className="shrink-0 text-text-disabled" />
+                            <Icon icon={Info} className="shrink-0 text-text-disabled" />
                         </Tooltip>
                     ) : null}
                 </span>
@@ -560,7 +557,7 @@ export function TerminalCommandStep({ block }: { block: Chunk }) {
         return (
             <TerminalCommandRow
                 command={command}
-                statusLabel={effectiveStatus === "background" ? "Running in background" : "Running"}
+                statusLabel="Working"
                 output={liveText}
                 isRunning
                 defaultOpen

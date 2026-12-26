@@ -1,7 +1,7 @@
 "use client";
 
-import { Checkmark20Regular } from "@fluentui/react-icons/headless/svg/checkmark";
-import { Clipboard20Regular } from "@fluentui/react-icons/headless/svg/clipboard";
+import { Check, Copy } from "@coolicons/react";
+
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
 import { threadHref } from "@/features/agent/subagents/reference";
@@ -170,7 +170,7 @@ function CodeBlock({ language, code }: { language: string; code: string; [k: str
                     onClick={copy}
                     aria-label={copied ? "Copied" : "Copy code"}
                 >
-                    <Icon icon={copied ? Checkmark20Regular : Clipboard20Regular} />
+                    <Icon icon={copied ? Check : Copy} />
                 </Button>
             </div>
             {iconFile ? <PierreFile file={file} options={pierreCodeOptions} /> : (

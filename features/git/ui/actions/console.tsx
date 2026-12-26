@@ -1,6 +1,7 @@
 "use client";
 
-import { ArrowDownload20Regular } from "@fluentui/react-icons/headless/svg/arrow-download";
+import { Download } from "@coolicons/react";
+
 
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -538,7 +539,7 @@ export function ActionsConsole({ focus }: { focus: ActionsFocus }) {
                 disabled={art.expired || downloadingArtifactId === art.id}
                 onClick={() => void downloadArtifact(art)}
             >
-                <Icon icon={ArrowDownload20Regular} />
+                <Icon icon={Download} />
                 {downloadingArtifactId === art.id ? "Saving…" : "Download"}
             </Button>
         </li>

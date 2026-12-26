@@ -1,19 +1,7 @@
 "use client";
 
-import { Add20Regular } from "@fluentui/react-icons/headless/svg/add";
-import { BranchRequest20Regular } from "@fluentui/react-icons/headless/svg/branch-request";
-import { Calendar20Regular } from "@fluentui/react-icons/headless/svg/calendar";
-import { Chat20Filled } from "@fluentui/react-icons/headless/svg/chat";
-import { CheckmarkCircle20Filled } from "@fluentui/react-icons/headless/svg/checkmark-circle";
-import { ChevronDown20Regular } from "@fluentui/react-icons/headless/svg/chevron-down";
-import { Delete20Filled } from "@fluentui/react-icons/headless/svg/delete";
-import { Edit20Regular } from "@fluentui/react-icons/headless/svg/edit";
-import { Flash20Filled } from "@fluentui/react-icons/headless/svg/flash";
-import { Folder20Filled } from "@fluentui/react-icons/headless/svg/folder";
-import { Mail20Regular } from "@fluentui/react-icons/headless/svg/mail";
-import { People20Regular } from "@fluentui/react-icons/headless/svg/people";
-import { Person20Regular } from "@fluentui/react-icons/headless/svg/person";
-import { Search20Regular } from "@fluentui/react-icons/headless/svg/search";
+import { Plus, GitPullRequest, Calendar, Chat, CircleCheck, ChevronDown, Trash, Pencil, Zap, Folder, Mail, Users, User, Search } from "@coolicons/react";
+
 
 import { useMemo, useState } from "react";
 import { type IconGlyph, Icon } from "@/components/ui/icon";
@@ -167,24 +155,24 @@ export function summarizePluginPayload(raw: string): {
 /** Small mark beside the plugin logo: what this call is doing. */
 function taskIcon(slug: string | undefined, label: string): IconGlyph {
     const text = `${slug || ""} ${label}`.toLowerCase();
-    if (/comment|reply|message|send|post|mail/.test(text)) return Mail20Regular;
-    if (/create|add|new|open/.test(text)) return Add20Regular;
-    if (/list|search|find|get|fetch/.test(text)) return Search20Regular;
-    if (/update|edit|patch/.test(text)) return Edit20Regular;
-    if (/delete|remove|close/.test(text)) return Delete20Filled;
-    if (/assign|user|member/.test(text)) return Person20Regular;
-    return Flash20Filled;
+    if (/comment|reply|message|send|post|mail/.test(text)) return Mail;
+    if (/create|add|new|open/.test(text)) return Plus;
+    if (/list|search|find|get|fetch/.test(text)) return Search;
+    if (/update|edit|patch/.test(text)) return Pencil;
+    if (/delete|remove|close/.test(text)) return Trash;
+    if (/assign|user|member/.test(text)) return User;
+    return Zap;
 }
 
 function factIcon(label: string): IconGlyph | null {
     const text = label.toLowerCase();
-    if (/team|user|from|assignee|owner/.test(text)) return People20Regular;
-    if (/priority|urgent/.test(text)) return Flash20Filled;
-    if (/date|due|sent|when|time/.test(text)) return Calendar20Regular;
-    if (/channel|chat/.test(text)) return Chat20Filled;
-    if (/state|status/.test(text)) return CheckmarkCircle20Filled;
-    if (/repo|pull|pr|branch/.test(text)) return BranchRequest20Regular;
-    if (/project/.test(text)) return Folder20Filled;
+    if (/team|user|from|assignee|owner/.test(text)) return Users;
+    if (/priority|urgent/.test(text)) return Zap;
+    if (/date|due|sent|when|time/.test(text)) return Calendar;
+    if (/channel|chat/.test(text)) return Chat;
+    if (/state|status/.test(text)) return CircleCheck;
+    if (/repo|pull|pr|branch/.test(text)) return GitPullRequest;
+    if (/project/.test(text)) return Folder;
     return null;
 }
 
@@ -279,7 +267,7 @@ export function PluginActivityCard({
                         ) : null}
                         {canExpand ? (
                             <Icon
-                                icon={ChevronDown20Regular}
+                                icon={ChevronDown}
                                 className={cn("text-text-muted transition-transform duration-200", open && "rotate-180")}
                             />
                         ) : null}

@@ -1,8 +1,7 @@
 "use client";
 
-import { Add20Regular } from "@fluentui/react-icons/headless/svg/add";
-import { ArrowSync20Regular } from "@fluentui/react-icons/headless/svg/arrow-sync";
-import { History20Regular } from "@fluentui/react-icons/headless/svg/history";
+import { Plus, Reload, History } from "@coolicons/react";
+
 
 
 import React, { useCallback, useEffect, useState } from "react";
@@ -151,14 +150,14 @@ export function LocalTags() {
                     aria-label="Refresh tags"
                     onClick={() => void refresh()}
                 >
-                    <Icon icon={ArrowSync20Regular} />
+                    <Icon icon={Reload} />
                 </Button>
             </div>
             {gitRepo ? (
                 <div className="shrink-0 px-2.5 pb-2">
                     <div className="flex items-center gap-2">
                         <div className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-lg border border-border bg-transparent px-2.5">
-                            <Icon icon={Add20Regular} className="shrink-0 text-text-muted" />
+                            <Icon icon={Plus} className="shrink-0 text-text-muted" />
                             <Input
                                 value={newTagName}
                                 onChange={(e) => setNewTagName(e.target.value)}
@@ -200,7 +199,7 @@ export function LocalTags() {
                                         type="button"
                                         className="flex w-full items-start gap-2 rounded-md px-2 py-1.5 text-left hover:bg-panel-hover"
                                     >
-                                        <Icon icon={History20Regular} className="mt-0.5 shrink-0 text-text-muted" />
+                                        <Icon icon={History} className="mt-0.5 shrink-0 text-text-muted" />
                                         <span className="min-w-0 flex-1">
                                             <span className="block truncate text-sm text-text-primary">{tag.name}</span>
                                             <span className="block truncate text-xs text-text-muted">

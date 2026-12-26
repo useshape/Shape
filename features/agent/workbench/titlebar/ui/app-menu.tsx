@@ -1,7 +1,7 @@
 "use client";
 
-import { MoreHorizontal20Regular } from "@fluentui/react-icons/headless/svg/more-horizontal";
-import { Navigation20Regular } from "@fluentui/react-icons/headless/svg/navigation";
+import { MoreHorizontal, Navigation } from "@coolicons/react";
+
 
 
 import {
@@ -142,7 +142,7 @@ export function TitlebarMenuToggle({
                 onClick={() => onOpenChange(!open)}
                 className={cn(titlebarIconButtonClass, open && "bg-panel-hover text-text-primary")}
             >
-                <Icon icon={Navigation20Regular} />
+                <Icon icon={Navigation} />
             </button>
         </Tooltip>
     );
@@ -192,7 +192,7 @@ export function TitlebarMenubar({
             {overflow.length > 0 && (
                 <MenubarMenu>
                     <MenubarTrigger>
-                        <Icon icon={MoreHorizontal20Regular} />
+                        <Icon icon={MoreHorizontal} />
                     </MenubarTrigger>
                     <MenubarPortal>
                         <MenubarContent alignOffset={-5}>

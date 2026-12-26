@@ -1,10 +1,7 @@
 "use client";
 
-import { ArrowLeft20Regular } from "@fluentui/react-icons/headless/svg/arrow-left";
-import { ArrowRight20Regular } from "@fluentui/react-icons/headless/svg/arrow-right";
-import { ArrowSync20Regular } from "@fluentui/react-icons/headless/svg/arrow-sync";
-import { Color20Regular } from "@fluentui/react-icons/headless/svg/color";
-import { Open20Regular } from "@fluentui/react-icons/headless/svg/open";
+import { ArrowLeft, ArrowRight, Reload, Palette, ExternalLink } from "@coolicons/react";
+
 
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
@@ -218,7 +215,7 @@ export default function PreviewPanel({
                             previewBack();
                         }}
                     >
-                        <Icon icon={ArrowLeft20Regular} />
+                        <Icon icon={ArrowLeft} />
                     </Button>
                 </Tooltip>
                 <Tooltip content="Forward">
@@ -233,7 +230,7 @@ export default function PreviewPanel({
                             previewForward();
                         }}
                     >
-                        <Icon icon={ArrowRight20Regular} />
+                        <Icon icon={ArrowRight} />
                     </Button>
                 </Tooltip>
                 <Tooltip content="Reload">
@@ -248,7 +245,7 @@ export default function PreviewPanel({
                             previewReload();
                         }}
                     >
-                        <Icon icon={ArrowSync20Regular} />
+                        <Icon icon={Reload} />
                     </Button>
                 </Tooltip>
 
@@ -295,7 +292,7 @@ export default function PreviewPanel({
                             onClick={() => setDesignOn((v) => !v)}
                             aria-label={designTooltip}
                         >
-                            <Icon icon={Color20Regular} />
+                            <Icon icon={Palette} />
                         </Button>
                     </span>
                 </Tooltip>
@@ -308,7 +305,7 @@ export default function PreviewPanel({
                         disabled={!currentUrl && !urlBar.trim()}
                         onClick={openExternal}
                     >
-                        <Icon icon={Open20Regular} />
+                        <Icon icon={ExternalLink} />
                     </Button>
                 </Tooltip>
             </div>

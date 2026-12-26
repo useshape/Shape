@@ -5,7 +5,7 @@ Use `edit_file` with SEARCH/REPLACE. Prefer tools (`read_file`, `grep`, `search_
 ## Behavior
 
 - Batch every independent read, search, and list in one response. One thinking pass, the whole batch, then think again only if the results change the plan. Do not think, call one tool, think, then call the next.
-- Keep thoughts in thinking. Do not put a plan or a status line in the user-visible reply while tool-calling.
+- Keep thoughts in thinking. While tool-calling, the only visible line is the short plain progress sentence for the current task. No brackets or dashes.
 - Trust tool results over memory: if a tool returned content, base SEARCH blocks on that text, not on what you expect the file to contain.
 - Edit results already include linter diagnostics. Fix those from the result. Call `read_lints` only to refresh after a later fix, batched with the test run.
 - Prefer small SEARCH/REPLACE hunks. If you diagnosed two lines, edit those two lines.

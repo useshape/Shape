@@ -1,23 +1,39 @@
 "use client";
 
-import { ChevronDown20Regular } from "@fluentui/react-icons/headless/svg/chevron-down";
-import { ArrowExit20Regular } from "@fluentui/react-icons/headless/svg/arrow-exit";
+import {
+    ArrowRight,
+    ChevronDown,
+    CircleHelp,
+    Globe,
+    LogOut,
+    Settings,
+    Sparkles,
+} from "@coolicons/react";
 
 import { useState, type ReactNode } from "react";
-import { Icon } from "@/components/ui/icon";
 import { cn } from "@/lib/utils";
 import { logoutShape, useShapeAuth } from "@/lib/cloud/store";
 import { requestShapeLogin } from "@/features/agent/workbench/ui/login-prompt-dialog";
 import { useGitHubAuth } from "@/lib/github/store";
-import { SHAPE_API_BASE, dashboardUrl } from "@/lib/cloud/api";
+import { SHAPE_API_BASE } from "@/lib/cloud/api";
 import { commands, useProjectState } from "@/lib/backend";
+import { HELP_LINKS } from "@/lib/errors/help-links";
+import { openSettingsWindow } from "@/lib/window/open-settings";
 import {
     DropdownMenu,
     DropdownMenuTrigger,
     DropdownMenuContent,
     DropdownMenuItem,
     DropdownMenuSeparator,
+    DropdownMenuShortcut,
+    DropdownMenuSub,
+    DropdownMenuSubContent,
+    DropdownMenuSubTrigger,
 } from "@/components/ui/dropdown";
+
+function pricingUrl() {
+    return `${SHAPE_API_BASE}/pricing`;
+}
 
 export function ProfileAvatar({
     gitAvatarUrl,
@@ -39,7 +55,18 @@ export function ProfileAvatar({
     const shapeSrc = shapeUserId && !offline ? `${SHAPE_API_BASE}/api/avatar/${shapeUserId}` : null;
     const imageSrc = shapeImageUrl || gitAvatarUrl || shapeSrc;
 
-    if (!imageSrc || failed) return null;
+    if (!imageSrc || failed) {
+        const letter = (name.trim()[0] || "?").toUpperCase();
+        return (
+            <span
+                className="flex shrink-0 items-center justify-center rounded-full bg-[#c45c4a] text-[11px] font-medium text-white"
+                style={{ width: size, height: size }}
+                aria-hidden
+            >
+                {letter}
+            </span>
+        );
+    }
 
     return (
         // eslint-disable-next-line @next/next/no-img-element
@@ -72,42 +99,56 @@ export function AccountMenu({
         (shapeAuth.name && !/^n\/?a$/i.test(shapeAuth.name.trim()) ? shapeAuth.name.trim() : null)
         ?? (githubAuth.loggedIn && githubAuth.username ? githubAuth.username : null)
         ?? "Sign in";
+    const email = shapeAuth.email || displayName;
+    const isFree = shapeAuth.loggedIn && !shapeAuth.offline && shapeAuth.tier === "free";
 
     return (
         <DropdownMenu>
             <DropdownMenuTrigger asChild>{children}</DropdownMenuTrigger>
-            <DropdownMenuContent align={align} side={side} className="w-80">
-                <div className="flex items-center gap-2.5 px-2 py-1">
-                    <ProfileAvatar
-                        size={20}
-                        shapeImageUrl={shapeAuth.imageUrl}
-                        gitAvatarUrl={githubAuth.loggedIn ? githubAuth.avatarUrl : null}
-                        shapeUserId={shapeAuth.userId}
-                        offline={Boolean(shapeAuth.offline)}
-                        name={displayName}
-                    />
-                    <div className="min-w-0 flex-1">
-                        <div className="truncate text-sm font-regular text-text-primary">
-                            {displayName}
-                        </div>
-                    </div>
-                </div>
+            <DropdownMenuContent align={align} side={side} className="w-72 p-1.5">
+                <div className="truncate px-2 py-1.5 text-sm text-text-muted">{email}</div>
 
-                {shapeAuth.loggedIn && !shapeAuth.offline && shapeAuth.tier === "free" ? (
-                    <button
-                        type="button"
-                        className="mx-1 mt-0.5 flex w-[calc(100%-0.5rem)] flex-col gap-0.5 rounded-lg bg-surface-2 px-2.5 py-2 text-left hover:bg-panel-hover"
-                        onClick={() => void commands.openUrlExternal(`${dashboardUrl()}/settings/billing`)}
-                    >
-                        <span className="text-sm font-medium text-text-primary">Get Plus</span>
-                        <span className="text-xs text-text-muted">Higher limits for this account</span>
-                    </button>
+                <DropdownMenuItem onClick={() => void openSettingsWindow()}>
+                    <Settings size={16} />
+                    Settings
+                    <DropdownMenuShortcut>Ctrl+,</DropdownMenuShortcut>
+                </DropdownMenuItem>
+                <DropdownMenuItem disabled>
+                    <Globe size={16} />
+                    Language
+                    <span className="ml-auto text-text-muted">English</span>
+                </DropdownMenuItem>
+                <DropdownMenuSub>
+                    <DropdownMenuSubTrigger>
+                        <CircleHelp size={16} />
+                        Help
+                    </DropdownMenuSubTrigger>
+                    <DropdownMenuSubContent>
+                        <DropdownMenuItem onClick={() => void commands.openUrlExternal(HELP_LINKS.documentation)}>
+                            Documentation
+                        </DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => void commands.openUrlExternal(HELP_LINKS.changelog)}>
+                            Changelog
+                        </DropdownMenuItem>
+                        <DropdownMenuItem onClick={() => void commands.openUrlExternal(HELP_LINKS.reportIssue)}>
+                            Report an issue
+                        </DropdownMenuItem>
+                    </DropdownMenuSubContent>
+                </DropdownMenuSub>
+
+                {isFree ? (
+                    <DropdownMenuItem onClick={() => void commands.openUrlExternal(pricingUrl())}>
+                        <Sparkles size={16} />
+                        Upgrade plan
+                    </DropdownMenuItem>
                 ) : null}
+                <DropdownMenuItem onClick={() => void commands.openUrlExternal(HELP_LINKS.download)}>
+                    <ArrowRight size={16} />
+                    Get apps and extensions
+                </DropdownMenuItem>
 
                 <DropdownMenuSeparator />
-                <DropdownMenuItem
-                    onClick={() => window.dispatchEvent(new Event("shape-open-project-pick"))}
-                >
+                <DropdownMenuItem onClick={() => window.dispatchEvent(new Event("shape-open-project-pick"))}>
                     Open folder
                 </DropdownMenuItem>
                 {project_path ? (
@@ -117,12 +158,9 @@ export function AccountMenu({
                 ) : null}
 
                 {shapeAuth.loggedIn ? (
-                    <DropdownMenuItem
-                        className="cursor-pointer text-danger hover:text-danger hover:bg-danger/10"
-                        onClick={() => void logoutShape()}
-                    >
-                        <Icon icon={ArrowExit20Regular} />
-                        Sign out
+                    <DropdownMenuItem onClick={() => void logoutShape()}>
+                        <LogOut size={16} />
+                        Log out
                     </DropdownMenuItem>
                 ) : (
                     <DropdownMenuItem onClick={() => requestShapeLogin()}>
@@ -155,6 +193,7 @@ export function AccountMenuButton({
         (shapeAuth.name && !/^n\/?a$/i.test(shapeAuth.name.trim()) ? shapeAuth.name.trim() : null)
         ?? (githubAuth.loggedIn && githubAuth.username ? githubAuth.username : null)
         ?? "Sign in";
+    const isFree = shapeAuth.loggedIn && !shapeAuth.offline && shapeAuth.tier === "free";
 
     return (
         <AccountMenu side={side} align={align}>
@@ -162,8 +201,8 @@ export function AccountMenuButton({
                 type="button"
                 aria-label="Account"
                 className={cn(
-                    "flex items-center squircle-2xl py-0.5 text-left hover:bg-panel-hover",
-                    chevron ? "gap-2 px-1" : "px-0.5",
+                    "flex items-center rounded-md py-0.5 text-left hover:bg-panel-hover",
+                    chevron ? "gap-2 px-1" : "gap-2 px-1.5",
                     className,
                 )}
             >
@@ -176,16 +215,32 @@ export function AccountMenuButton({
                     size={avatarSize}
                 />
                 {showName ? (
-                    <span className="min-w-0 flex-1 truncate text-sm text-text-primary">{displayName}</span>
+                    <span className="min-w-0 flex-1 truncate text-sm text-text-primary">
+                        {displayName}
+                        {isFree ? <span className="text-text-muted"> · Free</span> : null}
+                    </span>
                 ) : null}
-                {chevron ? (
-                    <Icon
-                        icon={ChevronDown20Regular}
-                        className="shrink-0 text-text-muted!"
-                        style={{ ["--icon-size" as string]: "14px" }}
-                    />
+                {chevron || showName ? (
+                    <ChevronDown size={14} className="shrink-0 text-text-muted" />
                 ) : null}
             </button>
         </AccountMenu>
+    );
+}
+
+export function UpgradeToPlusButton({ className }: { className?: string }) {
+    const shapeAuth = useShapeAuth();
+    if (!shapeAuth.loggedIn || shapeAuth.offline || shapeAuth.tier !== "free") return null;
+    return (
+        <button
+            type="button"
+            className={cn(
+                "flex h-10 w-full items-center justify-center rounded-full bg-purple-600/10 text-sm text-purple-400/60 hover:bg-purple-600/20",
+                className,
+            )}
+            onClick={() => void commands.openUrlExternal(pricingUrl())}
+        >
+            Upgrade to plus
+        </button>
     );
 }

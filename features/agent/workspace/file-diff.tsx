@@ -1,7 +1,7 @@
 "use client";
 
-import { ArrowUndo20Regular } from "@fluentui/react-icons/headless/svg/arrow-undo";
-import { LayoutColumnTwo20Regular } from "@fluentui/react-icons/headless/svg/layout-column-two";
+import { Undo, Columns } from "@coolicons/react";
+
 
 
 import { useEffect, useMemo, useState } from "react";
@@ -14,6 +14,7 @@ import { cn } from "@/lib/utils";
 import { notify } from "@/features/notifications";
 import { openProjectFile } from "@/lib/window/open-project-file";
 import { countChangedLines } from "@/lib/ui/diff-count";
+import { commitFileDiffTabId } from "./model";
 
 export type FileDiffTabInfo = {
     id: string;
@@ -28,10 +29,6 @@ export type FileDiffTabInfo = {
 
 export function fileDiffTabId(file: Pick<GitFileParams, "path" | "staged">) {
     return `diff:${file.staged ? "s" : "u"}:${file.path.replace(/\\/g, "/")}`;
-}
-
-export function commitFileDiffTabId(path: string, commit: string) {
-    return `diff:c:${commit.slice(0, 12)}:${path.replace(/\\/g, "/")}`;
 }
 
 function fileName(path: string) {
@@ -168,7 +165,7 @@ export function SingleFileDiffEditor({ tab }: { tab: FileDiffTabInfo }) {
                     aria-label={split ? "Unified diff" : "Split diff"}
                     title={split ? "Unified" : "Split"}
                 >
-                    <Icon icon={LayoutColumnTwo20Regular} />
+                    <Icon icon={Columns} />
                 </button>
                 {!isCommit ? (
                     <>
@@ -186,7 +183,7 @@ export function SingleFileDiffEditor({ tab }: { tab: FileDiffTabInfo }) {
                             aria-label="Discard changes"
                             title="Discard"
                         >
-                            <Icon icon={ArrowUndo20Regular} />
+                            <Icon icon={Undo} />
                         </button>
                     </>
                 ) : null}

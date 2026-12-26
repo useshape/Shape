@@ -34,9 +34,24 @@ export function ChangeDiff({
     return null;
 }
 
+function splitGitPatches(patch: string): string[] {
+    const parts = patch
+        .split(/(?=^diff --git )/m)
+        .map((part) => part.trim())
+        .filter(Boolean);
+    return parts.length > 0 ? parts : [patch];
+}
+
 export function GitPatch({ patch }: { patch: string }) {
     if (!patch.trim()) {
         return <p className="px-3 py-2 text-sm text-text-muted">No diff for this file</p>;
     }
-    return <PatchDiff patch={patch} options={pierreDiffOptions} />;
+    const files = splitGitPatches(patch);
+    return (
+        <div className="flex flex-col gap-3">
+            {files.map((filePatch, index) => (
+                <PatchDiff key={`${index}:${filePatch.slice(0, 48)}`} patch={filePatch} options={pierreDiffOptions} />
+            ))}
+        </div>
+    );
 }

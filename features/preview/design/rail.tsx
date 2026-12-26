@@ -1,12 +1,7 @@
 "use client";
 
-import { Camera20Filled } from "@fluentui/react-icons/headless/svg/camera";
-import { Cursor20Filled } from "@fluentui/react-icons/headless/svg/cursor";
-import { DataPie20Filled } from "@fluentui/react-icons/headless/svg/data-pie";
-import { Edit20Regular } from "@fluentui/react-icons/headless/svg/edit";
-import { Grid20Regular } from "@fluentui/react-icons/headless/svg/grid";
-import { Rhombus20Filled } from "@fluentui/react-icons/headless/svg/rhombus";
-import { Window20Filled } from "@fluentui/react-icons/headless/svg/window";
+import { Camera, Cursor, ChartPie, Pencil, Grid, Diamond, Window } from "@coolicons/react";
+
 
 
 import { Button } from "@/components/ui/button";
@@ -73,25 +68,25 @@ export function DesignRail({
             <div className="flex flex-col items-center gap-0.5">
                 <RailBtn
                     label="Inspect"
-                    icon={Edit20Regular}
+                    icon={Pencil}
                     active={mode === "select"}
                     onClick={() => onModeChange("select")}
                 />
                 <RailBtn
                     label="Normal"
-                    icon={Cursor20Filled}
+                    icon={Cursor}
                     active={mode === "normal"}
                     onClick={() => onModeChange("normal")}
                 />
                 <RailBtn
                     label="Auto layout"
-                    icon={Grid20Regular}
+                    icon={Grid}
                     active={mode === "autolayout"}
                     onClick={() => onModeChange("autolayout")}
                 />
                 <RailBtn
                     label="Rotate"
-                    icon={DataPie20Filled}
+                    icon={ChartPie}
                     active={mode === "rotate"}
                     onClick={() => onModeChange("rotate")}
                 />
@@ -106,17 +101,17 @@ export function DesignRail({
                                 aria-label="Capture"
                                 className="size-9 rounded-md"
                             >
-                                <Icon icon={Camera20Filled} />
+                                <Icon icon={Camera} />
                             </Button>
                         </DropdownMenuTrigger>
                     </Tooltip>
                     <DropdownMenuContent side="right" align="start" className="min-w-36">
                         <DropdownMenuItem disabled={!canCaptureElement} onClick={onCaptureElement}>
-                            <Icon icon={Rhombus20Filled} />
+                            <Icon icon={Diamond} />
                             Element
                         </DropdownMenuItem>
                         <DropdownMenuItem disabled={!canCapture} onClick={onCaptureScreen}>
-                            <Icon icon={Window20Filled} />
+                            <Icon icon={Window} />
                             Screen
                         </DropdownMenuItem>
                     </DropdownMenuContent>

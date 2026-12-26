@@ -1,22 +1,7 @@
 "use client";
 
-import { Add20Regular } from "@fluentui/react-icons/headless/svg/add";
-import { Camera20Filled } from "@fluentui/react-icons/headless/svg/camera";
-import { CheckboxUnchecked20Regular } from "@fluentui/react-icons/headless/svg/checkbox-unchecked";
-import { CheckmarkCircle20Filled } from "@fluentui/react-icons/headless/svg/checkmark-circle";
-import { Color20Regular } from "@fluentui/react-icons/headless/svg/color";
-import { DataTrending20Regular } from "@fluentui/react-icons/headless/svg/data-trending";
-import { Database20Regular } from "@fluentui/react-icons/headless/svg/database";
-import { DocumentText20Regular } from "@fluentui/react-icons/headless/svg/document-text";
-import { Grid20Regular } from "@fluentui/react-icons/headless/svg/grid";
-import { Person20Regular } from "@fluentui/react-icons/headless/svg/person";
-import { QuestionCircle20Regular } from "@fluentui/react-icons/headless/svg/question-circle";
-import { Search20Regular } from "@fluentui/react-icons/headless/svg/search";
-import { Settings20Regular } from "@fluentui/react-icons/headless/svg/settings";
-import { ShoppingBag20Regular } from "@fluentui/react-icons/headless/svg/shopping-bag";
-import { Tag20Regular } from "@fluentui/react-icons/headless/svg/tag";
-import { TaskListSquareLtr20Regular } from "@fluentui/react-icons/headless/svg/task-list-square-ltr";
-import { TextNumberListLtr20Regular } from "@fluentui/react-icons/headless/svg/text-number-list-ltr";
+import { Plus, Camera, Square, CircleCheck, Palette, ChartLine, Database, FileText, Grid, User, CircleHelp, Search, Settings, ShoppingBag, Tag, ListCheck, ListOrdered } from "@coolicons/react";
+
 
 
 import { type IconGlyph, Icon } from "@/components/ui/icon";
@@ -53,26 +38,26 @@ function RailBtn({
 }
 
 const TOP_TOOLS: { label: string; icon: IconGlyph; active?: boolean }[] = [
-    { label: "Add", icon: Add20Regular },
-    { label: "Pages", icon: DocumentText20Regular },
-    { label: "Sections", icon: TaskListSquareLtr20Regular, active: true },
-    { label: "Theme", icon: CheckboxUnchecked20Regular },
-    { label: "Apps", icon: Grid20Regular },
-    { label: "Media", icon: Camera20Filled },
-    { label: "Metaobjects", icon: Database20Regular },
-    { label: "Navigation", icon: TextNumberListLtr20Regular },
-    { label: "Customers", icon: Person20Regular },
-    { label: "Products", icon: ShoppingBag20Regular },
-    { label: "Discounts", icon: Tag20Regular },
-    { label: "Analytics", icon: DataTrending20Regular },
+    { label: "Add", icon: Plus },
+    { label: "Pages", icon: FileText },
+    { label: "Sections", icon: ListCheck, active: true },
+    { label: "Theme", icon: Square },
+    { label: "Apps", icon: Grid },
+    { label: "Media", icon: Camera },
+    { label: "Metaobjects", icon: Database },
+    { label: "Navigation", icon: ListOrdered },
+    { label: "Customers", icon: User },
+    { label: "Products", icon: ShoppingBag },
+    { label: "Discounts", icon: Tag },
+    { label: "Analytics", icon: ChartLine },
 ];
 
 const BOTTOM_TOOLS: { label: string; icon: IconGlyph }[] = [
-    { label: "Settings", icon: Settings20Regular },
-    { label: "Help", icon: QuestionCircle20Regular },
-    { label: "Theme check", icon: CheckmarkCircle20Filled },
-    { label: "Search", icon: Search20Regular },
-    { label: "Themes", icon: Color20Regular },
+    { label: "Settings", icon: Settings },
+    { label: "Help", icon: CircleHelp },
+    { label: "Theme check", icon: CircleCheck },
+    { label: "Search", icon: Search },
+    { label: "Themes", icon: Palette },
 ];
 
 export function DesignToolRail() {

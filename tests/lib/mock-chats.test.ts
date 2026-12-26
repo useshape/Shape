@@ -26,5 +26,14 @@ describe("mock chats", () => {
         expect(open?.history.some((message) => message.role === "user")).toBe(true);
         expect(open?.history.some((message) => message.content.includes("<edit"))).toBe(true);
         expect(open?.project_path).toBe("/repo/shape");
+        const notes = mockConversation("mock-chat-notes", "/repo/shape");
+        const notesText = notes?.history.map((message) => message.content).join("\n") ?? "";
+        expect(notesText).toContain("<edit file=\"src/notes/delete.tsx\">");
+        expect(notesText).toContain("<edit file=\"src/notes/list.tsx\">");
+        expect(notesText).not.toContain("<file_chip");
+        const blocks = mockConversation("mock-chat-blocks", "/repo/shape");
+        const blocksText = blocks?.history.map((message) => message.content).join("\n") ?? "";
+        expect(blocksText).toContain("<edit file=\"src/notes/empty.tsx\">");
+        expect(blocksText).not.toContain("<file_chip");
     });
 });

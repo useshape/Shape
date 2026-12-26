@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { getSettings, updateSettingSection } from "@/lib/settings";
+import { getSettings, normalizeResponseDetail, updateSettingSection } from "@/lib/settings";
 import { resetSettings } from "../helpers/settings";
 
 describe("settings merge", () => {
@@ -28,5 +28,17 @@ describe("settings merge", () => {
         expect(settings.ai.defaultModel).toBe("auto");
         expect(settings.ai.subagentModels).toEqual(["auto"]);
         expect(settings.ai.subagentDefaultModel).toBe("auto");
+    });
+
+    it("persists response detail and defaults invalid stored values to balanced", () => {
+        resetSettings();
+        expect(getSettings().ai.responseDetail).toBe("balanced");
+
+        updateSettingSection("ai", { responseDetail: "detailed" });
+        expect(getSettings().ai.responseDetail).toBe("detailed");
+        expect(JSON.parse(localStorage.getItem("shape-settings-v1")!).ai.responseDetail).toBe("detailed");
+
+        expect(normalizeResponseDetail("verbose")).toBe("balanced");
+        expect(normalizeResponseDetail("concise")).toBe("concise");
     });
 });

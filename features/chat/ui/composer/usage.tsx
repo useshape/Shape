@@ -102,7 +102,7 @@ export function ContextUsageButton() {
                 className="flex size-8 shrink-0 items-center justify-center rounded-full text-text-muted"
                 aria-label={label}
             >
-                <UsageRing percent={percent} size={18} warn={percent >= 90} title={label} />
+                <UsageRing percent={percent} size={18} warn={percent >= 90} />
             </span>
         </Tooltip>
     );

@@ -1,6 +1,7 @@
 "use client";
 
-import { Open20Regular } from "@fluentui/react-icons/headless/svg/open";
+import { ExternalLink } from "@coolicons/react";
+
 import { useMemo, useState } from "react";
 import { freeUsageMeter, paidUsageMeter } from "@/lib/chat/usage-display";
 import { Icon } from "@/components/ui/icon";
@@ -223,7 +224,7 @@ export function AccountSettingsPanel() {
                             onClick={() => openShapeBilling()}
                         >
                             Manage billing
-                            <Icon icon={Open20Regular} className="text-text-muted" />
+                            <Icon icon={ExternalLink} className="text-text-muted" />
                         </Button>
                     </div>
                 </div>
@@ -239,7 +240,7 @@ export function AccountSettingsPanel() {
                         onClick={() => void commands.openUrlExternal(`${SHAPE_API_BASE}/dashboard`)}
                     >
                         Open
-                        <Icon icon={Open20Regular} className="text-text-muted" />
+                        <Icon icon={ExternalLink} className="text-text-muted" />
                     </Button>
                 </SettingRow>
                 <SettingRow title="Sign out">

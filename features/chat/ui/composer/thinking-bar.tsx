@@ -1,7 +1,8 @@
 "use client";
 
+import { ChevronDown } from "@coolicons/react";
+
 import { useEffect, useState } from "react";
-import { ChevronDown20Regular } from "@fluentui/react-icons/headless/svg/chevron-down";
 import { Icon } from "@/components/ui/icon";
 import { Button } from "@/components/ui/button";
 import {

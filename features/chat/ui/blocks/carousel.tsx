@@ -1,7 +1,7 @@
 "use client";
 
-import { ChevronDown20Regular } from "@fluentui/react-icons/headless/svg/chevron-down";
-import { ChevronUp20Regular } from "@fluentui/react-icons/headless/svg/chevron-up";
+import { ChevronDown, ChevronUp } from "@coolicons/react";
+
 
 
 import React, { useCallback, useEffect, useState } from "react";
@@ -151,7 +151,7 @@ export function DesignPreviewCarousel({
                         onClick={() => go(-1)}
                         aria-label="Previous concept"
                     >
-                        <Icon icon={ChevronUp20Regular} />
+                        <Icon icon={ChevronUp} />
                     </Button>
                     <p className="min-w-0 max-w-[200px] truncate text-center text-xs text-text-secondary">
                         {item.name}
@@ -164,7 +164,7 @@ export function DesignPreviewCarousel({
                         onClick={() => go(1)}
                         aria-label="Next concept"
                     >
-                        <Icon icon={ChevronDown20Regular} />
+                        <Icon icon={ChevronDown} />
                     </Button>
                 </div>
 

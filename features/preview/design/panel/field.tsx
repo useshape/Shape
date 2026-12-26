@@ -1,6 +1,7 @@
 "use client";
 
-import { ChevronDown20Regular } from "@fluentui/react-icons/headless/svg/chevron-down";
+import { ChevronDown } from "@coolicons/react";
+
 
 
 import { useEffect, useRef, useState } from "react";
@@ -206,7 +207,7 @@ export function SelectField({
                         {Array.isArray(display) ? display[1] : display || value || "Auto"}
                     </span>
                     <Icon
-                        icon={ChevronDown20Regular}
+                        icon={ChevronDown}
                         className="mr-1.5 shrink-0 text-text-muted"
                     />
                 </Button>

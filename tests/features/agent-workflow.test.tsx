@@ -17,7 +17,8 @@ it("opens a real thread from assistant markdown and preserves its completed stat
     await act(async () => root.render(<ChatMarkdown content="With [Review](agent:thread-review)" />));
     const button = host.querySelector("button")!;
     expect(button.textContent).toContain("Review");
-    expect(button.querySelector(".agent-snake")).toBeTruthy();
+    expect(button.className).toContain("text-info");
+    expect(button.querySelector(".agent-snake")).toBeNull();
     button.click();
     expect(getActiveSubagentId()).toBe(id);
     await act(async () => applySubagentEvent({ id, status: "done" }));

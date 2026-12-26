@@ -1,7 +1,7 @@
 "use client";
 
-import { Checkmark20Regular } from "@fluentui/react-icons/headless/svg/checkmark";
-import { Subtract20Regular } from "@fluentui/react-icons/headless/svg/subtract";
+import { Check, Minus } from "@coolicons/react";
+
 
 
 import * as React from "react";
@@ -56,12 +56,12 @@ export const Checkmark = React.forwardRef<HTMLDivElement, CheckmarkProps>(
             >
                 {checked === true && (
                     <div className="flex items-center justify-center">
-                        <Icon icon={Checkmark20Regular} className="icon-sm p-0.5" />
+                        <Icon icon={Check} className="icon-sm p-0.5" />
                     </div>
                 )}
                 {checked === "indeterminate" && (
                     <div className="flex items-center justify-center">
-                        <Icon icon={Subtract20Regular} className="icon-xs p-0.5" />
+                        <Icon icon={Minus} className="icon-xs p-0.5" />
                     </div>
                 )}
             </div>

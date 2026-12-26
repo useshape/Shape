@@ -1,8 +1,8 @@
 "use client";
 
+import { Clock, Key } from "@coolicons/react";
+
 import { useEffect, useState } from "react";
-import { Clock20Regular } from "@fluentui/react-icons/headless/svg/clock";
-import { Key20Regular } from "@fluentui/react-icons/headless/svg/key";
 import { Icon } from "@/components/ui/icon";
 import { commands } from "@/lib/backend";
 import { Button } from "@/components/ui/button";
@@ -106,7 +106,7 @@ export function AccessRequestCard({
         <div className="my-2 w-170 squircle-2xl border border-border/20 bg-surface-3 p-3 text-text-primary">
             <div className="flex items-start gap-3">
                 <span className="flex size-8 shrink-0 items-center justify-center text-text-muted">
-                    <Icon icon={Key20Regular} />
+                    <Icon icon={Key} />
                 </span>
                 <div className="min-w-0">
                     <div className="text-base font-medium">{heading}</div>
@@ -115,7 +115,7 @@ export function AccessRequestCard({
             </div>
             <div className="mt-3 flex items-center gap-3">
                 <span className="flex min-w-0 flex-1 items-center gap-1.5 text-sm text-text-muted">
-                    <Icon icon={Clock20Regular} className="shrink-0" />
+                    <Icon icon={Clock} className="shrink-0" />
                     Until this task ends
                 </span>
                 {status ? (

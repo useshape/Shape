@@ -1,7 +1,7 @@
 "use client";
 
-import { ChevronRight20Regular } from "@fluentui/react-icons/headless/svg/chevron-right";
-import { Edit20Regular } from "@fluentui/react-icons/headless/svg/edit";
+import { ChevronRight, Pencil } from "@coolicons/react";
+
 
 
 
@@ -324,7 +324,7 @@ export function EditApprovalRow({ block }: { block: Chunk }) {
 
     return (
         <ApprovalCard
-            icon={<Icon icon={Edit20Regular} className="text-text-muted" />}
+            icon={<Icon icon={Pencil} className="text-text-muted" />}
             title={
                 <button
                     type="button"
@@ -340,7 +340,7 @@ export function EditApprovalRow({ block }: { block: Chunk }) {
                         </span>
                     ) : null}
                     <Icon
-                        icon={ChevronRight20Regular}
+                        icon={ChevronRight}
                         className={cn(
                             "shrink-0 text-text-muted icon-sm opacity-0 transition-[opacity,transform] duration-[var(--transition-fast)] ease-[var(--ease-out)] group-hover/line:opacity-100",
                             diffOpen && "rotate-90",

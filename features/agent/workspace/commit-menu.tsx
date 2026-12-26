@@ -1,20 +1,9 @@
 "use client";
 
+import { Archive, Download, Reload, Upload, GitBranch, Check, ChevronDown, Copy, Trash, CloseSmall, History, MoreHorizontal, ExternalLink } from "@coolicons/react";
+
 import { commitSelection } from "@/lib/git/commit-selection";
 import { GithubMark } from "@/components/ui/github-mark";
-import { Archive20Regular } from "@fluentui/react-icons/headless/svg/archive";
-import { ArrowDownload20Regular } from "@fluentui/react-icons/headless/svg/arrow-download";
-import { ArrowSync20Regular } from "@fluentui/react-icons/headless/svg/arrow-sync";
-import { ArrowUpload20Regular } from "@fluentui/react-icons/headless/svg/arrow-upload";
-import { Branch20Regular } from "@fluentui/react-icons/headless/svg/branch";
-import { Checkmark20Regular } from "@fluentui/react-icons/headless/svg/checkmark";
-import { ChevronDown20Regular } from "@fluentui/react-icons/headless/svg/chevron-down";
-import { Copy20Regular } from "@fluentui/react-icons/headless/svg/copy";
-import { Delete20Regular } from "@fluentui/react-icons/headless/svg/delete";
-import { Dismiss20Regular } from "@fluentui/react-icons/headless/svg/dismiss";
-import { History20Regular } from "@fluentui/react-icons/headless/svg/history";
-import { MoreHorizontal20Regular } from "@fluentui/react-icons/headless/svg/more-horizontal";
-import { Open20Regular } from "@fluentui/react-icons/headless/svg/open";
 
 
 import { useRef, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
@@ -163,7 +152,7 @@ function GitSetupPick({
             id: "init",
             label: "Initialize repository",
             description: projectPath || "Open a folder first",
-            icon: Branch20Regular,
+            icon: GitBranch,
         },
         {
             id: "git",
@@ -683,7 +672,7 @@ export function CommitMenu({
     const githubMenu = (
         <DropdownMenuContent align="end" className="min-w-52">
             <DropdownMenuItem disabled={busy || !lastMessage} onSelect={amend}>
-                {menuIcon(History20Regular)}
+                {menuIcon(History)}
                 Amend last commit
             </DropdownMenuItem>
             <DropdownMenuItem
@@ -693,61 +682,61 @@ export function CommitMenu({
                     void commitPaths(staged, messageBody(), false, true);
                 }}
             >
-                {menuIcon(Checkmark20Regular)}
+                {menuIcon(Check)}
                 Commit staged
             </DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem disabled={files.length === 0 || busy} onSelect={() => void stageAll()}>
-                {menuIcon(Checkmark20Regular)}
+                {menuIcon(Check)}
                 Stage all
             </DropdownMenuItem>
             <DropdownMenuItem disabled={busy || !repo} onSelect={() => void runGit("Unstaged", () => commands.gitUnstageAll(repo!))}>
-                {menuIcon(Dismiss20Regular)}
+                {menuIcon(CloseSmall)}
                 Unstage all
             </DropdownMenuItem>
             <DropdownMenuItem disabled={files.length === 0 || busy} onSelect={() => void discardAll()}>
-                {menuIcon(Delete20Regular)}
+                {menuIcon(Trash)}
                 Discard all changes
             </DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem disabled={!hasRemote || busy} onSelect={() => void runGit("Fetched", () => commands.gitFetch(repo!))}>
-                {menuIcon(ArrowDownload20Regular)}
+                {menuIcon(Download)}
                 Fetch
             </DropdownMenuItem>
             <DropdownMenuItem disabled={!hasRemote || busy} onSelect={() => void runGit("Pulled", () => commands.gitPull(repo!))}>
-                {menuIcon(ArrowDownload20Regular)}
+                {menuIcon(Download)}
                 Pull{behind > 0 ? ` (${behind})` : ""}
             </DropdownMenuItem>
             <DropdownMenuItem disabled={!hasRemote || busy} onSelect={() => void push()}>
-                {menuIcon(ArrowUpload20Regular)}
+                {menuIcon(Upload)}
                 Push{ahead > 0 ? ` (${ahead})` : ""}
             </DropdownMenuItem>
             <DropdownMenuItem disabled={!hasRemote || busy} onSelect={() => void runGit("Synced", () => commands.gitSync(repo!))}>
-                {menuIcon(ArrowSync20Regular)}
+                {menuIcon(Reload)}
                 Sync
             </DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem disabled={files.length === 0 || busy} onSelect={() => void runGit("Stashed", () => commands.gitStashSave(repo!, title.trim() || "WIP", true))}>
-                {menuIcon(Archive20Regular)}
+                {menuIcon(Archive)}
                 Stash changes
             </DropdownMenuItem>
             <DropdownMenuItem disabled={busy || !repo} onSelect={() => void runGit("Stash applied", () => commands.gitStashPop(repo!, 0))}>
-                {menuIcon(Archive20Regular)}
+                {menuIcon(Archive)}
                 Pop stash
             </DropdownMenuItem>
             <DropdownMenuItem disabled={busy || !repo} onSelect={() => void createBranch()}>
-                {menuIcon(Branch20Regular)}
+                {menuIcon(GitBranch)}
                 New branch{branch ? ` from ${branch}` : ""}
             </DropdownMenuItem>
             {githubWeb ? (
                 <>
                     <DropdownMenuSeparator />
                     <DropdownMenuItem onSelect={() => openGithub()}>
-                        {menuIcon(Open20Regular)}
+                        {menuIcon(ExternalLink)}
                         View repository
                     </DropdownMenuItem>
                     <DropdownMenuItem onSelect={() => openGithub("/issues")}>
-                        {menuIcon(Open20Regular)}
+                        {menuIcon(ExternalLink)}
                         Issues
                     </DropdownMenuItem>
                     <DropdownMenuItem
@@ -756,7 +745,7 @@ export function CommitMenu({
                             window.dispatchEvent(new CustomEvent("shape-set-active-tab", { detail: "prs" }));
                         }}
                     >
-                        {menuIcon(Open20Regular)}
+                        {menuIcon(ExternalLink)}
                         Pull requests
                     </DropdownMenuItem>
                     <DropdownMenuItem
@@ -767,7 +756,7 @@ export function CommitMenu({
                             );
                         }}
                     >
-                        {menuIcon(Copy20Regular)}
+                        {menuIcon(Copy)}
                         Copy remote URL
                     </DropdownMenuItem>
                 </>
@@ -776,7 +765,7 @@ export function CommitMenu({
                 <>
                     <DropdownMenuSeparator />
                     <DropdownMenuItem disabled={!repo || busy} onSelect={() => setPublishOpen(true)}>
-                        {menuIcon(ArrowUpload20Regular)}
+                        {menuIcon(Upload)}
                         Publish to GitHub
                     </DropdownMenuItem>
                 </>
@@ -797,7 +786,7 @@ export function CommitMenu({
                         onComposingChange?.(false);
                     }}
                 >
-                    <Icon icon={Dismiss20Regular} className="icon-sm" />
+                    <Icon icon={CloseSmall} className="icon-sm" />
                 </button>
                 <div className="relative min-w-0 flex-1">
                     <input
@@ -866,7 +855,7 @@ export function CommitMenu({
                             aria-label="GitHub options"
                             className="flex size-8 items-center justify-center rounded-full text-text-muted hover:bg-panel-hover hover:text-text-primary"
                         >
-                            <Icon icon={MoreHorizontal20Regular} className="icon-sm text-text-muted" />
+                            <Icon icon={MoreHorizontal} className="icon-sm text-text-muted" />
                         </button>
                     </DropdownMenuTrigger>
                     {githubMenu}
@@ -928,7 +917,7 @@ export function CommitMenu({
                         <span
                             className="inline-flex w-0 shrink-0 items-center justify-end overflow-hidden opacity-0 transition-[width,opacity] duration-150 group-hover/changes:ml-1 group-hover/changes:w-4 group-hover/changes:opacity-100 group-data-[state=open]/changes:ml-1 group-data-[state=open]/changes:w-4 group-data-[state=open]/changes:opacity-100"
                         >
-                            <Icon icon={ChevronDown20Regular} className="icon-md" />
+                            <Icon icon={ChevronDown} className="icon-md" />
                         </span>
                     </Button>
             </DropdownMenuTrigger>
@@ -996,37 +985,37 @@ export function CommitMenu({
                             </DropdownMenuSubTrigger>
                             <DropdownMenuSubContent className="min-w-52">
                                 <DropdownMenuItem disabled={files.length === 0 || busy} onSelect={() => void stageAll()}>
-                                    {menuIcon(Checkmark20Regular)}
+                                    {menuIcon(Check)}
                                     Stage all
                                 </DropdownMenuItem>
                                 <DropdownMenuItem disabled={busy} onSelect={() => void runGit("Unstaged", () => commands.gitUnstageAll(repo!))}>
-                                    {menuIcon(Dismiss20Regular)}
+                                    {menuIcon(CloseSmall)}
                                     Unstage all
                                 </DropdownMenuItem>
                                 <DropdownMenuItem disabled={files.length === 0 || busy} onSelect={() => void discardAll()}>
-                                    {menuIcon(Delete20Regular)}
+                                    {menuIcon(Trash)}
                                     Discard all changes
                                 </DropdownMenuItem>
                                 <DropdownMenuSeparator />
                                 <DropdownMenuItem disabled={files.length === 0 || busy} onSelect={() => void runGit("Stashed", () => commands.gitStashSave(repo!, title.trim() || "WIP", true))}>
-                                    {menuIcon(Archive20Regular)}
+                                    {menuIcon(Archive)}
                                     Stash changes
                                 </DropdownMenuItem>
                                 <DropdownMenuItem disabled={busy} onSelect={() => void runGit("Stash applied", () => commands.gitStashPop(repo!, 0))}>
-                                    {menuIcon(Archive20Regular)}
+                                    {menuIcon(Archive)}
                                     Pop stash
                                 </DropdownMenuItem>
                                 <DropdownMenuSeparator />
                                 <DropdownMenuItem disabled={!hasRemote || busy} onSelect={() => void runGit("Fetched", () => commands.gitFetch(repo!))}>
-                                    {menuIcon(ArrowDownload20Regular)}
+                                    {menuIcon(Download)}
                                     Fetch
                                 </DropdownMenuItem>
                                 <DropdownMenuItem disabled={!hasRemote || busy} onSelect={() => void runGit("Pulled", () => commands.gitPull(repo!))}>
-                                    {menuIcon(ArrowDownload20Regular)}
+                                    {menuIcon(Download)}
                                     Pull{behind > 0 ? ` (${behind})` : ""}
                                 </DropdownMenuItem>
                                 <DropdownMenuItem disabled={busy} onSelect={() => void createBranch()}>
-                                    {menuIcon(Branch20Regular)}
+                                    {menuIcon(GitBranch)}
                                     New branch{branch ? ` from ${branch}` : ""}
                                 </DropdownMenuItem>
                             </DropdownMenuSubContent>
@@ -1106,12 +1095,12 @@ export function CommitMenu({
                                     </span>
                                     {row.editId && onAccept ? (
                                         <button type="button" aria-label="Keep" className="text-text-muted hover:text-success" onClick={() => onAccept(row.editId!)}>
-                                            <Icon icon={Checkmark20Regular} className="icon-sm" />
+                                            <Icon icon={Check} className="icon-sm" />
                                         </button>
                                     ) : null}
                                     {row.editId && onReject ? (
                                         <button type="button" aria-label="Undo" className="text-text-muted hover:text-error" onClick={() => onReject(row.editId!)}>
-                                            <Icon icon={Dismiss20Regular} className="icon-sm" />
+                                            <Icon icon={CloseSmall} className="icon-sm" />
                                         </button>
                                     ) : null}
                                 </div>

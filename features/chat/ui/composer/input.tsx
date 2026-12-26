@@ -1,19 +1,8 @@
 "use client";
 
+import { Plus, ChevronUp, Calendar, Chat, Check, ChevronDown, Palette, File, FileText, Eye, FileEdit, Shield, Image } from "@coolicons/react";
+
 import { insertComposerToken } from "@/lib/chat/composer-token";
-import { Add20Regular } from "@fluentui/react-icons/headless/svg/add";
-import { ChevronUp24Regular } from "@fluentui/react-icons/headless/svg/chevron-up";
-import { Calendar20Regular } from "@fluentui/react-icons/headless/svg/calendar";
-import { Chat20Filled } from "@fluentui/react-icons/headless/svg/chat";
-import { Checkmark20Regular } from "@fluentui/react-icons/headless/svg/checkmark";
-import { ChevronDown20Regular } from "@fluentui/react-icons/headless/svg/chevron-down";
-import { Color20Regular } from "@fluentui/react-icons/headless/svg/color";
-import { Document20Regular } from "@fluentui/react-icons/headless/svg/document";
-import { DocumentText20Regular } from "@fluentui/react-icons/headless/svg/document-text";
-import { Eye20Regular } from "@fluentui/react-icons/headless/svg/eye";
-import { DocumentEdit24Regular } from "@fluentui/react-icons/headless/svg/document-edit";
-import { Shield20Regular } from "@fluentui/react-icons/headless/svg/shield";
-import { Image20Regular } from "@fluentui/react-icons/headless/svg/image";
 
 
 
@@ -70,6 +59,7 @@ import { planComposerKeyDown } from "@/lib/chat/composer-keydown";
 import { revealComposerCaret, syncComposerOverlayScroll, withCaretPreserved } from "@/lib/chat/composer-scroll";
 import { listSkills, subscribeSkills, type Skill } from "@/lib/chat/skills";
 import { modelMenuNotice } from "@/lib/catalog/menu";
+import { formatModelLabel } from "@/lib/chat/usage-display";
 import { defaultFreeModelId, getVisibleModels, isApiModel, resolveChatModels, sanitizeEnabledModels, type ModelInfo } from "@/lib/settings/models";
 import {
     getCatalogDefaultEnabledIds,
@@ -88,7 +78,6 @@ import { ContextChip, MentionChipIcon, WorkflowChipIcon } from "../message/conte
 import { effortDisplayLabel, effortsForModel, type ReasoningEffort } from "./reasoning-effort";
 import { ShapeAutoIcon } from "@/lib/ui/provider-icon";
 import { WorkerMark } from "@/features/agent/sidebar/worker-mark";
-import { Add20Filled } from "@fluentui/react-icons";
 
 import { ComposerSurface } from "./input/surface";
 export type { ReasoningEffort };
@@ -475,7 +464,7 @@ export function ChatInput({
     const freeModel = allModels.find((model) => model.id === freeId);
     const modelInfo = MODELS.find((m) => m.id === selectedModel) ?? freeModel ?? allModels[0] ?? {
         id: selectedModel,
-        name: selectedModel && selectedModel !== "auto" && selectedModel !== "openrouter/auto" ? selectedModel.split("/").at(-1) || "Model" : "Model",
+        name: formatModelLabel(selectedModel) || "Model",
         description: "",
         provider: "",
         inputCost: 0,

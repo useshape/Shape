@@ -1,10 +1,7 @@
 "use client";
 
-import { ArrowLeft20Regular } from "@fluentui/react-icons/headless/svg/arrow-left";
-import { ArrowSync20Regular } from "@fluentui/react-icons/headless/svg/arrow-sync";
-import { BranchRequest20Regular } from "@fluentui/react-icons/headless/svg/branch-request";
-import { ChevronDown20Regular } from "@fluentui/react-icons/headless/svg/chevron-down";
-import { Open20Regular } from "@fluentui/react-icons/headless/svg/open";
+import { ArrowLeft, Reload, GitPullRequest, ChevronDown, ExternalLink } from "@coolicons/react";
+
 
 
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -228,7 +225,7 @@ function SimpleDetailPane({
                             onClick={onBack}
                             aria-label="Back to list"
                         >
-                            <Icon icon={ArrowLeft20Regular} />
+                            <Icon icon={ArrowLeft} />
                         </Button>
                     </div>
                     <GitDetailSkeleton />
@@ -248,7 +245,7 @@ function SimpleDetailPane({
                                 onClick={onBack}
                                 aria-label="Back to list"
                             >
-                                <Icon icon={ArrowLeft20Regular} />
+                                <Icon icon={ArrowLeft} />
                             </Button>
                             <ItemStatusIcon status={detail?.status} />
                             <div className="min-w-0 flex-1">
@@ -273,7 +270,7 @@ function SimpleDetailPane({
                                         if (detail.url) void commands.openUrlExternal(detail.url);
                                     }}
                                 >
-                                    <Icon icon={Open20Regular} />
+                                    <Icon icon={ExternalLink} />
                                     Open on GitHub
                                 </Button>
                             ) : null}
@@ -519,7 +516,7 @@ export function GitHubSection({ section }: { section: GitHubListSection }) {
                                             </span>
                                             {item.url ? (
                                                 <Icon
-                                                    icon={Open20Regular}
+                                                    icon={ExternalLink}
                                                     className="shrink-0 text-text-muted"
                                                 />
                                             ) : null}
@@ -562,7 +559,7 @@ export function GitHubSection({ section }: { section: GitHubListSection }) {
                                 className="h-7 gap-1 px-2 capitalize"
                             >
                                 {issueState}
-                                <Icon icon={ChevronDown20Regular} />
+                                <Icon icon={ChevronDown} />
                             </Button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end">
@@ -590,7 +587,7 @@ export function GitHubSection({ section }: { section: GitHubListSection }) {
                             onClick={() => setCreatePrOpen(true)}
                             aria-label="Create pull request"
                         >
-                            <Icon icon={BranchRequest20Regular} />
+                            <Icon icon={GitPullRequest} />
                         </Button>
                     </Tooltip>
                 ) : null}
@@ -612,7 +609,7 @@ export function GitHubSection({ section }: { section: GitHubListSection }) {
                         onClick={() => void load()}
                         aria-label="Refresh"
                     >
-                        <Icon icon={ArrowSync20Regular} />
+                        <Icon icon={Reload} />
                     </Button>
                 </Tooltip>
             </GitChromeActions>

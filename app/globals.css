@@ -141,12 +141,12 @@
   --icon-lg: 20px;
 
   --chrome-height: 30px;
-  --titlebar-height: 52px;
+  --titlebar-height: 40px;
   --traffic-lights-inset: 0px;
   --statusbar-height: 33px;
 
   /* ── Typography ── */
-  --font-ui: "Inter Variable", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-ui: "Inter Variable", Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
   --type-brand: "Geist Variable", Geist, ui-sans-serif, system-ui, sans-serif;
   --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
   --type-weight-normal: 500;
@@ -948,7 +948,7 @@ body[data-resizing] .xterm {
 }
 
 html[data-chrome="macos"] {
-  --traffic-lights-inset: 78px;
+  --traffic-lights-inset: 76px;
 }
 
 .traffic-lights {
@@ -960,7 +960,7 @@ html[data-chrome="macos"] {
   height: var(--titlebar-height);
   width: var(--traffic-lights-inset);
   align-items: center;
-  padding-left: 16px;
+  padding-left: 12px;
   gap: 8px;
   pointer-events: auto;
 }
@@ -1084,7 +1084,7 @@ html[data-chrome="macos"] [data-chrome-leading="true"] {
 .chat-text {
   font-size: var(--chat-text);
   line-height: var(--chat-text-lh);
-  font-weight: 500;
+  font-weight: 400;
 }
 
 /* Toast notifications — CSS transitions so stack moves stay interruptible (Sonner/shadcn). */
@@ -1571,18 +1571,41 @@ html[data-chrome="macos"] [data-chrome-leading="true"] {
 }
 
 .agent-progress-loading-text {
-  background-image: linear-gradient(
-    90deg,
-    var(--text-muted) 0%,
-    var(--text-primary) 42%,
-    var(--text-muted) 84%
-  );
-  background-size: 220% 100%;
+  display: inline-block;
+  max-width: 100%;
+  color: var(--text-muted);
+  background-image:
+    linear-gradient(var(--text-muted), var(--text-muted)),
+    linear-gradient(
+      90deg,
+      transparent 0%,
+      var(--text-primary) 50%,
+      transparent 100%
+    );
+  background-size: 100% 100%, 1.75rem 100%;
+  background-repeat: no-repeat;
+  background-position: 0 0, -1.75rem 0;
   background-clip: text;
   -webkit-background-clip: text;
-  color: transparent;
   -webkit-text-fill-color: transparent;
-  animation: git-generate-shimmer 3.4s linear infinite;
+  animation: agent-status-shimmer 1.8s linear infinite;
+}
+
+@keyframes agent-status-shimmer {
+  0% {
+    background-position: 0 0, -1.75rem 0;
+  }
+  100% {
+    background-position: 0 0, calc(100% + 1.75rem) 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .agent-progress-loading-text {
+    animation: none;
+    background-image: none;
+    -webkit-text-fill-color: var(--text-muted);
+  }
 }
 
 @keyframes status-wipe-in {

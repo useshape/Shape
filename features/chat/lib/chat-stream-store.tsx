@@ -10,6 +10,7 @@ import { NEW_CHAT_TAB_ID } from "../ui/shell/tabs";
 import { upsertTaggedBlockInContent } from "./upsert-stream-blocks";
 import { isPlaceholderView, isThreadConversationId, resolveLiveTurnKey, shouldClaimPending, streamVisibleToView } from "./live-turn-key";
 import { replaceLiveSessionIds } from "./live-sessions";
+import { markLastAssistantStopped } from "./turn-stopped";
 
 function stampLastAssistant(
     messages: ChatMessage[],
@@ -63,26 +64,6 @@ function isForeignConversation(id?: string | null) {
     return Boolean(id && id.startsWith("mw-worker-"));
 }
 
-const TOOL_LABELS: Record<string, string> = {
-    read_file: "Reading file",
-    list_dir: "Listing directory",
-    grep: "Searching",
-    search_files: "Finding files",
-    search_codebase: "Searching codebase",
-    codebase_overview: "Mapping codebase",
-    map_module: "Mapping module",
-    edit_file: "Editing file",
-    run_terminal: "Running command",
-    wait: "Waiting",
-    read_terminal: "Reading terminal",
-    list_terminals: "Listing terminals",
-    inspect_runtime: "Inspecting page",
-    ask_user: "Asking a question",
-    render_design_previews: "Creating preview",
-    update_todos: "Updating todos",
-    save_plan: "Saving plan",
-};
-
 /** Explicit turn phase driven by Rust events — keeps chrome from lying. */
 export type TurnPhase =
     | "idle"
@@ -99,6 +80,7 @@ export type ChatStreamState = {
     isLoading: boolean;
     messages: ChatMessage[];
     activityLabel: string | null;
+    statusText: string | null;
     turnPhase: TurnPhase;
     turnId: string | null;
     sendError: string | null;
@@ -111,6 +93,7 @@ type LiveTurn = {
     turnId: string | null;
     messages: ChatMessage[];
     activityLabel: string | null;
+    statusText?: string | null;
     turnPhase: TurnPhase;
     /** View that started this turn. A later tab must not claim it. */
     originView: string | null;
@@ -142,6 +125,7 @@ const defaultState: ChatStreamState = {
     isLoading: false,
     messages: [],
     activityLabel: null,
+    statusText: null,
     turnPhase: "idle",
     turnId: null,
     sendError: null,
@@ -202,31 +186,37 @@ function appendAssistantChunk(prev: ChatMessage[], chunk: string): ChatMessage[]
     return next;
 }
 
+function stripTrailingStatusNarration(messages: ChatMessage[], statusText: string): ChatMessage[] {
+    for (let i = messages.length - 1; i >= 0; i--) {
+        const message = messages[i];
+        if (!message || message.role !== "assistant" || !message.content) continue;
+        const content = message.content.trimEnd();
+        if (!content.endsWith(statusText)) return messages;
+        const next = [...messages];
+        next[i] = { ...message, content: content.slice(0, -statusText.length).trimEnd() };
+        return next;
+    }
+    return messages;
+}
+
 function phaseFromTool(tool: string | undefined): TurnPhase {
     if (tool === "run_terminal") return "running_command";
     if (tool === "edit_file" || tool === "create_file") return "editing";
     return "tool";
 }
 
-function labelForPhase(phase: TurnPhase, tool?: string, label?: string): string | null {
-    if (label?.trim()) return label.trim();
+function labelForPhase(phase: TurnPhase, label?: string): string | null {
     switch (phase) {
         case "thinking":
-            return "Thinking";
+            return label?.trim() || "Thinking";
         case "awaiting_approval":
-            return "Waiting for approval";
+            return label?.trim() || "Waiting for approval";
         case "running_command":
-            return "Running command";
         case "editing":
-            return "Editing file";
         case "tool":
-            if (tool) {
-                const pretty = TOOL_LABELS[tool] ?? tool.replace(/_/g, " ");
-                return pretty.charAt(0).toUpperCase() + pretty.slice(1);
-            }
-            return "Working";
+            return label?.trim() || null;
         default:
-            return null;
+            return label?.trim() || null;
     }
 }
 
@@ -234,6 +224,7 @@ export function ChatStreamProvider({ children }: { children: React.ReactNode }) 
     const [isLoading, setIsLoading] = React.useState(defaultState.isLoading);
     const [messages, setMessages] = React.useState<ChatMessage[]>(defaultState.messages);
     const [activityLabel, setActivityLabel] = React.useState<string | null>(null);
+    const [statusText, setStatusText] = React.useState<string | null>(null);
     const [turnPhase, setTurnPhase] = React.useState<TurnPhase>("idle");
     const [turnId, setTurnId] = React.useState<string | null>(null);
     const [sendError, setSendError] = React.useState<string | null>(null);
@@ -266,6 +257,7 @@ export function ChatStreamProvider({ children }: { children: React.ReactNode }) 
         setIsLoading(false);
         setTurnId(null);
         setActivityLabel(null);
+        setStatusText(null);
         setTurnPhase("idle");
     }, [projectPath]);
 
@@ -293,6 +285,7 @@ export function ChatStreamProvider({ children }: { children: React.ReactNode }) 
         setIsLoading(true);
         setTurnId(live.turnId);
         setActivityLabel(live.activityLabel);
+        setStatusText(live.statusText ?? null);
         setTurnPhase(live.turnPhase);
     }, []);
 
@@ -322,6 +315,7 @@ export function ChatStreamProvider({ children }: { children: React.ReactNode }) 
         setIsLoading(false);
         setTurnId(null);
         setActivityLabel(null);
+        setStatusText(null);
         setTurnPhase("idle");
     }, [applyLive]);
 
@@ -376,6 +370,7 @@ export function ChatStreamProvider({ children }: { children: React.ReactNode }) 
                     turnId: gen.turnId ?? existing?.turnId ?? null,
                     messages: viewingIdRef.current === liveId ? history : (existing?.messages ?? []),
                     activityLabel: gen.activityLabel ?? existing?.activityLabel ?? "Thinking",
+                    statusText: existing?.statusText ?? null,
                     turnPhase: existing?.turnPhase ?? "thinking",
                     originView: existing?.originView ?? liveId,
                 });
@@ -399,6 +394,7 @@ export function ChatStreamProvider({ children }: { children: React.ReactNode }) 
             turnIdRef.current = null;
             setTurnId(null);
             setActivityLabel(null);
+            setStatusText(null);
             setTurnPhase("idle");
         } catch (err) {
             console.error("Failed to sync chat stream:", err);
@@ -421,6 +417,7 @@ export function ChatStreamProvider({ children }: { children: React.ReactNode }) 
         setIsLoading(false);
         setMessages([]);
         setActivityLabel(null);
+        setStatusText(null);
         setTurnPhase("idle");
         setTurnId(null);
     }, []);
@@ -437,8 +434,10 @@ export function ChatStreamProvider({ children }: { children: React.ReactNode }) 
         turnIdRef.current = null;
         setIsLoading(false);
         setActivityLabel(null);
+        setStatusText(null);
         setTurnPhase("cancelled");
         setTurnId(null);
+        setMessages((prev) => markLastAssistantStopped(prev));
     }, [publishLive]);
 
     const appendUserOptimistic = React.useCallback((userMsg: string) => {
@@ -463,6 +462,7 @@ export function ChatStreamProvider({ children }: { children: React.ReactNode }) 
             turnId: null,
             messages: next,
             activityLabel: "Thinking",
+            statusText: null,
             turnPhase: "thinking",
             originView: id,
         });
@@ -471,6 +471,7 @@ export function ChatStreamProvider({ children }: { children: React.ReactNode }) 
         setIsLoading(true);
         setTurnPhase("thinking");
         setActivityLabel("Thinking");
+        setStatusText(null);
     }, []);
 
     const appendLiveSteer = React.useCallback((userMsg: string) => {
@@ -492,6 +493,7 @@ export function ChatStreamProvider({ children }: { children: React.ReactNode }) 
                 turnId: turnIdRef.current,
                 messages: next,
                 activityLabel: "Thinking",
+                statusText: null,
                 turnPhase: "thinking",
                 originView: id,
             });
@@ -535,6 +537,7 @@ export function ChatStreamProvider({ children }: { children: React.ReactNode }) 
             setMessages(live.messages);
             setIsLoading(true);
             setActivityLabel(live.activityLabel);
+            setStatusText(live.statusText ?? null);
             setTurnPhase(live.turnPhase);
             setTurnId(live.turnId);
         };
@@ -630,6 +633,7 @@ export function ChatStreamProvider({ children }: { children: React.ReactNode }) 
                     turnId: tid,
                     messages: snapshot,
                     activityLabel: "Thinking",
+                    statusText: null,
                     turnPhase: "thinking",
                     originView: existing?.originView ?? (claimPending ? viewing : convId),
                 });
@@ -646,6 +650,7 @@ export function ChatStreamProvider({ children }: { children: React.ReactNode }) 
                     setTurnId(tid);
                     setTurnPhase("thinking");
                     setActivityLabel("Thinking");
+                    setStatusText(null);
                     setMessages(snapshot);
                 }
             }),
@@ -696,6 +701,7 @@ export function ChatStreamProvider({ children }: { children: React.ReactNode }) 
                                     ? messagesRef.current
                                     : (snapshotsRef.current.get(convId) ?? []),
                                 activityLabel: "Thinking",
+                                statusText: null,
                                 turnPhase: "thinking",
                                 originView: convId,
                             });
@@ -801,6 +807,7 @@ export function ChatStreamProvider({ children }: { children: React.ReactNode }) 
                 turnIdRef.current = null;
                 setIsLoading(false);
                 setActivityLabel(null);
+                setStatusText(null);
                 setTurnPhase(
                     error === "Cancelled" ? "cancelled" : error ? "failed" : "completed",
                 );
@@ -818,7 +825,7 @@ export function ChatStreamProvider({ children }: { children: React.ReactNode }) 
                 // Cancelled turns are persisted server-side — resync so Stop
                 // doesn't leave a wiped/empty assistant bubble. The stop event
                 // carries the menu stats; keep them if history was saved first.
-                if (error === "Cancelled") {
+                if (error) {
                     void (async () => {
                         let history: Awaited<ReturnType<typeof commands.getChatHistory>> | null = null;
                         try {
@@ -829,10 +836,20 @@ export function ChatStreamProvider({ children }: { children: React.ReactNode }) 
                         if (viewingIdRef.current && viewingIdRef.current !== conversationId) return;
                         setMessages((prev) => {
                             const base = history && history.some((m) => m.role === "assistant") ? history : prev;
-                            return stampLastAssistant(base, stats, model);
+                            const stamped = stampLastAssistant(base, stats, model);
+                            if (typeof content === "string" && content.includes("<turn_stopped")) {
+                                const latest = stamped[stamped.length - 1];
+                                if (latest?.role === "assistant") {
+                                    const next = [...stamped];
+                                    next[next.length - 1] = { ...latest, content };
+                                    return markLastAssistantStopped(next);
+                                }
+                            }
+                            return markLastAssistantStopped(stamped);
                         });
                         setIsLoading(false);
                         setActivityLabel(null);
+                        setStatusText(null);
                     })();
                     return;
                 }
@@ -977,8 +994,8 @@ export function ChatStreamProvider({ children }: { children: React.ReactNode }) 
         );
 
         register(
-            listen<{ phase?: string; tool?: string; label?: string; conversationId?: string }>("chat_status", (event) => {
-                const { phase, tool, label, conversationId } = event.payload ?? {};
+            listen<{ phase?: string; tool?: string; label?: string; statusText?: string | null; conversationId?: string }>("chat_status", (event) => {
+                const { phase, tool, label, statusText: nextStatusText, conversationId } = event.payload ?? {};
                 let nextPhase: TurnPhase | null = null;
                 let nextLabel: string | null = null;
                 if (phase === "approval") {
@@ -989,7 +1006,7 @@ export function ChatStreamProvider({ children }: { children: React.ReactNode }) 
                     nextLabel = label?.trim() || "Thinking";
                 } else if (phase === "tool") {
                     nextPhase = phaseFromTool(tool);
-                    nextLabel = labelForPhase(nextPhase, tool, label);
+                    nextLabel = labelForPhase(nextPhase, label);
                 } else if (label?.trim()) {
                     nextLabel = label.trim();
                 }
@@ -997,6 +1014,11 @@ export function ChatStreamProvider({ children }: { children: React.ReactNode }) 
                 patchLive(conversationId, (live) => {
                     if (nextPhase) live.turnPhase = nextPhase;
                     if (nextLabel) live.activityLabel = nextLabel;
+                    if (typeof nextStatusText === "string") {
+                        const trimmed = nextStatusText.trim();
+                        live.statusText = trimmed || null;
+                        if (trimmed) live.messages = stripTrailingStatusNarration(live.messages, trimmed);
+                    }
                 });
             }),
         );
@@ -1026,6 +1048,7 @@ export function ChatStreamProvider({ children }: { children: React.ReactNode }) 
             turnIdRef.current = null;
             setIsLoading(false);
             setActivityLabel(null);
+            setStatusText(null);
             setTurnPhase("cancelled");
             setTurnId(null);
         };
@@ -1049,6 +1072,7 @@ export function ChatStreamProvider({ children }: { children: React.ReactNode }) 
         isLoading,
         messages,
         activityLabel,
+        statusText,
         turnPhase,
         turnId,
         sendError,

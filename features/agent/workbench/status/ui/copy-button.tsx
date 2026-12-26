@@ -1,7 +1,7 @@
 "use client";
 
-import { Checkmark20Regular } from "@fluentui/react-icons/headless/svg/checkmark";
-import { Clipboard20Regular } from "@fluentui/react-icons/headless/svg/clipboard";
+import { Check, Copy } from "@coolicons/react";
+
 
 
 import { useState } from "react";
@@ -33,7 +33,7 @@ export function CopyButton({ text }: { text: string }) {
                     : "bg-panel-hover text-text-muted hover:text-text-primary hover:bg-panel-active",
             )}
         >
-            {copied ? <Icon icon={Checkmark20Regular} /> : <Icon icon={Clipboard20Regular} />}
+            {copied ? <Icon icon={Check} /> : <Icon icon={Copy} />}
             {copied ? "Copied" : "Copy"}
         </button>
     );

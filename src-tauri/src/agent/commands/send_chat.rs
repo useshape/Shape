@@ -15,7 +15,9 @@ use super::titles::{
 use crate::agent::decide::{self, Capability};
 use crate::agent::tools::schema;
 use crate::agent::model_router;
-use crate::agent::models::{AgentState, AutoRunMode, ChatMessage, MessageStats, TurnPolicy};
+use crate::agent::models::{
+    AgentState, AutoRunMode, ChatMessage, MessageStats, ResponseDetail, TurnPolicy,
+};
 use std::collections::HashMap;
 use crate::agent::prompts;
 use crate::app_state::AppState;
@@ -125,6 +127,9 @@ pub async fn send_chat_message(
     command_timeout_sec: Option<u64>,
     allow_capability_upgrade: Option<bool>,
     max_context_lines: Option<u32>,
+    disabled_tools: Option<Vec<String>>,
+    confirm_done_enabled: Option<bool>,
+    response_detail: Option<String>,
     conversation_id: Option<String>,
     state: tauri::State<'_, AgentState>,
     app_state: tauri::State<'_, AppState>,
@@ -409,6 +414,9 @@ pub async fn send_chat_message(
         command_timeout_sec: command_timeout_sec.unwrap_or(600).clamp(30, 1800),
         allow_capability_upgrade: allow_capability_upgrade.unwrap_or(true),
         max_context_lines: max_context_lines.unwrap_or(200).clamp(40, 2000),
+        disabled_tools: disabled_tools.unwrap_or_default(),
+        confirm_done: confirm_done_enabled.unwrap_or(false),
+        response_detail: ResponseDetail::from_setting(response_detail.as_deref()),
         // A new task starts closed. A grant earlier in this chat does not carry over,
         // and no setting can open environment files.
         env_keys: false,
@@ -711,8 +719,11 @@ pub async fn send_chat_message(
     if !merged_rules.is_empty() {
         prompt_parts.push(format!("\n<user_rules>\n{}\n</user_rules>", merged_rules));
     }
+    let response_detail_prompt = prompts::response_detail_instruction(policy_now.response_detail);
+    prompt_parts.push(response_detail_prompt.to_string());
     // System prompt stays stable across turns so prompt caching can reuse it.
-    // Mode instructions and workspace context ride on the latest user message.
+    // Mode and workspace context ride on the latest user message. Response style
+    // stays here so the selected preference is an instruction and cache-stable.
     let final_system_prompt = prompt_parts.join("\n");
 
     let history_snapshot = {
@@ -992,6 +1003,12 @@ pub async fn send_chat_message(
     if review_adversarial_on || decide::wants_adversarial_review(&message) {
         schema::include_adversarial_review(&mut tools);
     }
+    schema::strip_disabled_tools(
+        &mut tools,
+        &state
+            .turn_policy_for(Some(&owned_conversation_id))
+            .disabled_tools,
+    );
     let mcp_tokens: u64 = 0;
 
     let summarized = state.history_summary.lock().ok().and_then(|g| g.clone());
@@ -1003,6 +1020,11 @@ pub async fn send_chat_message(
         skill_notes.clone()
     } else {
         format!("{merged_rules}\n{skill_notes}")
+    };
+    let rules_for_breakdown = if rules_for_breakdown.is_empty() {
+        response_detail_prompt.to_string()
+    } else {
+        format!("{rules_for_breakdown}\n{response_detail_prompt}")
     };
     let mut breakdown = build_context_breakdown(
         system_md,
@@ -1212,6 +1234,10 @@ pub async fn send_chat_message(
     };
     let still_this_turn = state.in_flight_contains_turn(&turn_id);
     let was_cancelled = cancel.is_cancelled();
+    if interrupt_error.is_some() && !was_cancelled {
+        history::mark_turn_stopped(&mut assistant_message.content);
+        final_full_response = assistant_message.content.clone();
+    }
 
     logging::info(
         "chat",
@@ -1319,6 +1345,8 @@ pub async fn send_chat_message(
     } else if still_this_turn {
         // Cancelled (Stop / Redo / Restore) — keep any streamed tool/UI transcript so
         // Stop does not wipe the assistant message the user was looking at.
+        history::mark_turn_stopped(&mut assistant_message.content);
+        final_full_response = assistant_message.content.clone();
         if !final_full_response.trim().is_empty() {
             if still_current {
                 {
@@ -1365,6 +1393,7 @@ pub async fn send_chat_message(
                 "turnId": &turn_id,
                 "conversationId": &owned_conversation_id,
                 "error": interrupt_error.or_else(|| Some("Cancelled".to_string())),
+                "content": final_full_response,
             }),
         );
     }
@@ -1405,6 +1434,9 @@ pub fn update_turn_policy(
     allow_capability_upgrade: Option<bool>,
     max_context_lines: Option<u32>,
     resume_existing_turn: Option<bool>,
+    disabled_tools: Option<Vec<String>>,
+    confirm_done_enabled: Option<bool>,
+    response_detail: Option<String>,
 ) -> Result<(), String> {
     let mut policy = state.turn_policy();
     if let Some(mode) = auto_run_mode.as_deref() {
@@ -1445,6 +1477,15 @@ pub fn update_turn_policy(
     }
     if let Some(v) = resume_existing_turn {
         crate::agent::parent_resume::set_resume_existing_turn(v);
+    }
+    if let Some(v) = disabled_tools {
+        policy.disabled_tools = v;
+    }
+    if let Some(v) = confirm_done_enabled {
+        policy.confirm_done = v;
+    }
+    if let Some(v) = response_detail.as_deref() {
+        policy.response_detail = ResponseDetail::from_setting(Some(v));
     }
     if let Some(id) = state.current_conversation_id.lock().ok().and_then(|g| g.clone()) {
         state.set_turn_policy_for(&id, policy);

@@ -529,6 +529,19 @@ pub fn include_save_plan(tools: &mut Vec<Value>) {
     insert_before_finish(tools, save_plan());
 }
 
+pub fn strip_disabled_tools(tools: &mut Vec<Value>, disabled: &[String]) {
+    if disabled.is_empty() {
+        return;
+    }
+    tools.retain(|tool| {
+        let name = tool_fn_name(tool);
+        name == "finish"
+            || name == "load_tools"
+            || name == "load_skill"
+            || !disabled.iter().any(|item| item == name)
+    });
+}
+
 pub fn include_adversarial_review(tools: &mut Vec<Value>) {
     if tools.iter().any(|tool| tool_fn_name(tool) == "adversarial_review") {
         return;
@@ -618,6 +631,17 @@ fn insert_before_finish(tools: &mut Vec<Value>, tool: Value) {
 mod tests {
     use super::*;
     use crate::agent::model_router::ModelFamily;
+
+    #[test]
+    fn strip_disabled_tools_keeps_finish() {
+        let mut tools = stable_tools(ModelFamily::OpenAi);
+        strip_disabled_tools(&mut tools, &["generate_image".into(), "show_map".into()]);
+        let names = tool_names(&tools);
+        assert!(!names.contains(&"generate_image".to_string()));
+        assert!(!names.contains(&"show_map".to_string()));
+        assert!(names.contains(&"finish".to_string()));
+        assert!(names.contains(&"read_file".to_string()));
+    }
 
     fn tool_names(tools: &[Value]) -> Vec<String> {
         tools

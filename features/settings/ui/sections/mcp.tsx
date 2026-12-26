@@ -1,6 +1,7 @@
 "use client";
 
-import { ArrowLeft20Regular } from "@fluentui/react-icons/headless/svg/arrow-left";
+import { ArrowLeft } from "@coolicons/react";
+
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
@@ -298,7 +299,7 @@ function ServerDetail({
     return (
         <div className="mx-auto w-full max-w-5xl">
             <Button type="button" onClick={onBack} variant="ghost" size="sm" className={cn(SETTING_CONTROL_BTN, "mb-10 w-auto")}>
-                <Icon icon={ArrowLeft20Regular} />
+                <Icon icon={ArrowLeft} />
                 Back
             </Button>
             <div className="flex items-center gap-4">

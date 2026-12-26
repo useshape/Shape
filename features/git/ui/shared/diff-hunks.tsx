@@ -1,8 +1,7 @@
 "use client";
 
-import { Add20Regular } from "@fluentui/react-icons/headless/svg/add";
-import { ArrowUndo20Regular } from "@fluentui/react-icons/headless/svg/arrow-undo";
-import { Subtract20Regular } from "@fluentui/react-icons/headless/svg/subtract";
+import { Plus, Undo, Minus } from "@coolicons/react";
+
 
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from "react";
@@ -183,7 +182,7 @@ export function DiffHunkToolbar({
             title="Stage hunk (Ctrl+Y)"
             onClick={() => void run("stage")}
           >
-            <Icon icon={Add20Regular} /> Stage
+            <Icon icon={Plus} /> Stage
           </Button>
           <Button
             type="button"
@@ -192,7 +191,7 @@ export function DiffHunkToolbar({
             title="Restore hunk"
             onClick={() => void run("restore")}
           >
-            <Icon icon={ArrowUndo20Regular} /> Restore
+            <Icon icon={Undo} /> Restore
           </Button>
         </>
       )}
@@ -205,7 +204,7 @@ export function DiffHunkToolbar({
           title="Unstage hunk (Ctrl+Shift+Y)"
           onClick={() => void run("unstage")}
         >
-          <Icon icon={Subtract20Regular} /> Unstage
+          <Icon icon={Minus} /> Unstage
         </Button>
       )}
     </div>

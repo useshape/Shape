@@ -31,6 +31,8 @@ interface TabBarShellProps {
     itemIds: string[];
     onDragEnd: (event: DragEndEvent) => void;
     children: ReactNode;
+    /** Rendered before the tab list, still in the scroll row. */
+    listStart?: ReactNode;
     /** Rendered after the tab list, still in the scroll row (before the flex trail). */
     listEnd?: ReactNode;
     actions?: ReactNode;
@@ -38,18 +40,22 @@ interface TabBarShellProps {
     hideTabs?: boolean;
     className?: string;
     fade?: boolean;
+    /** Shrink tabs to the available width, like a browser. */
+    shrink?: boolean;
 }
 
 export function TabBarShell({
     itemIds,
     onDragEnd,
     children,
+    listStart,
     listEnd,
     actions,
     dndId,
     hideTabs,
     className,
     fade,
+    shrink,
 }: TabBarShellProps) {
     const scrollContainerRef = useRef<HTMLDivElement>(null);
 
@@ -80,14 +86,15 @@ export function TabBarShell({
                             onDragEnd={onDragEnd}
                             modifiers={[restrictToHorizontalAxis, restrictToFirstScrollableAncestor]}
                         >
-                            <div className={WORKBENCH_TAB_ROW_CLASS}>
-                                <div className={WORKBENCH_TAB_LIST_CLASS}>
+                            <div className={shrink ? "flex h-full w-full min-w-0 items-center gap-1" : WORKBENCH_TAB_ROW_CLASS}>
+                                <div className={shrink ? "flex h-full min-w-0 flex-1 items-center gap-1" : WORKBENCH_TAB_LIST_CLASS}>
+                                    {listStart}
                                     <SortableContext items={itemIds} strategy={horizontalListSortingStrategy}>
                                         {children}
                                     </SortableContext>
                                     {listEnd}
                                 </div>
-                                <div className={WORKBENCH_TAB_TRAIL_CLASS} aria-hidden />
+                                {shrink ? null : <div className={WORKBENCH_TAB_TRAIL_CLASS} aria-hidden />}
                             </div>
                         </DndContext>
                     </div>

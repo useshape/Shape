@@ -1,8 +1,7 @@
 "use client";
 
-import { ChevronDown20Regular } from "@fluentui/react-icons/headless/svg/chevron-down";
-import { Code20Regular } from "@fluentui/react-icons/headless/svg/code";
-import { MoreHorizontal20Regular } from "@fluentui/react-icons/headless/svg/more-horizontal";
+import { ChevronDown, Code, MoreHorizontal } from "@coolicons/react";
+
 
 
 import { useEffect, useState } from "react";
@@ -131,12 +130,12 @@ export function DesignComponentOptions({
                 <DropdownMenu>
                     <DropdownMenuTrigger asChild>
                         <Button variant="ghost" size="icon" aria-label="Instance actions" className="size-7">
-                            <Icon icon={MoreHorizontal20Regular} />
+                            <Icon icon={MoreHorizontal} />
                         </Button>
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="end" className="min-w-48">
                         <DropdownMenuItem disabled={!onOpenSource} onClick={onOpenSource}>
-                            <Icon icon={Code20Regular} />
+                            <Icon icon={Code} />
                             Go to main component
                         </DropdownMenuItem>
                     </DropdownMenuContent>
@@ -150,7 +149,7 @@ export function DesignComponentOptions({
                     disabled
                 >
                     <span className="truncate">{component.sourceLabel}</span>
-                    <Icon icon={ChevronDown20Regular} className="opacity-40" />
+                    <Icon icon={ChevronDown} className="opacity-40" />
                 </button>
             </Row>
             {variants.map((property) => (

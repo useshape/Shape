@@ -132,6 +132,102 @@ test.describe("shell surfaces", () => {
     await expect(screen.getByRole("button", "Send")).toBeEnabled();
   });
 
+  test("model label and selection while the catalog is pending", async ({ app, browser, screen }) => {
+    await signIn(browser, () => {
+      const key = "shape-e2e-seeded-composer-model";
+      if (!sessionStorage.getItem(key)) {
+        localStorage.setItem("shape-composer", JSON.stringify({ model: "openai/gpt-4o" }));
+        sessionStorage.setItem(key, "1");
+      }
+      const holder = globalThis as typeof globalThis & {
+        __shapeProjectState?: {
+          currentState: { project_path: string; open_files: []; active_file: null };
+          subscribers: Set<() => void>;
+          initialized: boolean;
+        };
+      };
+      holder.__shapeProjectState = {
+        currentState: {
+          project_path: "C:\\Users\\User\\Desktop\\shape-monorepo\\shape",
+          open_files: [],
+          active_file: null,
+        },
+        subscribers: new Set(),
+        initialized: true,
+      };
+    });
+
+    let catalogCalls = 0;
+    let catalogResponses = 0;
+    await browser.route("http://localhost:3000/api/catalog", async (route) => {
+      catalogCalls += 1;
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      await route.fulfill({ json: catalogBody });
+      catalogResponses += 1;
+    });
+
+    await app.open("/");
+    await expect(screen.getByRole("button", "Gpt 4o")).toBeVisible();
+    expect(catalogResponses).toBe(0);
+    await expect(screen.getByRole("button", "GPT-4o")).toBeVisible();
+    expect(catalogCalls).toBe(1);
+
+    await screen.getByRole("button", "GPT-4o").tap();
+    await screen.getByRole("menuitem", "GPT-OSS 20B").tap();
+    await expect(screen.getByRole("button", "GPT-OSS 20B")).toBeVisible();
+    await expect.poll(() => browser.evaluate(() => {
+      const saved = JSON.parse(localStorage.getItem("shape-composer") ?? "{}");
+      return saved.model;
+    })).toBe("openai/gpt-oss-20b");
+
+    const catalogCallsBeforeReload = catalogCalls;
+    await browser.evaluate(() => location.reload());
+    await expect(screen.getByRole("button", "GPT-OSS 20B")).toBeVisible();
+    expect(catalogCalls).toBeGreaterThan(catalogCallsBeforeReload);
+  });
+
+  test("a changed account tier forces a fresh startup catalog", async ({ app, browser, screen }) => {
+    await signIn(browser, () => {
+      const profile = JSON.parse(localStorage.getItem("shape-auth-profile") ?? "{}");
+      profile.tier = "free";
+      localStorage.setItem("shape-auth-profile", JSON.stringify(profile));
+      const holder = globalThis as typeof globalThis & {
+        __shapeProjectState?: {
+          currentState: { project_path: string; open_files: []; active_file: null };
+          subscribers: Set<() => void>;
+          initialized: boolean;
+        };
+      };
+      holder.__shapeProjectState = {
+        currentState: {
+          project_path: "C:\\Users\\User\\Desktop\\shape-monorepo\\shape",
+          open_files: [],
+          active_file: null,
+        },
+        subscribers: new Set(),
+        initialized: true,
+      };
+    });
+
+    let catalogCalls = 0;
+    await browser.route("http://localhost:3000/api/catalog", async (route) => {
+      catalogCalls += 1;
+      const response = catalogCalls === 1
+        ? { ...catalogBody, userTier: "free", allowedModelIds: ["openai/gpt-oss-20b"] }
+        : catalogBody;
+      if (catalogCalls === 1) await new Promise((resolve) => setTimeout(resolve, 300));
+      await route.fulfill({ json: response });
+    });
+
+    await app.open("/");
+    await expect(screen.getByRole("button", "GPT-OSS 20B")).toBeVisible();
+    await expect.poll(() => browser.evaluate(() => {
+      const saved = JSON.parse(localStorage.getItem("shape.catalog.v1") ?? "{}");
+      return saved.catalog?.allowedModelIds?.includes("openai/gpt-4o") ?? false;
+    })).toBe(true);
+    expect(catalogCalls).toBe(2);
+  });
+
   test("the settings default model control stores the picked catalog id", async ({ app, browser, screen }) => {
     await signIn(browser);
 

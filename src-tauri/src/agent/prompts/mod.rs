@@ -52,6 +52,7 @@ pub fn skill_body(name: &str) -> Option<&'static str> {
 }
 
 use crate::agent::model_router::ModelFamily;
+use crate::agent::models::ResponseDetail;
 
 /// Per-family harness overlay (Cursor-style model-specific instructions).
 pub fn family_prompt(family: ModelFamily) -> &'static str {
@@ -64,6 +65,27 @@ pub fn family_prompt(family: ModelFamily) -> &'static str {
         ModelFamily::ZAi => FAMILY_ZAI_MD,
         ModelFamily::Qwen => FAMILY_QWEN_MD,
         ModelFamily::Other => FAMILY_DEFAULT_MD,
+    }
+}
+
+/// Compact user preference that steers wording without changing progress cadence or tools.
+pub fn response_detail_instruction(detail: ResponseDetail) -> &'static str {
+    match detail {
+        ResponseDetail::Concise => concat!(
+            "Response detail: concise. ",
+            "Keep progress updates and final replies brief. Include the essential action or result and relevant verification. ",
+            "This changes wording detail only; follow the existing rules for progress-update timing and available tools."
+        ),
+        ResponseDetail::Balanced => concat!(
+            "Response detail: balanced. ",
+            "Use brief factual progress updates and concise final replies. Include key changes, results, and relevant verification; expand when the user asks. ",
+            "This changes wording detail only; follow the existing rules for progress-update timing and available tools."
+        ),
+        ResponseDetail::Detailed => concat!(
+            "Response detail: detailed. ",
+            "Add useful context to progress updates. Explain final changes, results, relevant verification, and limitations when they matter; use more detail than the default short reply when useful. ",
+            "This changes wording detail only; follow the existing rules for progress-update timing and available tools."
+        ),
     }
 }
 
@@ -105,5 +127,21 @@ mod tests {
         assert!(skill_body("nextjs").is_none());
         assert!(skill_body("go").is_none());
         eprintln!("SYSTEM.MD bytes={}", SYSTEM_MD.len());
+    }
+
+    #[test]
+    fn response_detail_instruction_changes_wording_not_cadence_or_tools() {
+        for detail in [
+            ResponseDetail::Concise,
+            ResponseDetail::Balanced,
+            ResponseDetail::Detailed,
+        ] {
+            let instruction = response_detail_instruction(detail);
+            assert!(instruction.contains("progress updates"));
+            assert!(instruction.contains("progress-update timing"));
+            assert!(instruction.contains("available tools"));
+        }
+        assert!(response_detail_instruction(ResponseDetail::Detailed).contains("limitations"));
+        assert!(response_detail_instruction(ResponseDetail::Concise).contains("brief"));
     }
 }

@@ -1,18 +1,7 @@
 "use client";
 
-import { Add20Regular } from "@fluentui/react-icons/headless/svg/add";
-import { ChevronUp24Regular } from "@fluentui/react-icons/headless/svg/chevron-up";
-import { Calendar20Regular } from "@fluentui/react-icons/headless/svg/calendar";
-import { Chat20Filled } from "@fluentui/react-icons/headless/svg/chat";
-import { Checkmark20Regular } from "@fluentui/react-icons/headless/svg/checkmark";
-import { ChevronDown20Regular } from "@fluentui/react-icons/headless/svg/chevron-down";
-import { Color20Regular } from "@fluentui/react-icons/headless/svg/color";
-import { Document20Regular } from "@fluentui/react-icons/headless/svg/document";
-import { DocumentText20Regular } from "@fluentui/react-icons/headless/svg/document-text";
-import { Eye20Regular } from "@fluentui/react-icons/headless/svg/eye";
-import { DocumentEdit24Regular } from "@fluentui/react-icons/headless/svg/document-edit";
-import { Shield20Regular } from "@fluentui/react-icons/headless/svg/shield";
-import { Image20Regular } from "@fluentui/react-icons/headless/svg/image";
+import { Plus, ChevronUp, Calendar, Chat, Check, ChevronDown, Palette, File, FileText, Eye, FileEdit, Shield, TriangleWarning, Image } from "@coolicons/react";
+
 
 
 
@@ -90,7 +79,6 @@ import { ContextChip, MentionChipIcon, WorkflowChipIcon } from "../../message/co
 import { effortDisplayLabel, effortsForModel, type ReasoningEffort } from "../reasoning-effort";
 import { ShapeAutoIcon } from "@/lib/ui/provider-icon";
 import { WorkerMark } from "@/features/agent/sidebar/worker-mark";
-import { Add20Filled } from "@fluentui/react-icons";
 
 import { ModelItem } from "./model-picker";
 import { COMPOSER_HINTS, SlideChevron, RotatingComposerHint, EdgeFadeRow } from "./chrome";
@@ -399,7 +387,7 @@ export function ComposerSurface(props: SurfaceProps) {
                             disabled={needsSignIn}
                             onClick={() => document.getElementById("chat-media-upload")?.click()}
                         >
-                            <Icon icon={Add20Filled} />
+                            <Icon icon={Plus} />
                         </button>
                         <DropdownMenu>
                             <DropdownMenuTrigger asChild>
@@ -415,24 +403,16 @@ export function ComposerSurface(props: SurfaceProps) {
                                     )}
                                     aria-label={permissionLabel(runMode)}
                                 >
+                                    {runMode === "always" ? (
+                                        <Icon icon={TriangleWarning} className="icon-sm text-warning" />
+                                    ) : null}
                                     <span className="text-sm">{permissionLabel(runMode)}</span>
                                     <SlideChevron group="permission" />
                                 </Button>
                             </DropdownMenuTrigger>
-                            <DropdownMenuContent align="start" side="top" className="w-120 p-1.5">
-                                <div className="flex items-center justify-between gap-3 px-2 py-1.5">
+                            <DropdownMenuContent align="start" side="top" className="w-120 p-1.5" menuClassName="max-h-none" scrollable={false}>
+                                <div className="px-2 py-1.5">
                                     <span className="text-sm text-text-primary">How should Shape actions be approved?</span>
-                                    <button
-                                        type="button"
-                                        className="shrink-0 text-xs text-text-muted underline-offset-2 hover:text-text-primary hover:underline"
-                                        onClick={() => {
-                                            void import("@/lib/window/open-settings").then(({ openSettingsWindow }) =>
-                                                openSettingsWindow({ category: "ai" }),
-                                            );
-                                        }}
-                                    >
-                                        Learn more
-                                    </button>
                                 </div>
                                 {PERMISSION_OPTIONS.map((option) => (
                                     <DropdownMenuItem
@@ -453,24 +433,9 @@ export function ComposerSurface(props: SurfaceProps) {
                                                 {option.description}
                                             </span>
                                         </span>
-                                        {runMode === option.id ? <Icon icon={Checkmark20Regular} className="mt-0.5" /> : null}
+                                        {runMode === option.id ? <Icon icon={Check} className="mt-0.5" /> : null}
                                     </DropdownMenuItem>
                                 ))}
-                                <DropdownMenuItem
-                                    onClick={() => {
-                                        void import("@/lib/window/open-settings").then(({ openSettingsWindow }) =>
-                                            openSettingsWindow({ category: "ai" }),
-                                        );
-                                    }}
-                                    className="items-start py-1.5"
-                                >
-                                    <span className="min-w-0 flex-1">
-                                        <span className="block text-sm text-text-primary">Custom</span>
-                                        <span className="mt-0.5 block text-xs leading-snug text-text-muted">
-                                            Uses permissions defined in settings.
-                                        </span>
-                                    </span>
-                                </DropdownMenuItem>
                             </DropdownMenuContent>
                         </DropdownMenu>
                         <div className="flex-1" />
@@ -662,7 +627,7 @@ export function ComposerSurface(props: SurfaceProps) {
                                     <span />
                                 </span>
                             ) : (
-                                <Icon icon={ChevronUp24Regular} />
+                                <Icon icon={ChevronUp} />
                             )}
                         </button>
                             );
@@ -696,7 +661,7 @@ export function ComposerSurface(props: SurfaceProps) {
                             {projectRuleFiles.length > 0 ? (
                                 <Tooltip content={projectRuleFiles.join("\n")}>
                                     <span className="flex h-6 min-w-0 max-w-56 items-center gap-1.5 rounded-md px-1.5 text-sm text-text-secondary">
-                                        <Icon icon={Document20Regular} />
+                                        <Icon icon={File} />
                                         <span className="truncate">
                                             {projectRuleFiles
                                                 .map((name) => name.split(/[\\/]/).pop() || name)

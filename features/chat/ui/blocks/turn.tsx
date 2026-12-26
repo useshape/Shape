@@ -1,7 +1,7 @@
 "use client";
 
-import { ChevronRight20Regular } from "@fluentui/react-icons/headless/svg/chevron-right";
-import { Edit20Regular } from "@fluentui/react-icons/headless/svg/edit";
+import { ChevronRight, Pencil } from "@coolicons/react";
+
 
 
 import React, { useCallback, useEffect, useState } from "react";

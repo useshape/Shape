@@ -1,6 +1,7 @@
 "use client";
 
-import { Clipboard20Regular } from "@fluentui/react-icons/headless/svg/clipboard";
+import { Copy } from "@coolicons/react";
+
 import { Icon } from "@/components/ui/icon";
 import { Button } from "@/components/ui/button";
 import { useEditorView } from "@/core/providers/editor";
@@ -33,7 +34,7 @@ export function FileBar({ path }: { path: string }) {
                         void navigator.clipboard.writeText(path);
                     }}
                 >
-                    <Icon icon={Clipboard20Regular} />
+                    <Icon icon={Copy} />
                 </Button>
                 {markdown ? (
                     <Button

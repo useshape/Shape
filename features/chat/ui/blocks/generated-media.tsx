@@ -1,7 +1,7 @@
 "use client";
 
-import { ArrowDownload20Regular } from "@fluentui/react-icons/headless/svg/arrow-download";
-import { ArrowMaximize20Regular } from "@fluentui/react-icons/headless/svg/arrow-maximize";
+import { Download, Expand } from "@coolicons/react";
+
 import { useEffect, useState } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -196,7 +196,7 @@ export function GeneratedMediaCard({
                             className="flex size-7 items-center justify-center rounded-full bg-black/70 text-white"
                             onClick={() => lightbox.open(resolvedSrc)}
                         >
-                            <Icon icon={ArrowMaximize20Regular} />
+                            <Icon icon={Expand} />
                         </button>
                         <DropdownMenu>
                             <DropdownMenuTrigger asChild>
@@ -205,7 +205,7 @@ export function GeneratedMediaCard({
                                     aria-label="Download"
                                     className="flex size-7 items-center justify-center rounded-full bg-black/70 text-white"
                                 >
-                                    <Icon icon={ArrowDownload20Regular} />
+                                    <Icon icon={Download} />
                                 </button>
                             </DropdownMenuTrigger>
                             <DropdownMenuContent align="center">

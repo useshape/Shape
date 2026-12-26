@@ -1,15 +1,22 @@
 "use client";
 
 import { Checkmark } from "@/components/ui/checkmark";
-import { Copy20Regular } from "@fluentui/react-icons/headless/svg/copy";
-import { Delete20Filled } from "@fluentui/react-icons/headless/svg/delete";
-import { Edit20Regular } from "@fluentui/react-icons/headless/svg/edit";
-import { Filter20Regular } from "@fluentui/react-icons/headless/svg/filter";
-import { FolderOpen20Regular } from "@fluentui/react-icons/headless/svg/folder-open";
-import { MailInbox20Regular } from "@fluentui/react-icons/headless/svg/mail-inbox";
-import { MoreHorizontal20Regular } from "@fluentui/react-icons/headless/svg/more-horizontal";
-import { Open20Regular } from "@fluentui/react-icons/headless/svg/open";
-import { Search20Regular } from "@fluentui/react-icons/headless/svg/search";
+import {
+    Copy,
+    Filter,
+    FolderOpen,
+    GitBranch,
+    Inbox,
+    Layers,
+    Mail,
+    MoreHorizontal,
+    Pencil,
+    Pin,
+    Search,
+    Share,
+    Trash,
+} from "@coolicons/react";
+import type { IconComponent } from "@coolicons/react";
 
 import {
     Fragment,
@@ -23,7 +30,6 @@ import {
 } from "react";
 import { commands, useProjectState } from "@/lib/backend";
 import type { Conversation } from "@/lib/backend/types";
-import { Icon, type IconGlyph } from "@/components/ui/icon";
 import { RevealName } from "@/components/ui/reveal-name";
 import { cn } from "@/lib/utils";
 import { Tooltip } from "@/components/ui/tooltip";
@@ -31,9 +37,19 @@ import { useIsChatGenerating } from "@/features/chat/lib/generating-chats";
 import { isThreadTabId, NEW_CHAT_TAB_ID } from "@/features/chat/ui/shell/tabs";
 import {
     clearChatUnread,
+    createCollection,
+    getCollections,
+    getCollectionsServer,
+    getPinnedChatIds,
+    getPinnedChatIdsServer,
     getUnreadChatIds,
     getUnreadChatIdsServer,
+    isChatPinned,
     markChatUnread,
+    setChatPinned,
+    subscribeCollections,
+    subscribePinnedChats,
+    updateCollection,
     CHAT_COLOR_HEX,
     type ChatColor,
     subscribeUnreadChats,
@@ -191,6 +207,7 @@ function ChatRow({
     const [renaming, setRenaming] = useState(false);
     const [draft, setDraft] = useState(title);
     const inputRef = useRef<HTMLInputElement>(null);
+    const collections = useSyncExternalStore(subscribeCollections, getCollections, getCollectionsServer);
 
     useEffect(() => {
         if (!renaming) setDraft(title);
@@ -255,15 +272,62 @@ function ChatRow({
         setRenaming(true);
     };
 
-    const actions: { key: string; label: string; icon: IconGlyph; run: () => void; danger?: boolean; sep?: boolean }[] = [
-        { key: "open", label: "Open", icon: Open20Regular, run: openChat },
-        { key: "rename", label: "Rename", icon: Edit20Regular, run: startRename },
-        { key: "copy", label: "Copy Title", icon: Copy20Regular, sep: true, run: () => void navigator.clipboard.writeText(title) },
+    const pinned = isChatPinned(id);
+    const copyTranscript = () => {
+        void commands.getConversation(id, path || null).then((conversation) => {
+            const text = conversation.history
+                .filter((message) => message.role === "user" || message.role === "assistant")
+                .map((message) => `${message.role === "user" ? "You" : "Shape"}: ${message.content.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim()}`)
+                .filter((line) => line.length > 6)
+                .join("\n\n");
+            return navigator.clipboard.writeText(text || title);
+        }).catch(() => navigator.clipboard.writeText(title));
+    };
+    const forkChat = () => {
+        if (isMockChatId(id)) return;
+        void (async () => {
+            try {
+                await commands.loadConversation(id, path || null);
+                const history = await commands.getChatHistory();
+                if (history.length === 0) return;
+                const forked = await commands.forkConversation(history.length - 1);
+                window.dispatchEvent(new CustomEvent("shape-chat-load", { detail: { id: forked.id } }));
+                window.dispatchEvent(new CustomEvent("shape-chat-refresh"));
+            } catch {
+                /* fork needs the chat loaded */
+            }
+        })();
+    };
+    const moveToSection = (collectionId?: string) => {
+        if (isMockChatId(id)) return;
+        if (collectionId) {
+            const target = getCollections().find((item) => item.id === collectionId);
+            if (target) updateCollection(target.id, { chatIds: [...target.chatIds, id] });
+        } else {
+            createCollection({ name: "Section", icon: "bookmark", color: "blue", chatIds: [id] });
+        }
+        window.dispatchEvent(new CustomEvent("shape-chat-refresh"));
+    };
+
+    const actions: { key: string; label: string; icon: IconComponent; run: () => void; danger?: boolean; sep?: boolean }[] = [
+        { key: "pin", label: pinned ? "Unpin" : "Pin", icon: Pin, run: () => setChatPinned(id, !pinned) },
+        { key: "rename", label: "Rename", icon: Pencil, run: startRename },
+        { key: "share", label: "Share", icon: Share, run: copyTranscript },
+        { key: "copy", label: "Copy", icon: Copy, run: copyTranscript },
+        { key: "unread", label: "Mark as unread", icon: Mail, sep: true, run: () => markChatUnread(id) },
+        ...collections.map((collection) => ({
+            key: `section-${collection.id}`,
+            label: `Move to ${collection.name}`,
+            icon: Layers,
+            run: () => moveToSection(collection.id),
+        })),
+        { key: "section", label: collections.length ? "New section" : "Move to section", icon: Layers, run: () => moveToSection() },
+        { key: "fork", label: "Fork", icon: GitBranch, run: forkChat },
         ...(path
-            ? [{ key: "reveal", label: "Reveal Folder", icon: FolderOpen20Regular, run: () => void commands.revealPath(path).catch(() => {}) }]
+            ? [{ key: "reveal", label: "Reveal Folder", icon: FolderOpen, run: () => void commands.revealPath(path).catch(() => {}) }]
             : []),
-        { key: "archive", label: "Archive", icon: MailInbox20Regular, sep: true, run: archive },
-        { key: "delete", label: "Delete", icon: Delete20Filled, danger: true, run: remove },
+        { key: "archive", label: "Archive", icon: Inbox, sep: true, run: archive },
+        { key: "delete", label: "Delete", icon: Trash, danger: true, run: remove },
     ];
 
     const menuItems = (
@@ -275,7 +339,7 @@ function ChatRow({
             <Fragment key={action.key}>
                 {action.sep ? Separator() : null}
                 <Item onClick={action.run} className={action.danger ? "text-error" : undefined}>
-                    {withIcons ? <Icon icon={action.icon} /> : null}
+                    {withIcons ? <action.icon size={16} /> : null}
                     {action.label}
                 </Item>
             </Fragment>
@@ -294,8 +358,7 @@ function ChatRow({
                 <ContextMenuTrigger asChild>
                     <div
                         className={cn(
-                            "group/chat relative z-10 flex h-10 w-full items-center gap-1 pr-2 text-sm",
-                            !color && "squircle-2xl",
+                            "group/chat relative z-10 flex h-10 w-full items-center gap-1 rounded-md pr-2 text-sm",
                             "transition-colors duration-[var(--transition-fast)] ease-[var(--ease-out)]",
                             !color && (active ? "bg-panel-hover text-text-primary" : "text-text-primary hover:bg-panel-hover"),
                             color && "bg-[color-mix(in_oklch,var(--chat-tint)_22%,var(--sidebar))] text-text-primary hover:bg-[color-mix(in_oklch,var(--chat-tint)_30%,var(--sidebar))]",
@@ -374,7 +437,7 @@ function ChatRow({
                                                 aria-label="Chat actions"
                                                 className="flex size-6 items-center justify-center rounded-md text-text-muted hover:bg-panel-active hover:text-text-primary"
                                             >
-                                                <Icon icon={MoreHorizontal20Regular} className="icon-sm" />
+                                                <MoreHorizontal size={14} />
                                             </button>
                                         </DropdownMenuTrigger>
                                         </Tooltip>
@@ -485,6 +548,12 @@ export function ChatList({
         getUnreadChatIds,
         getUnreadChatIdsServer,
     );
+    const pinnedIds = useSyncExternalStore(
+        subscribePinnedChats,
+        getPinnedChatIds,
+        getPinnedChatIdsServer,
+    );
+    const collections = useSyncExternalStore(subscribeCollections, getCollections, getCollectionsServer);
     useEffect(() => {
         setSort(loadSort());
         sidebarNamesReady = true;
@@ -641,92 +710,119 @@ export function ChatList({
     };
 
     const sections = useMemo(() => {
+        const claimed = new Set<string>();
+        const pinned = filtered.filter((chat) => pinnedIds.has(chat.id));
+        for (const chat of pinned) claimed.add(chat.id);
+        const grouped = collections
+            .map((collection) => ({
+                name: collection.name,
+                chats: filtered.filter((chat) => collection.chatIds.includes(chat.id) && !claimed.has(chat.id)),
+            }))
+            .filter((section) => section.chats.length > 0);
+        for (const section of grouped) {
+            for (const chat of section.chats) claimed.add(chat.id);
+        }
         const order = ["Today", "Yesterday", "Last 7 Days", "Last 30 Days", "Older"];
         const groups = new Map<string, typeof filtered>();
         for (const chat of filtered) {
+            if (claimed.has(chat.id)) continue;
             const bucket = chatAge(chat.timestamp).bucket;
             const list = groups.get(bucket) ?? [];
             list.push(chat);
             groups.set(bucket, list);
         }
-        return order.filter((name) => groups.has(name)).map((name) => ({ name, chats: groups.get(name)! }));
-    }, [filtered]);
+        const dated = order.filter((name) => groups.has(name)).map((name) => ({ name, chats: groups.get(name)! }));
+        return [
+            ...(pinned.length ? [{ name: "Pinned", chats: pinned }] : []),
+            ...grouped,
+            ...dated,
+        ];
+    }, [filtered, pinnedIds, collections]);
+
+    const listTools = (
+        <div className="flex items-center">
+            <HeaderIconBtn label="Search" onClick={openCommandPalette}>
+                <Search size={16} />
+            </HeaderIconBtn>
+            <DropdownMenu modal={false}>
+                <Tooltip content="Filter" side="bottom" delayDuration={80}>
+                    <DropdownMenuTrigger asChild>
+                        <button
+                            type="button"
+                            aria-label="Filter"
+                            className="flex size-7 items-center justify-center rounded-md text-text-muted transition-colors duration-[var(--transition-fast)] ease-[var(--ease-out)] hover:bg-panel-hover hover:text-text-primary data-[state=open]:bg-panel-hover data-[state=open]:text-text-primary"
+                        >
+                            <Filter size={16} />
+                        </button>
+                    </DropdownMenuTrigger>
+                </Tooltip>
+                <DropdownMenuContent align="end" className="min-w-40">
+                    <DropdownMenuLabel>Show</DropdownMenuLabel>
+                    <DropdownMenuRadioGroup
+                        value={filter}
+                        onValueChange={(value) => setFilter(value as ChatFilter)}
+                    >
+                        {FILTER_OPTIONS.map((opt) => (
+                            <DropdownMenuRadioItem key={opt.value} value={opt.value}>
+                                {opt.label}
+                            </DropdownMenuRadioItem>
+                        ))}
+                    </DropdownMenuRadioGroup>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuLabel>Sort</DropdownMenuLabel>
+                    <DropdownMenuRadioGroup
+                        value={sort}
+                        onValueChange={(value) => persistSort(value as ChatSort)}
+                    >
+                        {SORT_OPTIONS.map((opt) => (
+                            <DropdownMenuRadioItem key={opt.value} value={opt.value}>
+                                {opt.label}
+                            </DropdownMenuRadioItem>
+                        ))}
+                    </DropdownMenuRadioGroup>
+                </DropdownMenuContent>
+            </DropdownMenu>
+        </div>
+    );
 
     return (
         <div className="group/sessions relative flex min-h-0 flex-1 flex-col">
-            <div className="pointer-events-none absolute right-1 top-0 z-10 flex h-8 items-center opacity-0 transition-opacity group-hover/sessions:pointer-events-auto group-hover/sessions:opacity-100">
-                <div className="flex items-center">
-                    <HeaderIconBtn label="Search" onClick={openCommandPalette}>
-                        <Icon icon={Search20Regular} />
-                    </HeaderIconBtn>
-                    <DropdownMenu modal={false}>
-                        <Tooltip content="Filter" side="bottom" delayDuration={80}>
-                            <DropdownMenuTrigger asChild>
-                                <button
-                                    type="button"
-                                    aria-label="Filter"
-                                    className="flex size-7 items-center justify-center rounded-md text-text-muted transition-colors duration-[var(--transition-fast)] ease-[var(--ease-out)] hover:bg-panel-hover hover:text-text-primary data-[state=open]:bg-panel-hover data-[state=open]:text-text-primary"
-                                >
-                                    <Icon icon={Filter20Regular} />
-                                </button>
-                            </DropdownMenuTrigger>
-                        </Tooltip>
-                        <DropdownMenuContent align="end" className="min-w-40">
-                            <DropdownMenuLabel>Show</DropdownMenuLabel>
-                            <DropdownMenuRadioGroup
-                                value={filter}
-                                onValueChange={(value) => setFilter(value as ChatFilter)}
-                            >
-                                {FILTER_OPTIONS.map((opt) => (
-                                    <DropdownMenuRadioItem key={opt.value} value={opt.value}>
-                                        {opt.label}
-                                    </DropdownMenuRadioItem>
-                                ))}
-                            </DropdownMenuRadioGroup>
-                            <DropdownMenuSeparator />
-                            <DropdownMenuLabel>Sort</DropdownMenuLabel>
-                            <DropdownMenuRadioGroup
-                                value={sort}
-                                onValueChange={(value) => persistSort(value as ChatSort)}
-                            >
-                                {SORT_OPTIONS.map((opt) => (
-                                    <DropdownMenuRadioItem key={opt.value} value={opt.value}>
-                                        {opt.label}
-                                    </DropdownMenuRadioItem>
-                                ))}
-                            </DropdownMenuRadioGroup>
-                        </DropdownMenuContent>
-                    </DropdownMenu>
-                </div>
-            </div>
-
             <ScrollArea fadeFrom="from-sidebar" className="min-h-0 flex-1 px-1.5 pb-2 pt-1">
                 {!project_path && !mockOn ? (
                     <button
                         type="button"
                         onClick={() => window.dispatchEvent(new Event("shape-new-project"))}
-                        className="mt-1 flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm text-text-muted hover:bg-panel-hover hover:text-text-secondary"
+                        className="mt-1 flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-sm text-text-muted hover:bg-panel-hover hover:text-text-secondary"
                     >
-                        <Icon icon={FolderOpen20Regular} />
+                        <FolderOpen size={16} />
                         New project
                     </button>
                 ) : (
                     <div className="relative flex flex-col">
                         {filtered.length === 0 ? (
-                            <button
-                                type="button"
-                                onClick={onNewChat}
-                                className={cn(
-                                    "mt-1 flex h-10 w-full items-center rounded-lg px-2.5 text-left text-sm text-text-primary",
-                                    activeId ? "hover:bg-panel-hover" : "bg-panel-hover",
-                                )}
-                            >
-                                New chat
-                            </button>
+                            <>
+                                <div className="flex items-center justify-between px-2 pb-1 pt-2">
+                                    <span className="text-xs text-text-muted">Today</span>
+                                    {listTools}
+                                </div>
+                                <button
+                                    type="button"
+                                    onClick={onNewChat}
+                                    className={cn(
+                                        "mt-1 flex h-10 w-full items-center rounded-md px-2.5 text-left text-sm text-text-primary",
+                                        activeId ? "hover:bg-panel-hover" : "bg-panel-hover",
+                                    )}
+                                >
+                                    New chat
+                                </button>
+                            </>
                         ) : (
-                            sections.map((section) => (
+                            sections.map((section, index) => (
                                 <div key={section.name} className="mb-2">
-                                    <div className="px-2 pb-1 pt-2 text-xs text-text-muted">{section.name}</div>
+                                    <div className="flex items-center justify-between px-2 pb-1 pt-2">
+                                        <span className="text-xs text-text-muted">{section.name}</span>
+                                        {index === 0 ? listTools : null}
+                                    </div>
                                     {section.chats.map((chat) => (
                                         <SessionRow key={chat.id} {...rowProps(chat)} />
                                     ))}

@@ -1,8 +1,7 @@
 "use client";
 
-import { Checkmark20Regular } from "@fluentui/react-icons/headless/svg/checkmark";
-import { ChevronRight20Regular } from "@fluentui/react-icons/headless/svg/chevron-right";
-import { Circle20Regular } from "@fluentui/react-icons/headless/svg/circle";
+import { Check, ChevronRight, Circle } from "@coolicons/react";
+
 
 
 import * as React from "react";
@@ -53,7 +52,7 @@ const ContextMenuSubTrigger = React.forwardRef<
         {...props}
     >
         {children}
-        <Icon icon={ChevronRight20Regular} className="ml-auto" />
+        <Icon icon={ChevronRight} className="ml-auto" />
     </ContextMenuPrimitive.SubTrigger>
 ));
 ContextMenuSubTrigger.displayName = ContextMenuPrimitive.SubTrigger.displayName;
@@ -119,7 +118,7 @@ const ContextMenuCheckboxItem = React.forwardRef<
     >
         <span className="flex w-4 shrink-0 items-center justify-center">
             <ContextMenuPrimitive.ItemIndicator>
-                <Icon icon={Checkmark20Regular}  />
+                <Icon icon={Check}  />
             </ContextMenuPrimitive.ItemIndicator>
         </span>
         {children}
@@ -134,7 +133,7 @@ const ContextMenuRadioItem = React.forwardRef<
     <ContextMenuPrimitive.RadioItem ref={ref} className={cn(itemClasses, "pr-1", className)} {...props}>
         <span className="flex w-4 shrink-0 items-center justify-center">
             <ContextMenuPrimitive.ItemIndicator>
-                <Icon icon={Circle20Regular} className="size-[8px]" />
+                <Icon icon={Circle} className="size-[8px]" />
             </ContextMenuPrimitive.ItemIndicator>
         </span>
         {children}

@@ -1,5 +1,7 @@
 "use client";
 
+import { Check } from "@coolicons/react";
+
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { Icon } from "@/components/ui/icon";
 import { PluginLogo } from "@/components/ui/plugin-logo";
@@ -9,7 +11,6 @@ import {
     DropdownMenuItem,
     DropdownMenuTrigger,
 } from "@/components/ui/dropdown";
-import { Checkmark20Regular } from "@fluentui/react-icons/headless/svg/checkmark";
 import { useProjectState } from "@/lib/backend";
 import { fetchPlugins, peekPluginsCache, subscribePlugins, type PluginRow } from "@/lib/plugins/api";
 import { getRepoName } from "@/lib/workspace/repo-history";

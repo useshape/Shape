@@ -1,6 +1,7 @@
 "use client";
 
-import { AlignTop20Regular } from "@fluentui/react-icons/headless/svg/align-top";
+import { AlignTop } from "@coolicons/react";
+
 
 import type { ReactNode } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";

@@ -1,8 +1,6 @@
 "use client";
 
-import { PanelLeft20Filled } from "@fluentui/react-icons/headless/svg/panel-left";
-import { PanelRight20Filled } from "@fluentui/react-icons/headless/svg/panel-right";
-import { Sparkle20Filled } from "@fluentui/react-icons/headless/svg/sparkle";
+import { PanelLeft, PanelRight, Sparkle } from "@coolicons/react";
 
 import { type ReactNode } from "react";
 import { Icon } from "@/components/ui/icon";
@@ -33,22 +31,21 @@ export function GetPlusButton({ className }: { className?: string }) {
                 void commands.openUrlExternal(`${dashboardUrl()}/settings/billing`)
             }
         >
-            <Icon icon={Sparkle20Filled} />
+            <Icon icon={Sparkle} />
             Get Plus
         </button>
     );
 }
 
-/** Shared top-bar chip. Icon toggles are circles; the breadcrumb is the same surface as a pill. */
 function chromeChipClass(shape: "icon" | "pill", collapsed?: boolean) {
     return cn(
-        "rounded-full bg-surface-5 border border-border/20",
-        shape === "pill" && "pointer-events-auto flex h-10 items-center overflow-hidden px-3",
+        "bg-transparent",
+        shape === "pill" && "pointer-events-auto flex h-8 items-center overflow-hidden",
         shape === "icon" && [
-            "flex shrink-0 items-center justify-center text-text-muted press-spring",
+            "flex shrink-0 items-center justify-center rounded-md text-text-muted press-spring",
             "hover:bg-panel-hover hover:text-text-primary",
             "disabled:pointer-events-none disabled:text-text-disabled",
-            collapsed ? "size-9 [--icon-size:14px]" : "size-10 [--icon-size:16px]",
+            collapsed ? "size-8 [--icon-size:14px]" : "size-8 [--icon-size:16px]",
         ],
     );
 }
@@ -68,6 +65,7 @@ export function ChromeIconButton({
     active,
     collapsed,
     plain,
+    square,
     side,
     children,
 }: {
@@ -78,6 +76,7 @@ export function ChromeIconButton({
     collapsed?: boolean;
     /** Icon only, so it can sit inside a shared rounded group. */
     plain?: boolean;
+    square?: boolean;
     side?: "top" | "right" | "bottom" | "left";
     children: ReactNode;
 }) {
@@ -91,8 +90,9 @@ export function ChromeIconButton({
                 onClick={onClick}
                 className={cn(
                     plain
-                        ? "flex size-8 shrink-0 items-center justify-center rounded-full text-text-muted press-spring [--icon-size:14px] hover:bg-panel-hover hover:text-text-primary disabled:pointer-events-none disabled:text-text-disabled"
+                        ? "flex size-8 shrink-0 items-center justify-center text-text-muted press-spring [--icon-size:14px] hover:bg-panel-hover hover:text-text-primary disabled:pointer-events-none disabled:text-text-disabled"
                         : chromeChipClass("icon", collapsed),
+                    "rounded-md",
                     active && "text-text-primary",
                 )}
             >
@@ -110,8 +110,6 @@ export function AgentChrome({
     padWindowControls = false,
     sidebarOpen = true,
     onToggleSidebar,
-    onSidebarHoverStart,
-    onSidebarHoverEnd,
 }: {
     rightOpen: boolean;
     onToggleRight: () => void;
@@ -120,8 +118,6 @@ export function AgentChrome({
     padWindowControls?: boolean;
     sidebarOpen?: boolean;
     onToggleSidebar?: () => void;
-    onSidebarHoverStart?: () => void;
-    onSidebarHoverEnd?: () => void;
 }) {
     const macos = useChromeKind() === "macos";
     const rightToggle = showRightToggle && !rightOpen ? (
@@ -131,39 +127,38 @@ export function AgentChrome({
             active={rightOpen}
             onClick={onToggleRight}
         >
-            <Icon icon={PanelRight20Filled} />
+            <Icon icon={PanelRight} />
         </ChromeIconButton>
     ) : null;
     const sidebarButton = onToggleSidebar && !sidebarOpen ? (
         <ChromeIconButton label="Show sidebar" onClick={onToggleSidebar}>
-            <Icon icon={PanelLeft20Filled} />
+            <Icon icon={PanelLeft} />
         </ChromeIconButton>
     ) : null;
     return (
         <div
-            className="relative z-30 flex h-titlebar shrink-0 items-stretch overflow-hidden bg-transparent"
+            className="relative z-30 flex h-titlebar shrink-0 items-stretch overflow-hidden border-b border-border/50 bg-transparent"
             data-tauri-drag-region
             data-chrome-leading="false"
             style={macos ? { paddingLeft: sidebarOpen ? 0 : "var(--traffic-lights-inset)" } : undefined}
         >
-            {onToggleSidebar ? (
-                <div
-                    data-sidebar-peek-toggle=""
-                    className={cn(
-                        "relative z-10 flex h-full shrink-0 items-center justify-center overflow-hidden",
-                        sidebarOpen ? "w-0 p-0 opacity-0" : "w-16 opacity-100",
-                    )}
-                    data-no-drag
-                    onMouseEnter={onSidebarHoverStart}
-                    onMouseLeave={onSidebarHoverEnd}
-                >
-                    {sidebarOpen ? null : sidebarButton}
-                </div>
-            ) : null}
             <div
-                id={AGENT_TABS_SLOT}
-                className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center px-6"
-            />
+                className={cn(
+                    "relative z-10 flex h-full min-w-0 flex-1 items-center gap-1",
+                    sidebarOpen ? "pl-3" : "pl-2",
+                )}
+            >
+                {onToggleSidebar && !sidebarOpen ? (
+                    <div className="shrink-0" data-no-drag>
+                        {sidebarButton}
+                    </div>
+                ) : null}
+                <div
+                    id={AGENT_TABS_SLOT}
+                    data-tauri-drag-region
+                    className="flex min-w-0 flex-1 items-center justify-start"
+                />
+            </div>
 
             <div className="relative z-30 ml-auto flex shrink-0 items-center gap-2 px-1" data-no-drag>
                 <div id={AGENT_CHROME_ACTIONS_SLOT} className="flex items-center gap-2" />
@@ -188,8 +183,9 @@ export function SidebarToggleBtn({
             label={open ? "Hide sidebar" : "Show sidebar"}
             onClick={onToggle}
             collapsed={collapsed}
+            square
         >
-            <Icon icon={PanelLeft20Filled} />
+            <PanelLeft size={16} />
         </ChromeIconButton>
     );
 }

@@ -1,6 +1,7 @@
 "use client";
 
-import { TextFontSize20Regular } from "@fluentui/react-icons/headless/svg/text-font-size";
+import { TextSize } from "@coolicons/react";
+
 
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -140,7 +141,7 @@ export function DesignInspectOverlay({
                     <IcoPath d="M4 20V10a6 6 0 0 1 6-6h10" />
                 </TabBtn>
                 <TabBtn active={tab === "padding"} onClick={() => setTab("padding")} label="Padding">
-                    <Icon icon={TextFontSize20Regular} />
+                    <Icon icon={TextSize} />
                 </TabBtn>
                 <TabBtn active={tab === "gap"} onClick={() => setTab("gap")} label="Gap">
                     <IcoPath d="M8 6v12M16 6v12" />

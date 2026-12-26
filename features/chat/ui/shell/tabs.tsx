@@ -1,6 +1,7 @@
 "use client";
 
-import { Dismiss20Regular } from "@fluentui/react-icons/headless/svg/dismiss";
+import { CloseSmall } from "@coolicons/react";
+
 
 
 import { useCallback } from "react";
@@ -171,7 +172,7 @@ function SortableChatTab({
                             )}
                         >
                             <span className={WORKBENCH_TAB_CLOSE_BUTTON_CLASS}>
-                                <Icon icon={Dismiss20Regular} />
+                                <Icon icon={CloseSmall} />
                             </span>
                         </button>
                     ) : null}

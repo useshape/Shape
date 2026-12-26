@@ -72,7 +72,7 @@ export function ChatHistoryStepper({
                             aria-label={label}
                             aria-current={active ? "true" : undefined}
                             onClick={() => onSelect(turnIdx)}
-                            className="flex h-1 w-4 shrink-0 items-center justify-end"
+                            className="flex h-3 w-6 shrink-0 items-center justify-end rounded-md"
                         >
                             <span
                                 className={cn(

@@ -8,7 +8,7 @@ import { NEW_CHAT_TAB_ID, isEphemeralChatTabId, isThreadTabId, placeThreadTab, t
 import { isMockChatId, mockConversation, mockConversations, useMockChats } from "@/lib/dev/mock-chats";
 
 import { openChatHistoryMenu } from "../ui/shell/history";
-import { parseMessageContent, type Chunk } from "../ui/md/renderer";
+import { parseMessageForChat, type Chunk } from "../ui/md/renderer";
 import { clearTaskGrantIfSame, peekTaskGrant } from "./task-grant";
 import {
     setProposedEdit,
@@ -107,6 +107,7 @@ export function useChatSession() {
         setMessages,
         isLoading,
         activityLabel,
+        statusText,
         sendError,
         setSendError,
         contextSummarized,
@@ -461,7 +462,7 @@ export function useChatSession() {
 
         messages.forEach((m, msgIdx) => {
             if (m.role !== "assistant") return;
-            const chunks = parseMessageContent(m.content);
+            const chunks = parseMessageForChat(m);
             const editsInMsg = chunks.filter(isReviewableEdit);
 
             editsInMsg.forEach((e, editIdx) => {
@@ -1792,6 +1793,7 @@ export function useChatSession() {
         historyLoading,
         isLoading,
         activityLabel,
+        statusText,
         optimizingPrompt,
         sendError,
         setSendError,

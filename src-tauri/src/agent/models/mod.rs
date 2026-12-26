@@ -51,6 +51,25 @@ impl AutoRunMode {
     }
 }
 
+/// User preference for the amount of detail in agent-facing updates and replies.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ResponseDetail {
+    Concise,
+    #[default]
+    Balanced,
+    Detailed,
+}
+
+impl ResponseDetail {
+    pub fn from_setting(value: Option<&str>) -> Self {
+        match value.map(|v| v.trim().to_ascii_lowercase()).as_deref() {
+            Some("concise") => Self::Concise,
+            Some("detailed") => Self::Detailed,
+            _ => Self::Balanced,
+        }
+    }
+}
+
 /// Shell network access. There is no unrestricted allow. Off blocks network
 /// commands. Ask requires approval. Both still sit behind the hard denylist.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -109,6 +128,12 @@ pub struct TurnPolicy {
     pub env_keys: bool,
     /// This task may see environment-file values. Never copied from settings.
     pub env_values: bool,
+    /// Tool names the user turned off in settings.
+    pub disabled_tools: Vec<String>,
+    /// After the model says it is done, inject one completion check.
+    pub confirm_done: bool,
+    /// Wording detail for user-visible progress updates and final replies.
+    pub response_detail: ResponseDetail,
 }
 
 impl Default for TurnPolicy {
@@ -132,6 +157,9 @@ impl Default for TurnPolicy {
             max_context_lines: 200,
             env_keys: false,
             env_values: false,
+            disabled_tools: Vec::new(),
+            confirm_done: false,
+            response_detail: ResponseDetail::Balanced,
         }
     }
 }
@@ -1237,6 +1265,23 @@ mod tests {
         );
         assert_eq!(AutoRunMode::from_setting(Some("auto")), AutoRunMode::Auto);
         assert_eq!(AutoRunMode::from_setting(None), AutoRunMode::Auto);
+    }
+
+    #[test]
+    fn response_detail_from_setting_defaults_and_normalizes() {
+        assert_eq!(ResponseDetail::from_setting(None), ResponseDetail::Balanced);
+        assert_eq!(
+            ResponseDetail::from_setting(Some("concise")),
+            ResponseDetail::Concise
+        );
+        assert_eq!(
+            ResponseDetail::from_setting(Some(" DETAILED ")),
+            ResponseDetail::Detailed
+        );
+        assert_eq!(
+            ResponseDetail::from_setting(Some("unknown")),
+            ResponseDetail::Balanced
+        );
     }
 
     #[test]

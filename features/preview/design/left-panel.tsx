@@ -1,17 +1,7 @@
 "use client";
 
-import { Camera20Filled } from "@fluentui/react-icons/headless/svg/camera";
-import { CheckboxUnchecked20Regular } from "@fluentui/react-icons/headless/svg/checkbox-unchecked";
-import { ChevronDown20Regular } from "@fluentui/react-icons/headless/svg/chevron-down";
-import { ChevronRight20Regular } from "@fluentui/react-icons/headless/svg/chevron-right";
-import { Code20Regular } from "@fluentui/react-icons/headless/svg/code";
-import { Color20Regular } from "@fluentui/react-icons/headless/svg/color";
-import { Document20Regular } from "@fluentui/react-icons/headless/svg/document";
-import { EyeOff20Regular } from "@fluentui/react-icons/headless/svg/eye-off";
-import { Grid20Regular } from "@fluentui/react-icons/headless/svg/grid";
-import { Link20Regular } from "@fluentui/react-icons/headless/svg/link";
-import { SquareShadow20Regular } from "@fluentui/react-icons/headless/svg/square-shadow";
-import { TextFontSize20Regular } from "@fluentui/react-icons/headless/svg/text-font-size";
+import { Camera, Square, ChevronDown, ChevronRight, Code, Palette, File, EyeOff, Grid, Link, Shadow, TextSize } from "@coolicons/react";
+
 
 
 
@@ -38,12 +28,12 @@ import {
 type PanelTab = "layers" | "pages" | "library";
 
 function kindIcon(kind: ReturnType<typeof layerKind>) {
-    if (kind === "text") return TextFontSize20Regular;
-    if (kind === "link") return Link20Regular;
-    if (kind === "image") return Camera20Filled;
-    if (kind === "vector") return Grid20Regular;
-    if (kind === "button") return CheckboxUnchecked20Regular;
-    return CheckboxUnchecked20Regular;
+    if (kind === "text") return TextSize;
+    if (kind === "link") return Link;
+    if (kind === "image") return Camera;
+    if (kind === "vector") return Grid;
+    if (kind === "button") return Square;
+    return Square;
 }
 
 function kindClass(kind: ReturnType<typeof layerKind>) {
@@ -77,7 +67,7 @@ function Section({
             >
                 <span className="min-w-0 flex-1">{title}</span>
                 {count != null ? <span className="text-xs text-text-muted">{count}</span> : null}
-                <Icon icon={open ? ChevronDown20Regular : ChevronRight20Regular} className="text-text-muted" />
+                <Icon icon={open ? ChevronDown : ChevronRight} className="text-text-muted" />
             </button>
             {open ? <div className="pb-2">{children}</div> : null}
         </div>
@@ -234,7 +224,7 @@ export function DesignLeftPanel({
                                         }}
                                     >
                                         {hasChildren ? (
-                                            <Icon icon={isCollapsed ? ChevronRight20Regular : ChevronDown20Regular} />
+                                            <Icon icon={isCollapsed ? ChevronRight : ChevronDown} />
                                         ) : null}
                                     </span>
                                     <Icon
@@ -266,7 +256,7 @@ export function DesignLeftPanel({
                                             {title}
                                         </button>
                                     )}
-                                    {layer.hidden ? <Icon icon={EyeOff20Regular} /> : null}
+                                    {layer.hidden ? <Icon icon={EyeOff} /> : null}
                                 </div>
                             );
                         })}
@@ -292,7 +282,7 @@ export function DesignLeftPanel({
                                     activePage === page.path && "bg-panel-active text-text-primary",
                                 )}
                             >
-                                <Icon icon={Document20Regular} className="text-text-muted" />
+                                <Icon icon={File} className="text-text-muted" />
                                 <span className="min-w-0 flex-1 truncate">{page.label}</span>
                                 <span className="max-w-20 truncate text-2xs text-text-muted">{page.path}</span>
                             </button>
@@ -316,7 +306,7 @@ export function DesignLeftPanel({
                                 onClick={() => onPageChange(page.path)}
                                 className="flex h-8 w-full items-center gap-2 px-3 text-left text-sm text-text-secondary hover:bg-panel-hover hover:text-text-primary"
                             >
-                                <Icon icon={Document20Regular} className="text-accent" />
+                                <Icon icon={File} className="text-accent" />
                                 <span className="min-w-0 flex-1 truncate">{page.label}</span>
                             </button>
                         ))}
@@ -337,7 +327,7 @@ export function DesignLeftPanel({
                                         onClick={() => onOpenPath?.(item.path)}
                                         className="flex h-7 w-full items-center gap-2 px-3 text-left text-sm text-text-secondary hover:bg-panel-hover hover:text-text-primary"
                                     >
-                                        <Icon icon={CheckboxUnchecked20Regular} className="text-accent" />
+                                        <Icon icon={Square} className="text-accent" />
                                         <span className="min-w-0 flex-1 truncate">{item.name.replace(/\.(tsx|jsx)$/i, "")}</span>
                                     </button>
                                 ))}
@@ -350,9 +340,9 @@ export function DesignLeftPanel({
                         onToggle={() => setOpenGroups((c) => ({ ...c, Styles: !c.Styles }))}
                     >
                         {[
-                            ["Text", tokens.text, TextFontSize20Regular],
-                            ["Link", tokens.link, Link20Regular],
-                            ["Color", tokens.color, Color20Regular],
+                            ["Text", tokens.text, TextSize],
+                            ["Link", tokens.link, Link],
+                            ["Color", tokens.color, Palette],
                         ].map(([label, list, icon]) => (
                             <div key={String(label)}>
                                 <p className="flex items-center gap-2 px-3 py-1 text-xs font-medium text-text-muted">
@@ -371,7 +361,7 @@ export function DesignLeftPanel({
                                                 style={{ background: token.value }}
                                             />
                                         ) : (
-                                            <Icon icon={Color20Regular} className="text-text-muted" />
+                                            <Icon icon={Palette} className="text-text-muted" />
                                         )}
                                         <span className="min-w-0 flex-1 truncate">{token.name}</span>
                                     </div>
@@ -383,7 +373,7 @@ export function DesignLeftPanel({
                                         onClick={() => onOpenPath?.(item.path)}
                                         className="flex h-7 w-full items-center gap-2 px-3 text-left text-sm text-text-secondary hover:bg-panel-hover"
                                     >
-                                        <Icon icon={Document20Regular} />
+                                        <Icon icon={File} />
                                         <span className="min-w-0 flex-1 truncate">{item.name}</span>
                                     </button>
                                 ))}
@@ -403,7 +393,7 @@ export function DesignLeftPanel({
                                 onClick={() => onOpenPath?.(item.path)}
                                 className="flex h-7 w-full items-center gap-2 px-3 text-left text-sm text-text-secondary hover:bg-panel-hover"
                             >
-                                <Icon icon={Grid20Regular} className="text-success" />
+                                <Icon icon={Grid} className="text-success" />
                                 <span className="min-w-0 flex-1 truncate">{item.name}</span>
                             </button>
                         ))}
@@ -421,7 +411,7 @@ export function DesignLeftPanel({
                                 onClick={() => onOpenPath?.(item.path)}
                                 className="flex h-7 w-full items-center gap-2 px-3 text-left text-sm text-text-secondary hover:bg-panel-hover"
                             >
-                                <Icon icon={Code20Regular} className="text-text-muted" />
+                                <Icon icon={Code} className="text-text-muted" />
                                 <span className="min-w-0 flex-1 truncate">{item.name}</span>
                             </button>
                         ))}

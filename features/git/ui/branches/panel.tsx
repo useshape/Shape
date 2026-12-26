@@ -1,15 +1,7 @@
 "use client";
 
-import { Add20Regular } from "@fluentui/react-icons/headless/svg/add";
-import { ArrowSync20Regular } from "@fluentui/react-icons/headless/svg/arrow-sync";
-import { ArrowUpload20Regular } from "@fluentui/react-icons/headless/svg/arrow-upload";
-import { Branch20Regular } from "@fluentui/react-icons/headless/svg/branch";
-import { ChevronRight20Regular } from "@fluentui/react-icons/headless/svg/chevron-right";
-import { Cloud20Regular } from "@fluentui/react-icons/headless/svg/cloud";
-import { CloudOff20Regular } from "@fluentui/react-icons/headless/svg/cloud-off";
-import { Dismiss20Regular } from "@fluentui/react-icons/headless/svg/dismiss";
-import { LayoutColumnTwo20Regular } from "@fluentui/react-icons/headless/svg/layout-column-two";
-import { LayoutRowTwo20Regular } from "@fluentui/react-icons/headless/svg/layout-row-two";
+import { Plus, Reload, Upload, GitBranch, ChevronRight, Cloud, CloudOff, CloseSmall, Columns, Rows } from "@coolicons/react";
+
 
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
@@ -135,7 +127,7 @@ function BranchRow({
                     )}
                 >
                     <Icon
-                        icon={item.kind === "remote" ? Cloud20Regular : Branch20Regular}
+                        icon={item.kind === "remote" ? Cloud : GitBranch}
                         className={cn("shrink-0", isCurrent ? "text-accent" : "text-text-muted")}
                     />
                     <div className="min-w-0 flex-1">
@@ -194,7 +186,7 @@ function SectionHeader({
             className="flex w-full items-center gap-1.5 rounded-md px-1.5 py-1 text-left text-xs font-medium text-text-muted hover:bg-panel-hover/40 hover:text-text-secondary"
         >
             <Icon
-                icon={ChevronRight20Regular}
+                icon={ChevronRight}
                 className={cn(
                     "shrink-0 transition-transform duration-200 ease-[var(--ease-out)]",
                     open && "rotate-90",
@@ -560,22 +552,22 @@ export function BranchWindow({ active = true }: { active?: boolean }) {
             <GitChromeActions>
                 <Tooltip content="Fetch">
                     <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => void commands.gitFetch(project_path).then(refresh)} disabled={loading} aria-label="Fetch">
-                        <Icon icon={ArrowSync20Regular} />
+                        <Icon icon={Reload} />
                     </Button>
                 </Tooltip>
                 <Tooltip content="Pull">
                     <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => void commands.gitPull(project_path).then(refresh)} disabled={loading} aria-label="Pull">
-                        <Icon icon={CloudOff20Regular} />
+                        <Icon icon={CloudOff} />
                     </Button>
                 </Tooltip>
                 <Tooltip content="Push">
                     <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => void commands.gitPush(project_path)} disabled={loading} aria-label="Push">
-                        <Icon icon={ArrowUpload20Regular} />
+                        <Icon icon={Upload} />
                     </Button>
                 </Tooltip>
                 <Tooltip content="Refresh">
                     <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => void refresh()} disabled={loading} aria-label="Refresh">
-                        <Icon icon={ArrowSync20Regular} />
+                        <Icon icon={Reload} />
                     </Button>
                 </Tooltip>
             </GitChromeActions>
@@ -584,7 +576,7 @@ export function BranchWindow({ active = true }: { active?: boolean }) {
             <div className="shrink-0 px-2.5 py-2">
                 <div className="flex items-center gap-2">
                     <div className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-lg px-2.5">
-                        <Icon icon={Add20Regular} className="shrink-0 text-text-muted" />
+                        <Icon icon={Plus} className="shrink-0 text-text-muted" />
                         <Input
                             value={newBranchName}
                             onChange={(e) => setNewBranchName(e.target.value)}
@@ -686,13 +678,13 @@ export function BranchWindow({ active = true }: { active?: boolean }) {
                                                 className="flex w-full items-center gap-1.5 rounded-md px-2 py-1 text-left text-sm text-text-muted hover:bg-panel-hover/40 hover:text-text-secondary"
                                             >
                                                 <Icon
-                                                    icon={ChevronRight20Regular}
+                                                    icon={ChevronRight}
                                                     className={cn(
                                                         "transition-transform duration-200 ease-[var(--ease-out)]",
                                                         open && "rotate-90",
                                                     )}
                                                 />
-                                                <Icon icon={Cloud20Regular} />
+                                                <Icon icon={Cloud} />
                                                 <span className="flex-1 truncate font-medium">{remote}</span>
                                                 <span className="text-xs tabular-nums">{fullCount}</span>
                                             </button>
@@ -742,7 +734,7 @@ export function BranchWindow({ active = true }: { active?: boolean }) {
                 <>
                     <div className="flex h-9 shrink-0 items-center gap-2 px-3">
                         <Icon
-                            icon={selectedItem.kind === "remote" ? Cloud20Regular : Branch20Regular}
+                            icon={selectedItem.kind === "remote" ? Cloud : GitBranch}
                             className="shrink-0 text-text-muted"
                         />
                         <span className="min-w-0 flex-1 truncate text-sm text-text-primary">
@@ -762,7 +754,7 @@ export function BranchWindow({ active = true }: { active?: boolean }) {
                                     className="h-6 w-6 shrink-0 p-0"
                                     onClick={clearCompare}
                                 >
-                                    <Icon icon={Dismiss20Regular} />
+                                    <Icon icon={CloseSmall} />
                                 </Button>
                             </Tooltip>
                         ) : null}
@@ -914,7 +906,7 @@ export function BranchWindow({ active = true }: { active?: boolean }) {
                                                     onClick={() => setSideBySide((v) => !v)}
                                                 >
                                                     <Icon
-                                                        icon={sideBySide ? LayoutRowTwo20Regular : LayoutColumnTwo20Regular}
+                                                        icon={sideBySide ? Rows : Columns}
                                                     />
                                                 </Button>
                                             </Tooltip>

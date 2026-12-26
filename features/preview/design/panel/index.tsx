@@ -1,33 +1,7 @@
 "use client";
 
-import { AlignCenterVertical20Regular } from "@fluentui/react-icons/headless/svg/align-center-vertical";
-import { AlignTop20Regular } from "@fluentui/react-icons/headless/svg/align-top";
-import { ArrowDown20Regular } from "@fluentui/react-icons/headless/svg/arrow-down";
-import { ArrowMaximize20Regular } from "@fluentui/react-icons/headless/svg/arrow-maximize";
-import { ArrowRedo20Regular } from "@fluentui/react-icons/headless/svg/arrow-redo";
-import { ArrowReset20Regular } from "@fluentui/react-icons/headless/svg/arrow-reset";
-import { ArrowRight20Regular } from "@fluentui/react-icons/headless/svg/arrow-right";
-import { ArrowSort20Regular } from "@fluentui/react-icons/headless/svg/arrow-sort";
-import { ArrowUndo20Regular } from "@fluentui/react-icons/headless/svg/arrow-undo";
-import { CheckboxChecked20Regular } from "@fluentui/react-icons/headless/svg/checkbox-checked";
-import { ChevronDown20Regular } from "@fluentui/react-icons/headless/svg/chevron-down";
-import { Code20Regular } from "@fluentui/react-icons/headless/svg/code";
-import { Delete20Filled } from "@fluentui/react-icons/headless/svg/delete";
-import { Eye20Regular } from "@fluentui/react-icons/headless/svg/eye";
-import { EyeOff20Regular } from "@fluentui/react-icons/headless/svg/eye-off";
-import { Filter20Regular } from "@fluentui/react-icons/headless/svg/filter";
-import { LayoutRowTwo20Regular } from "@fluentui/react-icons/headless/svg/layout-row-two";
-import { MoreHorizontal20Regular } from "@fluentui/react-icons/headless/svg/more-horizontal";
-import { SquareShadow20Regular } from "@fluentui/react-icons/headless/svg/square-shadow";
-import { Stop20Filled } from "@fluentui/react-icons/headless/svg/stop";
-import { Subtract20Regular } from "@fluentui/react-icons/headless/svg/subtract";
-import { Target20Regular } from "@fluentui/react-icons/headless/svg/target";
-import { TextAlignCenter20Regular } from "@fluentui/react-icons/headless/svg/text-align-center";
-import { TextAlignJustify20Regular } from "@fluentui/react-icons/headless/svg/text-align-justify";
-import { TextAlignLeft20Regular } from "@fluentui/react-icons/headless/svg/text-align-left";
-import { TextAlignRight20Regular } from "@fluentui/react-icons/headless/svg/text-align-right";
-import { TextFontSize20Regular } from "@fluentui/react-icons/headless/svg/text-font-size";
-import { WeatherSunny20Regular } from "@fluentui/react-icons/headless/svg/weather-sunny";
+import { AlignCenterVertical, AlignTop, ArrowDown, Expand, Redo, Undo, ArrowRight, ArrowDownUp, CheckboxChecked, ChevronDown, Code, Trash, Eye, EyeOff, Filter, Rows, MoreHorizontal, Shadow, Stop, Minus, Target, TextAlignCenter, TextAlignJustify, TextAlignLeft, TextAlignRight, TextSize, Sun } from "@coolicons/react";
+
 
 
 
@@ -182,8 +156,8 @@ export function DesignStylePanel({
         return (
             <aside className={cn("flex h-full min-w-0 flex-col bg-surface-3", className)}>
                 <div className="flex h-10 shrink-0 items-center gap-0.5 border-b border-border px-2">
-                    <IconButton label="Undo" icon={ArrowUndo20Regular} onClick={onUndo} />
-                    <IconButton label="Redo" icon={ArrowRedo20Regular} onClick={onRedo} />
+                    <IconButton label="Undo" icon={Undo} onClick={onUndo} />
+                    <IconButton label="Redo" icon={Redo} onClick={onRedo} />
                     <div className="ml-auto" />
                     <DropdownMenu>
                         <DropdownMenuTrigger asChild>
@@ -193,7 +167,7 @@ export function DesignStylePanel({
                                 className="px-2 text-sm font-semibold tabular-nums"
                             >
                                 {zoom}%
-                                <Icon icon={ChevronDown20Regular} />
+                                <Icon icon={ChevronDown} />
                             </Button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end" className="min-w-24">
@@ -206,7 +180,7 @@ export function DesignStylePanel({
                     </DropdownMenu>
                     <DropdownMenu>
                         <DropdownMenuTrigger asChild>
-                            <Button variant="ghost" size="icon" icon={MoreHorizontal20Regular} aria-label="Canvas menu" />
+                            <Button variant="ghost" size="icon" icon={MoreHorizontal} aria-label="Canvas menu" />
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end">
                             <FrameSizeMenu device={device} onDeviceChange={onDeviceChange} />
@@ -231,8 +205,8 @@ export function DesignStylePanel({
             {chrome ? (
             <div className="shrink-0 px-3 pb-2.5 pt-2.5">
                 <div className="mb-1.5 flex h-6 items-center gap-0.5">
-                    <IconButton label="Undo" icon={ArrowUndo20Regular} onClick={onUndo} />
-                    <IconButton label="Redo" icon={ArrowRedo20Regular} onClick={onRedo} />
+                    <IconButton label="Undo" icon={Undo} onClick={onUndo} />
+                    <IconButton label="Redo" icon={Redo} onClick={onRedo} />
                     <UserAvatar />
                     <DropdownMenu>
                         <DropdownMenuTrigger asChild>
@@ -242,7 +216,7 @@ export function DesignStylePanel({
                                 className="ml-auto px-2 text-sm font-semibold tabular-nums"
                             >
                                 {zoom}%
-                                <Icon icon={ChevronDown20Regular} />
+                                <Icon icon={ChevronDown} />
                             </Button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end" className="min-w-24">
@@ -255,7 +229,7 @@ export function DesignStylePanel({
                     </DropdownMenu>
                     <DropdownMenu>
                         <DropdownMenuTrigger asChild>
-                            <Button variant="ghost" size="icon" icon={MoreHorizontal20Regular} aria-label="Selection menu" />
+                            <Button variant="ghost" size="icon" icon={MoreHorizontal} aria-label="Selection menu" />
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end">
                             <FrameSizeMenu device={device} onDeviceChange={onDeviceChange} />
@@ -326,18 +300,18 @@ export function DesignStylePanel({
                                 onChange={(value) => setStyle("font-weight", value)}
                             />
                             <div className="flex gap-2">
-                                <Field icon={TextFontSize20Regular} value={style["font-size"]} property="font-size" onPreview={onPreview} onCommit={onCommit} />
-                                <Field icon={ArrowSort20Regular} value={style["line-height"]} property="line-height" onPreview={onPreview} onCommit={onCommit} />
-                                <Field icon={TextFontSize20Regular} value={style["letter-spacing"]} property="letter-spacing" onPreview={onPreview} onCommit={onCommit} />
+                                <Field icon={TextSize} value={style["font-size"]} property="font-size" onPreview={onPreview} onCommit={onCommit} />
+                                <Field icon={ArrowDownUp} value={style["line-height"]} property="line-height" onPreview={onPreview} onCommit={onCommit} />
+                                <Field icon={TextSize} value={style["letter-spacing"]} property="letter-spacing" onPreview={onPreview} onCommit={onCommit} />
                             </div>
                             <div className="flex gap-1">
                                 <Segment
                                     value={style["text-align"] || "left"}
                                     onChange={(value) => setStyle("text-align", value)}
                                     items={[
-                                        { value: "left", icon: TextAlignLeft20Regular, title: "Align left" },
-                                        { value: "center", icon: TextAlignCenter20Regular, title: "Align center" },
-                                        { value: "right", icon: TextAlignRight20Regular, title: "Align right" },
+                                        { value: "left", icon: TextAlignLeft, title: "Align left" },
+                                        { value: "center", icon: TextAlignCenter, title: "Align center" },
+                                        { value: "right", icon: TextAlignRight, title: "Align right" },
                                     ]}
                                 />
                                 <Segment
@@ -361,9 +335,9 @@ export function DesignStylePanel({
                                         onCommit({ "align-items": align, "vertical-align": vertical });
                                     }}
                                     items={[
-                                        { value: "top", icon: AlignTop20Regular, title: "Align top" },
-                                        { value: "middle", icon: AlignCenterVertical20Regular, title: "Align middle" },
-                                        { value: "bottom", icon: LayoutRowTwo20Regular, title: "Align bottom" },
+                                        { value: "top", icon: AlignTop, title: "Align top" },
+                                        { value: "middle", icon: AlignCenterVertical, title: "Align middle" },
+                                        { value: "bottom", icon: Rows, title: "Align bottom" },
                                     ]}
                                 />
                             </div>
@@ -372,13 +346,13 @@ export function DesignStylePanel({
                     <PanelSection
                         title="Layout"
                         action={
-                            <IconButton label="Fit view" icon={ArrowMaximize20Regular} />
+                            <IconButton label="Fit view" icon={Expand} />
                         }
                     >
                         <div className="flex h-6 items-stretch gap-2 mb-4">
                             <Field label="X" value={`${Math.round(element.rect.x)}`} property="left" onPreview={onPreview} onCommit={onCommit} />
                             <Field label="Y" value={`${Math.round(element.rect.y)}`} property="top" onPreview={onPreview} onCommit={onCommit} />
-                            <Field icon={ArrowReset20Regular} value="0deg" property="rotate" onPreview={onPreview} onCommit={onCommit} />
+                            <Field icon={Undo} value="0deg" property="rotate" onPreview={onPreview} onCommit={onCommit} />
                         </div>
                         <div className="flex h-6 items-stretch gap-2">
                             <Field label="W" value={style.width} property="width" onPreview={onPreview} onCommit={onCommit} />
@@ -392,9 +366,9 @@ export function DesignStylePanel({
                             >
                                 {(
                                     [
-                                        ["center", Target20Regular, "Center in parent"],
-                                        ["center-x", TextAlignCenter20Regular, "Center horizontally"],
-                                        ["center-y", AlignCenterVertical20Regular, "Center vertically"],
+                                        ["center", Target, "Center in parent"],
+                                        ["center-x", TextAlignCenter, "Center horizontally"],
+                                        ["center-y", AlignCenterVertical, "Center vertically"],
                                     ] as const
                                 ).map(([alignment, icon, title], index) => (
                                     <button
@@ -430,7 +404,7 @@ export function DesignStylePanel({
                                     <span className="ml-auto">
                                         <IconButton
                                             label="Remove flex"
-                                            icon={Subtract20Regular}
+                                            icon={Minus}
                                             onClick={() => setStyle("display", "block")}
                                         />
                                     </span>
@@ -460,14 +434,14 @@ export function DesignStylePanel({
                                             }
                                             onChange={(value) => setStyle("flex-direction", value)}
                                             items={[
-                                                { value: "column", icon: ArrowDown20Regular, title: "Column" },
-                                                { value: "row", icon: ArrowRight20Regular, title: "Row" },
+                                                { value: "column", icon: ArrowDown, title: "Column" },
+                                                { value: "row", icon: ArrowRight, title: "Row" },
                                             ]}
                                         />
                                         <Button
                                             variant="ghost"
                                             size="icon"
-                                            icon={TextFontSize20Regular}
+                                            icon={TextSize}
                                             aria-label="Wrap"
                                             selected={style["flex-wrap"] !== "nowrap"}
                                             onClick={() =>
@@ -478,7 +452,7 @@ export function DesignStylePanel({
                                             }
                                         />
                                         <Field
-                                            icon={TextFontSize20Regular}
+                                            icon={TextSize}
                                             value={style.gap}
                                             property="gap"
                                             onPreview={onPreview}
@@ -487,7 +461,7 @@ export function DesignStylePanel({
                                         <Button
                                             variant="ghost"
                                             size="icon"
-                                            icon={TextAlignJustify20Regular}
+                                            icon={TextAlignJustify}
                                             aria-label="Space between"
                                             selected={style["justify-content"] === "space-between"}
                                             onClick={() =>
@@ -503,7 +477,7 @@ export function DesignStylePanel({
                                 </div>
                                 <div className="flex h-6 items-stretch gap-1">
                                     <Field
-                                        icon={ArrowMaximize20Regular}
+                                        icon={Expand}
                                         value={style["padding-left"] || style["padding-right"] || "0px"}
                                         property="padding-left"
                                         mapValue={(value) => value}
@@ -521,7 +495,7 @@ export function DesignStylePanel({
                                         }}
                                     />
                                     <Field
-                                        icon={ArrowMaximize20Regular}
+                                        icon={Expand}
                                         value={style["padding-top"] || style["padding-bottom"] || "0px"}
                                         property="padding-top"
                                         onPreview={(styles) => {
@@ -540,7 +514,7 @@ export function DesignStylePanel({
                                     <Button
                                         variant="ghost"
                                         size="icon"
-                                        icon={ArrowMaximize20Regular}
+                                        icon={Expand}
                                         aria-label="Equal padding"
                                         onClick={() => {
                                             const next = style["padding-left"] || "0px";
@@ -562,7 +536,7 @@ export function DesignStylePanel({
                                 <Button
                                     variant="ghost"
                                     size="sm"
-                                    icon={style.overflow === "hidden" ? CheckboxChecked20Regular : Stop20Filled}
+                                    icon={style.overflow === "hidden" ? CheckboxChecked : Stop}
                                     onClick={() =>
                                         setStyle(
                                             "overflow",
@@ -588,7 +562,7 @@ export function DesignStylePanel({
                         action={
                             <IconButton
                                 label="Toggle visibility"
-                                icon={Number.parseFloat(style.opacity) === 0 ? EyeOff20Regular : Eye20Regular}
+                                icon={Number.parseFloat(style.opacity) === 0 ? EyeOff : Eye}
                                 active={Number.parseFloat(style.opacity || "1") > 0}
                                 onClick={() => {
                                     const current = Number.parseFloat(style.opacity);
@@ -600,7 +574,7 @@ export function DesignStylePanel({
                     >
                         <div className="flex items-stretch gap-1">
                             <Field
-                                icon={WeatherSunny20Regular}
+                                icon={Sun}
                                 value={`${Math.round((Number.parseFloat(style.opacity) || 1) * 100)}`}
                                 property="opacity"
                                 suffix="%"
@@ -613,7 +587,7 @@ export function DesignStylePanel({
                                 onCommit={onCommit}
                             />
                             <SelectField
-                                icon={WeatherSunny20Regular}
+                                icon={Sun}
                                 value={style["mix-blend-mode"] || "normal"}
                                 options={[
                                     ["normal", "Normal"],
@@ -655,8 +629,8 @@ export function DesignStylePanel({
                             {style["text-decoration-line"] === "underline" ? (
                                 <>
                                     <div className="flex gap-2">
-                                        <Field icon={Subtract20Regular} value="1px" property="text-decoration-thickness" onPreview={onPreview} onCommit={onCommit} />
-                                        <Field icon={ArrowDown20Regular} value="auto" property="text-underline-offset" onPreview={onPreview} onCommit={onCommit} />
+                                        <Field icon={Minus} value="1px" property="text-decoration-thickness" onPreview={onPreview} onCommit={onCommit} />
+                                        <Field icon={ArrowDown} value="auto" property="text-underline-offset" onPreview={onPreview} onCommit={onCommit} />
                                     </div>
                                     <ColorField
                                         value={style["text-decoration-color"] || style.color}
@@ -673,8 +647,8 @@ export function DesignStylePanel({
 
                     <PanelSection title="Stroke" add>
                         <div className="flex gap-2">
-                            <Field icon={Subtract20Regular} value={style["border-top-width"]} property="border-width" onPreview={onPreview} onCommit={onCommit} />
-                            <SelectField icon={TextAlignJustify20Regular} value={style["border-style"]} options={["none", "solid", "dashed", "dotted", "double"]} onChange={(value) => setStyle("border-style", value)} />
+                            <Field icon={Minus} value={style["border-top-width"]} property="border-width" onPreview={onPreview} onCommit={onCommit} />
+                            <SelectField icon={TextAlignJustify} value={style["border-style"]} options={["none", "solid", "dashed", "dotted", "double"]} onChange={(value) => setStyle("border-style", value)} />
                         </div>
                         <ColorField
                             value={style["border-color"]}
@@ -699,10 +673,10 @@ export function DesignStylePanel({
                                 <div className="flex h-8 items-stretch gap-1">
                                     <Field label="X" value={boxShadow?.x} property="box-shadow" mapValue={(value) => composeShadow("x", value)} onPreview={onPreview} onCommit={onCommit} />
                                     <Field label="Y" value={boxShadow?.y} property="box-shadow" mapValue={(value) => composeShadow("y", value)} onPreview={onPreview} onCommit={onCommit} />
-                                    <Field icon={SquareShadow20Regular} value={boxShadow?.blur} property="box-shadow" mapValue={(value) => composeShadow("blur", value)} onPreview={onPreview} onCommit={onCommit} />
+                                    <Field icon={Shadow} value={boxShadow?.blur} property="box-shadow" mapValue={(value) => composeShadow("blur", value)} onPreview={onPreview} onCommit={onCommit} />
                                     <IconButton
                                         label="Remove shadow"
-                                        icon={Subtract20Regular}
+                                        icon={Minus}
                                         onClick={() => setStyle("box-shadow", "none")}
                                     />
                                 </div>
@@ -756,10 +730,10 @@ export function DesignStylePanel({
                             </span>
                         </div>
                         <div className="flex gap-2">
-                            <Button variant="secondary" size="xs" icon={Code20Regular} className={cn(CONTROL, "flex-1")} onClick={onOpenSource} disabled={!source}>
+                            <Button variant="secondary" size="xs" icon={Code} className={cn(CONTROL, "flex-1")} onClick={onOpenSource} disabled={!source}>
                                 Open source
                             </Button>
-                            <Button variant="ghost" size="icon" icon={Delete20Filled} aria-label="Delete element" onClick={onDelete} />
+                            <Button variant="ghost" size="icon" icon={Trash} aria-label="Delete element" onClick={onDelete} />
                         </div>
                     </PanelSection>
                 </div>

@@ -1,6 +1,7 @@
 "use client";
 
-import { ChevronRight20Regular } from "@fluentui/react-icons/headless/svg/chevron-right";
+import { ChevronRight } from "@coolicons/react";
+
 
 
 import React, { useState, useEffect, useRef } from "react";
@@ -472,7 +473,7 @@ export function Breadcrumbs({ path, projectPath, isDiff, isImage, className, com
                     return (
                         <React.Fragment key="crumb-ellipsis">
                             <span className="px-1 text-text-muted">…</span>
-                            <Icon icon={ChevronRight20Regular} className="text-text-muted shrink-0" />
+                            <Icon icon={ChevronRight} className="text-text-muted shrink-0" />
                         </React.Fragment>
                     );
                 }
@@ -488,7 +489,7 @@ export function Breadcrumbs({ path, projectPath, isDiff, isImage, className, com
                                 <span className={cn("truncate px-1.5", crumbCap)}>{part}</span>
                             )}
                         </div>
-                        <Icon icon={ChevronRight20Regular} className="text-text-muted shrink-0" />
+                        <Icon icon={ChevronRight} className="text-text-muted shrink-0" />
                     </React.Fragment>
                 );
             })}
@@ -516,7 +517,7 @@ export function Breadcrumbs({ path, projectPath, isDiff, isImage, className, com
 
             {symbolChain.map((sym, index) => (
                 <React.Fragment key={`sy-wrap-${sym.id}`}>
-                    <Icon icon={ChevronRight20Regular} className="text-text-muted shrink-0" />
+                    <Icon icon={ChevronRight} className="text-text-muted shrink-0" />
                     <BreadcrumbOutlineItem
                         part={sym.name}
                         kind={sym.kind}

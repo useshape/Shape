@@ -1,38 +1,40 @@
 "use client";
 
-import { Airplane20Regular } from "@fluentui/react-icons/headless/svg/airplane";
-import { Beaker20Regular } from "@fluentui/react-icons/headless/svg/beaker";
-import { Book20Regular } from "@fluentui/react-icons/headless/svg/book";
-import { Bookmark20Regular } from "@fluentui/react-icons/headless/svg/bookmark";
-import { Bot20Regular } from "@fluentui/react-icons/headless/svg/bot";
-import { Bug20Regular } from "@fluentui/react-icons/headless/svg/bug";
-import { Calendar20Regular } from "@fluentui/react-icons/headless/svg/calendar";
-import { Camera20Regular } from "@fluentui/react-icons/headless/svg/camera";
-import { Cloud20Regular } from "@fluentui/react-icons/headless/svg/cloud";
-import { Code20Regular } from "@fluentui/react-icons/headless/svg/code";
-import { Flag20Regular } from "@fluentui/react-icons/headless/svg/flag";
-import { Flash20Regular } from "@fluentui/react-icons/headless/svg/flash";
-import { Gift20Regular } from "@fluentui/react-icons/headless/svg/gift";
-import { Globe20Regular } from "@fluentui/react-icons/headless/svg/globe";
-import { Heart20Regular } from "@fluentui/react-icons/headless/svg/heart";
-import { Home20Regular } from "@fluentui/react-icons/headless/svg/home";
-import { Key20Regular } from "@fluentui/react-icons/headless/svg/key";
-import { LeafOne20Regular } from "@fluentui/react-icons/headless/svg/leaf-one";
-import { Lightbulb20Regular } from "@fluentui/react-icons/headless/svg/lightbulb";
-import { Mail20Regular } from "@fluentui/react-icons/headless/svg/mail";
-import { MusicNote220Regular } from "@fluentui/react-icons/headless/svg/music-note";
-import { People20Regular } from "@fluentui/react-icons/headless/svg/people";
-import { Planet20Regular } from "@fluentui/react-icons/headless/svg/planet";
-import { Rocket20Regular } from "@fluentui/react-icons/headless/svg/rocket";
-import { Search20Regular } from "@fluentui/react-icons/headless/svg/search";
-import { Shield20Regular } from "@fluentui/react-icons/headless/svg/shield";
-import { Sparkle20Regular } from "@fluentui/react-icons/headless/svg/sparkle";
-import { Star20Regular } from "@fluentui/react-icons/headless/svg/star";
-import { Target20Regular } from "@fluentui/react-icons/headless/svg/target";
-import { Trophy20Regular } from "@fluentui/react-icons/headless/svg/trophy";
-import { Wrench20Regular } from "@fluentui/react-icons/headless/svg/wrench";
 import { useMemo, useState } from "react";
-import { Icon, type IconGlyph } from "@/components/ui/icon";
+import {
+    Book,
+    Bookmark,
+    Bug,
+    Bulb,
+    Calendar,
+    Camera,
+    Cloud,
+    Code,
+    Flag,
+    Flask,
+    Gift,
+    Globe,
+    Heart,
+    House,
+    Key,
+    Leaf,
+    Mail,
+    MusicNote,
+    Plane,
+    Planet,
+    Robot,
+    Rocket,
+    Search,
+    Shield,
+    Sparkles,
+    Star,
+    Target,
+    Trophy,
+    Users,
+    Wrench,
+    Zap,
+} from "@coolicons/react";
+import type { IconComponent } from "@coolicons/react";
 import {
     AlertDialog,
     AlertDialogBody,
@@ -54,37 +56,37 @@ import {
     type CollectionIcon,
 } from "@/lib/sidebar/chat-list-meta";
 
-export const COLLECTION_GLYPH: Record<CollectionIcon, IconGlyph> = {
-    star: Star20Regular,
-    flag: Flag20Regular,
-    bookmark: Bookmark20Regular,
-    rocket: Rocket20Regular,
-    lightbulb: Lightbulb20Regular,
-    beaker: Beaker20Regular,
-    code: Code20Regular,
-    book: Book20Regular,
-    heart: Heart20Regular,
-    target: Target20Regular,
-    home: Home20Regular,
-    people: People20Regular,
-    calendar: Calendar20Regular,
-    camera: Camera20Regular,
-    cloud: Cloud20Regular,
-    globe: Globe20Regular,
-    mail: Mail20Regular,
-    shield: Shield20Regular,
-    bug: Bug20Regular,
-    gift: Gift20Regular,
-    key: Key20Regular,
-    trophy: Trophy20Regular,
-    bot: Bot20Regular,
-    sparkle: Sparkle20Regular,
-    planet: Planet20Regular,
-    flash: Flash20Regular,
-    music: MusicNote220Regular,
-    leaf: LeafOne20Regular,
-    wrench: Wrench20Regular,
-    airplane: Airplane20Regular,
+const COLLECTION_GLYPH: Record<CollectionIcon, IconComponent> = {
+    star: Star,
+    flag: Flag,
+    bookmark: Bookmark,
+    rocket: Rocket,
+    lightbulb: Bulb,
+    beaker: Flask,
+    code: Code,
+    book: Book,
+    heart: Heart,
+    target: Target,
+    home: House,
+    people: Users,
+    calendar: Calendar,
+    camera: Camera,
+    cloud: Cloud,
+    globe: Globe,
+    mail: Mail,
+    shield: Shield,
+    bug: Bug,
+    gift: Gift,
+    key: Key,
+    trophy: Trophy,
+    bot: Robot,
+    sparkle: Sparkles,
+    planet: Planet,
+    flash: Zap,
+    music: MusicNote,
+    leaf: Leaf,
+    wrench: Wrench,
+    airplane: Plane,
 };
 
 export function CollectionDialog({
@@ -133,13 +135,13 @@ export function CollectionDialog({
                         onKeyDown={(event) => {
                             if (event.key === "Enter") setStep(1);
                         }}
-                        className="h-9 rounded-md bg-transparent px-2 text-sm text-text-primary outline-none ring-1 ring-border"
+                        className="h-9 bg-transparent px-2 text-sm text-text-primary outline-none ring-1 ring-border"
                     />
                 ) : null}
                 {step === 1 ? (
                     <>
-                        <div className="flex items-center gap-2 rounded-md px-2 ring-1 ring-border">
-                            <Icon icon={Search20Regular} className="icon-sm text-text-muted" />
+                        <div className="flex items-center gap-2 px-2 ring-1 ring-border">
+                            <Search size={14} className="text-text-muted" />
                             <input
                                 autoFocus
                                 value={query}
@@ -149,7 +151,9 @@ export function CollectionDialog({
                             />
                         </div>
                         <div className="grid max-h-52 grid-cols-6 gap-1 overflow-y-auto">
-                            {icons.map((id) => (
+                            {icons.map((id) => {
+                                const Glyph = COLLECTION_GLYPH[id];
+                                return (
                                 <button
                                     key={id}
                                     type="button"
@@ -161,9 +165,10 @@ export function CollectionDialog({
                                         icon === id && "bg-panel-active",
                                     )}
                                 >
-                                    <Icon icon={COLLECTION_GLYPH[id]} className="icon-sm" style={{ color: CHAT_COLOR_HEX[color] }} />
+                                    <Glyph size={16} style={{ color: CHAT_COLOR_HEX[color] }} />
                                 </button>
-                            ))}
+                                );
+                            })}
                         </div>
                     </>
                 ) : null}
@@ -193,7 +198,7 @@ export function CollectionDialog({
                         <button
                             type="button"
                             onClick={() => setStep((value) => value - 1)}
-                            className="inline-flex h-9 items-center justify-center rounded-full bg-surface-3 px-4 text-sm text-text-primary hover:bg-white/10"
+                            className="inline-flex h-9 items-center justify-center rounded-md bg-surface-3 px-4 text-sm text-text-primary hover:bg-white/10"
                         >
                             Back
                         </button>
@@ -201,7 +206,7 @@ export function CollectionDialog({
                     <button
                         type="button"
                         onClick={() => (step === 2 ? finish() : setStep((value) => value + 1))}
-                        className="inline-flex h-9 items-center justify-center rounded-full bg-white px-4 text-sm font-medium text-black hover:bg-white/90"
+                        className="inline-flex h-9 items-center justify-center rounded-md bg-white px-4 text-sm font-medium text-black hover:bg-white/90"
                     >
                         {step === 2 ? (existing ? "Save" : "Create") : "Next"}
                     </button>

@@ -1,6 +1,7 @@
 "use client";
 
-import { Add20Regular } from "@fluentui/react-icons/headless/svg/add";
+import { Plus } from "@coolicons/react";
+
 
 import { useState } from "react";
 import { IconButton } from "./field";
@@ -48,7 +49,7 @@ export function PanelSection({
                 {add ? (
                     <IconButton
                         label={`Add ${title}`}
-                        icon={Add20Regular}
+                        icon={Plus}
                         onClick={() => {
                             if (!controlled) setOpenInternal(true);
                             onAdd?.();

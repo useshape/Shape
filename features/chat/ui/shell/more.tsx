@@ -1,7 +1,7 @@
 "use client";
 
-import { MoreHorizontal20Regular } from "@fluentui/react-icons/headless/svg/more-horizontal";
-import { Search20Regular } from "@fluentui/react-icons/headless/svg/search";
+import { MoreHorizontal, Search } from "@coolicons/react";
+
 
 
 import { Icon } from "@/components/ui/icon";
@@ -39,7 +39,7 @@ export function ChatMoreMenu() {
         <DropdownMenu>
             <DropdownMenuTrigger asChild>
                 <Button variant="ghost" size="icon" className="h-6 w-6 text-text-muted hover:text-text-primary">
-                    <Icon icon={MoreHorizontal20Regular} />
+                    <Icon icon={MoreHorizontal} />
                 </Button>
             </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="w-56">
@@ -56,7 +56,7 @@ export function ChatMoreMenu() {
                         );
                     }}
                 >
-                    <Icon icon={Search20Regular} className="text-text-secondary" />
+                    <Icon icon={Search} className="text-text-secondary" />
                     Search history…
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />

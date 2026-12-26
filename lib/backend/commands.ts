@@ -1,4 +1,5 @@
 ﻿import { invoke } from "@tauri-apps/api/core";
+import { disabledToolNames } from "@/lib/settings/optional-tools";
 import { ActivityTotals, BrowserHistoryEntry, BrowserInputEvent, BrowserPickedElement, BrowserTab, BrowserTabsPayload, ChatGenerationState, ChatMessage, CodebaseSearchHit, ContentSearchResult, Conversation, EslintLintResult, FileEntry, FileInfo, FileSearchResult, GitActivityPoint, GitFileParams, GitRepoInfo, GitHubAuthLoginResult, GitHubAuthStatus, GitLogEntry, GitSyncStatus, GitStashEntry, BlameLine, HistoryEntry, IndexStatus, McpServerConfig, McpStatusEntry, McpToolInfo, PackageInfo, OutlineResponse, ProjectState, ProjectStatsSnapshot, ReplaceResult, SearchOptions, TestDiscoveryResult, TestRunSummaryResult, ContentMatch } from "@/lib/backend/types";
 
 type InvokeLogger = (command: string, durationMs: number) => void;
@@ -552,6 +553,9 @@ export const commands = {
             commandTimeoutSec?: number;
             allowCapabilityUpgrade?: boolean;
             maxContextLines?: number;
+            disabledTools?: string[];
+            confirmDoneEnabled?: boolean;
+            responseDetail?: "concise" | "balanced" | "detailed";
         },
         reasoningEffort?: string,
         serviceTier?: string | null,
@@ -594,6 +598,11 @@ export const commands = {
             commandTimeoutSec: executionPolicy?.commandTimeoutSec ?? null,
             allowCapabilityUpgrade: executionPolicy?.allowCapabilityUpgrade ?? null,
             maxContextLines: executionPolicy?.maxContextLines ?? null,
+            disabledTools: executionPolicy?.disabledTools
+                ? disabledToolNames(executionPolicy.disabledTools)
+                : null,
+            confirmDoneEnabled: executionPolicy?.confirmDoneEnabled ?? null,
+            responseDetail: executionPolicy?.responseDetail ?? null,
             reasoningEffort: reasoningEffort ?? null,
             serviceTier: serviceTier ?? null,
             displayMessage: displayMessage ?? null,
@@ -666,6 +675,9 @@ export const commands = {
         allowCapabilityUpgrade?: boolean;
         maxContextLines?: number;
         resumeExistingTurn?: boolean;
+        disabledTools?: string[];
+        confirmDoneEnabled?: boolean;
+        responseDetail?: "concise" | "balanced" | "detailed";
     }) =>
         invokeCommand<void>("update_turn_policy", {
             autoRunMode: policy.autoRunMode ?? null,
@@ -681,6 +693,9 @@ export const commands = {
             allowCapabilityUpgrade: policy.allowCapabilityUpgrade ?? null,
             maxContextLines: policy.maxContextLines ?? null,
             resumeExistingTurn: policy.resumeExistingTurn ?? null,
+            disabledTools: policy.disabledTools ? disabledToolNames(policy.disabledTools) : null,
+            confirmDoneEnabled: policy.confirmDoneEnabled ?? null,
+            responseDetail: policy.responseDetail ?? null,
         }),
     setOpenAtLogin: (enabled: boolean) => invokeCommand<boolean>("set_open_at_login", { enabled }),
     cleanupDesignSandbox: (sessionId?: string) =>

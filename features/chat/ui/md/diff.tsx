@@ -1,6 +1,4 @@
-import { ArrowSync20Regular } from "@fluentui/react-icons/headless/svg/arrow-sync";
-import { Checkmark20Regular } from "@fluentui/react-icons/headless/svg/checkmark";
-import { Dismiss20Regular } from "@fluentui/react-icons/headless/svg/dismiss";
+import { Reload, Check, CloseSmall } from "@coolicons/react";
 import React from 'react';
 import { Icon } from "@/components/ui/icon";
 
@@ -236,7 +234,7 @@ export function InlineDiff({ file, original, replacement, isGenerating }: {
                         disabled={!hasChanges || status === "applying" || status === "accepted"}
                     >
                         <span className="flex items-center gap-1">
-                            <Icon icon={Checkmark20Regular} />
+                            <Icon icon={Check} />
                             Apply
                         </span>
                     </button>
@@ -246,7 +244,7 @@ export function InlineDiff({ file, original, replacement, isGenerating }: {
                         disabled={status === "applying" || status === "rejected"}
                     >
                         <span className="flex items-center gap-1">
-                            {status === "accepted" ? <Icon icon={ArrowSync20Regular} /> : <Icon icon={Dismiss20Regular} />}
+                            {status === "accepted" ? <Icon icon={Reload} /> : <Icon icon={CloseSmall} />}
                             {status === "accepted" ? "Revert" : "Reject"}
                         </span>
                     </button>

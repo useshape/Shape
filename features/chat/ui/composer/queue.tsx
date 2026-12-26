@@ -1,8 +1,7 @@
 "use client";
 
-import { ArrowUp20Regular } from "@fluentui/react-icons/headless/svg/arrow-up";
-import { Dismiss20Regular } from "@fluentui/react-icons/headless/svg/dismiss";
-import { Edit20Regular } from "@fluentui/react-icons/headless/svg/edit";
+import { ArrowUp, CloseSmall, Pencil } from "@coolicons/react";
+
 
 
 import React from "react";
@@ -68,7 +67,7 @@ export function QueuedMessagesPanel({
                                             onSendNow(item.id);
                                         }}
                                     >
-                                        <Icon icon={ArrowUp20Regular} />
+                                        <Icon icon={ArrowUp} />
                                     </button>
                                 </Tooltip>
                             ) : null}
@@ -81,7 +80,7 @@ export function QueuedMessagesPanel({
                                         onEdit(item.id);
                                     }}
                                 >
-                                    <Icon icon={Edit20Regular} />
+                                    <Icon icon={Pencil} />
                                 </button>
                             </Tooltip>
                             <Tooltip content="Remove">
@@ -93,7 +92,7 @@ export function QueuedMessagesPanel({
                                         onRemove(item.id);
                                     }}
                                 >
-                                    <Icon icon={Dismiss20Regular} />
+                                    <Icon icon={CloseSmall} />
                                 </button>
                             </Tooltip>
                         </div>

@@ -1,8 +1,7 @@
 "use client";
 
-import { Alert20Regular } from "@fluentui/react-icons/headless/svg/alert";
-import { Checkmark20Regular } from "@fluentui/react-icons/headless/svg/checkmark";
-import { ChevronRight20Regular } from "@fluentui/react-icons/headless/svg/chevron-right";
+import { Bell, Check, ChevronRight } from "@coolicons/react";
+
 
 
 import { useEffect, useState } from "react";
@@ -49,7 +48,7 @@ function Changes({
                 </span>
             </div>
             <div className="flex items-center gap-1 px-2 py-1.5">
-                <Icon icon={ChevronRight20Regular} className="text-text-secondary!" />
+                <Icon icon={ChevronRight} className="text-text-secondary!" />
                 <span className="text-sm text-text-secondary">{count} changes</span>
             </div>
             <div className="divide-y divide-border border-t border-border">
@@ -113,7 +112,7 @@ export function DesignDeploy({
                         <>
                             <Changes title={`${name} · ${branch}`} count={18} badge="New" />
                             <div className="flex items-center gap-1 text-md text-text-muted">
-                                <Icon icon={Alert20Regular} />
+                                <Icon icon={Bell} />
                                 Errors and issues
                             </div>
                         </>
@@ -127,7 +126,7 @@ export function DesignDeploy({
                                 <p className="truncate text-sm text-text-primary">{productionHost}</p>
                                 <p className="text-2xs text-text-muted">Live</p>
                             </div>
-                            <Icon icon={Checkmark20Regular} className="text-success" />
+                            <Icon icon={Check} className="text-success" />
                         </div>
                     ) : null}
                 </AlertDialogBody>

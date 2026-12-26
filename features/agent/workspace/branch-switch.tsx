@@ -1,6 +1,7 @@
 "use client";
 
-import { Checkmark20Regular } from "@fluentui/react-icons/headless/svg/checkmark";
+import { Check } from "@coolicons/react";
+
 
 import { useEffect, useMemo, useState } from "react";
 import { Icon } from "@/components/ui/icon";
@@ -126,7 +127,7 @@ export function WorkspaceBranchSwitch() {
                         {filtered.map((b) => (
                             <DropdownMenuItem key={b} onClick={() => void switchTo(b)} className="gap-2">
                                 <span className="min-w-0 flex-1 truncate">{b}</span>
-                                {branch === b ? <Icon icon={Checkmark20Regular} className="shrink-0" /> : null}
+                                {branch === b ? <Icon icon={Check} className="shrink-0" /> : null}
                             </DropdownMenuItem>
                         ))}
                     </div>

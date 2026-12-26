@@ -23,6 +23,14 @@ export type ColorThemeSetting = ColorThemeId;
 /** How agent terminal commands are approved: ask for everything, safe-list
  * auto-runs (default), or run everything except hard-blocked commands. */
 export type AutoRunModeSetting = "ask" | "auto" | "always";
+/** Amount of detail in agent progress updates and final replies. */
+export type ResponseDetailSetting = "concise" | "balanced" | "detailed";
+
+export function normalizeResponseDetail(value: unknown): ResponseDetailSetting {
+    return value === "concise" || value === "detailed" || value === "balanced"
+        ? value
+        : "balanced";
+}
 
 export interface McpServerConfig {
     id: string;
@@ -156,6 +164,12 @@ export interface ShapeSettings {
         shellAutomation: boolean;
         /** When a background command finishes, continue the same chat. Off by default. */
         resumeExistingTurn: boolean;
+        /** Optional tool group ids the agent must not use. */
+        disabledTools: string[];
+        /** After the agent says it is done, send one check before the chat stops. */
+        confirmDoneEnabled: boolean;
+        /** Detail level for progress updates and final replies. */
+        responseDetail: ResponseDetailSetting;
     };
     files: {
         exclude: string;
@@ -337,6 +351,9 @@ export const DEFAULT_SETTINGS: ShapeSettings = {
         computerUse: true,
         shellAutomation: true,
         resumeExistingTurn: false,
+        disabledTools: [],
+        confirmDoneEnabled: false,
+        responseDetail: "balanced",
     },
     files: {
         exclude: "**/node_modules,**/.git,**/dist,**/build,**/.next",
@@ -463,6 +480,14 @@ function mergeAiSettings(
         ?? base?.pluginApprovalDefault
         ?? DEFAULT_SETTINGS.ai.pluginApprovalDefault;
     merged.workflows = patch?.workflows ?? base?.workflows ?? DEFAULT_SETTINGS.ai.workflows;
+    merged.responseDetail = normalizeResponseDetail(
+        patch?.responseDetail ?? base?.responseDetail ?? DEFAULT_SETTINGS.ai.responseDetail,
+    );
+    merged.disabledTools = Array.isArray(patch?.disabledTools)
+        ? patch.disabledTools
+        : Array.isArray(base?.disabledTools)
+          ? base.disabledTools
+          : DEFAULT_SETTINGS.ai.disabledTools;
     merged.subagentModels = Array.isArray(patch?.subagentModels)
         ? patch.subagentModels
         : Array.isArray(base?.subagentModels)
@@ -707,6 +732,7 @@ export async function initSettings(): Promise<void> {
         });
         commands.updateTurnPolicy({
             resumeExistingTurn: currentSettings.ai.resumeExistingTurn,
+            responseDetail: currentSettings.ai.responseDetail,
         }).catch(() => {
             /* desktop bridge may not be ready yet */
         });

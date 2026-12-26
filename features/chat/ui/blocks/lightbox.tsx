@@ -1,8 +1,7 @@
 "use client";
 
-import { Add20Regular } from "@fluentui/react-icons/headless/svg/add";
-import { Dismiss20Regular } from "@fluentui/react-icons/headless/svg/dismiss";
-import { Subtract20Regular } from "@fluentui/react-icons/headless/svg/subtract";
+import { Plus, CloseSmall, Minus } from "@coolicons/react";
+
 import * as Lightbox from "@ramka/react/lightbox";
 import React from "react";
 import { Icon } from "@/components/ui/icon";
@@ -197,14 +196,14 @@ export function MediaLightbox({
                     >
                         <div className="inline-flex items-stretch overflow-hidden rounded-full border border-white/25 bg-neutral-900/45 backdrop-blur-[40px]">
                             <Lightbox.ZoomOut aria-label="Zoom out" className={cn(controlClass, "rounded-none border-0 bg-transparent shadow-none")}>
-                                <Icon icon={Subtract20Regular} />
+                                <Icon icon={Minus} />
                             </Lightbox.ZoomOut>
                             <Lightbox.ZoomIn aria-label="Zoom in" className={cn(controlClass, "rounded-none border-0 bg-transparent shadow-none")}>
-                                <Icon icon={Add20Regular} />
+                                <Icon icon={Plus} />
                             </Lightbox.ZoomIn>
                         </div>
                         <Lightbox.Close aria-label="Close" className={controlClass}>
-                            <Icon icon={Dismiss20Regular} />
+                            <Icon icon={CloseSmall} />
                         </Lightbox.Close>
                     </div>
 

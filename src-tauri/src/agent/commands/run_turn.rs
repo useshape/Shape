@@ -94,7 +94,93 @@ fn has_finish_summary(calls: &[streaming::ToolCall]) -> bool {
 fn needs_visible_reply(existing: &str, content: &str) -> bool {
     let reply = streaming::chat_text_for_response(content, false);
     (reply.is_empty() || is_redundant_coda(existing, &reply))
-        && super::messages::compact_talk_history(existing).trim().is_empty()
+        && policy::strip_tool_markup(&super::messages::compact_talk_history(existing))
+            .trim()
+            .is_empty()
+}
+
+fn helper_titles(content: &str) -> Vec<String> {
+    let mut titles = Vec::new();
+    let mut rest = content;
+    while let Some(start) = rest.find("<subagent_ref") {
+        let tag = &rest[start..];
+        let end = tag.find("/>").unwrap_or(tag.len());
+        let tag = &tag[..end];
+        if let Some(at) = tag.find("agent=\"") {
+            let value = &tag[at + 7..];
+            if let Some(close) = value.find('"') {
+                let title = streaming::clip_status_line(&value[..close]);
+                if !title.is_empty() && !titles.iter().any(|seen| seen == &title) {
+                    titles.push(title);
+                }
+            }
+        }
+        rest = &rest[start + 13..];
+    }
+    titles
+}
+
+fn waiting_reminder(content: &str) -> String {
+    let titles = helper_titles(content);
+    match titles.as_slice() {
+        [title] => format!("Waiting for {title}."),
+        [] => "Waiting for the helper.".to_string(),
+        _ => "Waiting for the helpers.".to_string(),
+    }
+}
+
+fn remind_helpers_running(
+    config: &AgentTurnConfig<'_>,
+    conversation_id: &Option<String>,
+    final_full_response: &mut String,
+    reminded: &mut bool,
+) {
+    let Some(id) = conversation_id.as_deref() else {
+        return;
+    };
+    if *reminded || !crate::agent::subagents::has_children(id) {
+        return;
+    }
+    let line = waiting_reminder(final_full_response);
+    if !final_full_response.contains(&line) {
+        let chunk = format!("\n\n{line}\n");
+        final_full_response.push_str(&chunk);
+        emit_turn_chat_token(config, chunk.clone());
+        track_stream_chunk(config, &chunk, None);
+    }
+    *reminded = true;
+    emit_waiting_status(config, id, &line);
+}
+
+fn emit_waiting_status(config: &AgentTurnConfig<'_>, conversation_id: &str, line: &str) {
+    streaming::emit_chat_status(
+        config.app_handle,
+        json!({
+            "phase": "model",
+            "label": "Waiting for the helper",
+            "statusText": line,
+            "conversationId": conversation_id,
+        }),
+    );
+}
+
+/// Keep the parent turn alive while helpers run, and tell the user it is waiting.
+async fn hold_for_helpers(
+    config: &AgentTurnConfig<'_>,
+    conversation_id: &Option<String>,
+    final_full_response: &mut String,
+    reminded: &mut bool,
+) -> bool {
+    let Some(id) = conversation_id
+        .as_deref()
+        .filter(|id| crate::agent::parent_resume::needs_attention(id))
+    else {
+        return false;
+    };
+    remind_helpers_running(config, conversation_id, final_full_response, reminded);
+    emit_waiting_status(config, id, &waiting_reminder(final_full_response));
+    crate::agent::parent_resume::wait_for_update(id, &config.cancel).await;
+    !config.cancel.is_cancelled()
 }
 
 fn emit_turn_chat_token(config: &AgentTurnConfig<'_>, chunk: impl Into<String>) {
@@ -191,8 +277,14 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
     let mut denied_paths: HashSet<String> = HashSet::new();
     let mut call_counts: HashMap<String, usize> = HashMap::new();
     let mut missing_reply_nudged = false;
+    let mut helper_wait_reminded = false;
     let mut verification_due = false;
     let mut verification_requested = false;
+    let mut confirm_done_requested = false;
+    let confirm_done = config
+        .agent_state
+        .turn_policy_for(config.proxy_ctx.conversation_id.as_deref())
+        .confirm_done;
     let mut edited_files: Vec<String> = Vec::new();
     let mut last_failure = String::new();
     let request = request_text(config.api_messages);
@@ -253,6 +345,13 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
     }
     let _ram_sampler_guard = RamSamplerGuard(ram_stop.clone());
     let mut live_tools = config.tools.to_vec();
+    crate::agent::tools::schema::strip_disabled_tools(
+        &mut live_tools,
+        &config
+            .agent_state
+            .turn_policy_for(config.proxy_ctx.conversation_id.as_deref())
+            .disabled_tools,
+    );
     let mut pack_sig = String::new();
     let mut steer_marks: Vec<(usize, String)> = Vec::new();
 
@@ -367,6 +466,11 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
                 if config.agent_state.review_adversarial_enabled() {
                     crate::agent::tools::schema::include_adversarial_review(&mut live_tools);
                 }
+                let disabled = config
+                    .agent_state
+                    .turn_policy_for(conversation_id.as_deref())
+                    .disabled_tools;
+                crate::agent::tools::schema::strip_disabled_tools(&mut live_tools, &disabled);
                 pack_sig = sig;
             }
         }
@@ -506,13 +610,18 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
 
         let ending = outcome.tool_calls.iter().all(|call| call.name == "finish");
         if ending {
-            if let Some(id) = conversation_id.as_deref().filter(|id| crate::agent::parent_resume::needs_attention(id)) {
-                streaming::emit_chat_status(
-                    config.app_handle,
-                    json!({"phase":"model", "label":"Collecting agent results", "conversationId":id}),
-                );
-                crate::agent::parent_resume::wait_for_update(id, &config.cancel).await;
+            if hold_for_helpers(
+                &config,
+                &conversation_id,
+                &mut final_full_response,
+                &mut helper_wait_reminded,
+            )
+            .await
+            {
                 continue;
+            }
+            if config.cancel.is_cancelled() {
+                break;
             }
             if verification_due && !verification_requested {
                 verification_requested = true;
@@ -520,6 +629,19 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
                     "role": "user",
                     "content": "Check the changes with relevant tests or a preview if permitted. If checks pass, announce Ready for testing and how to try it. If checks are unavailable, say what is unverified. Respect any request to skip tests."
                 }));
+                continue;
+            }
+            if confirm_done && !confirm_done_requested {
+                confirm_done_requested = true;
+                logging::note("continue: confirm the work is actually done");
+                config.api_messages.push(json!({
+                    "role": "user",
+                    "content": "You marked this turn finished. Check the original request against what actually changed. If any part is unfinished, keep working and do not call finish. If it is fully done, call finish again."
+                }));
+                streaming::emit_chat_status(
+                    config.app_handle,
+                    json!({ "phase": "model", "label": "Checking the work is done", "conversationId": conversation_id }),
+                );
                 continue;
             }
         }
@@ -583,7 +705,7 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
             }));
             streaming::emit_chat_status(
                 &config.app_handle,
-                json!({ "phase": "model", "label": "Hit output limit — retrying", "conversationId": conversation_id }),
+                json!({ "phase": "model", "label": "Hit output limit, retrying", "conversationId": conversation_id }),
             );
             continue;
         }
@@ -592,6 +714,19 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
             && needs_visible_reply(&final_full_response, &outcome.content)
         {
             if missing_reply_nudged {
+                if hold_for_helpers(
+                    &config,
+                    &conversation_id,
+                    &mut final_full_response,
+                    &mut helper_wait_reminded,
+                )
+                .await
+                {
+                    continue;
+                }
+                if config.cancel.is_cancelled() {
+                    break;
+                }
                 interrupt_error = Some("The model stopped without answering. Please try again.".into());
                 break;
             }
@@ -678,10 +813,37 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
                 final_full_response.push_str(&reply);
                 streaming::emit_stream_token(config.app_handle, &config.proxy_ctx, reply);
             }
+            if hold_for_helpers(
+                &config,
+                &conversation_id,
+                &mut final_full_response,
+                &mut helper_wait_reminded,
+            )
+            .await
+            {
+                continue;
+            }
+            if config.cancel.is_cancelled() {
+                break;
+            }
+            if confirm_done && !confirm_done_requested {
+                confirm_done_requested = true;
+                logging::note("continue: confirm the work is actually done");
+                config.api_messages.push(json!({
+                    "role": "user",
+                    "content": "You stopped without confirming the work is done. Check the original request against what actually changed. If any part is unfinished, keep working. If it is fully done, say so and call finish."
+                }));
+                streaming::emit_chat_status(
+                    config.app_handle,
+                    json!({ "phase": "model", "label": "Checking the work is done", "conversationId": conversation_id }),
+                );
+                continue;
+            }
             logging::note("stop: model returned text and no tool call");
             break;
         }
 
+        let status_text = streaming::status_narration(&outcome.content);
         let tool_calls = outcome.tool_calls;
 
         // OpenCode: a length-capped step must not run truncated tool JSON.
@@ -712,6 +874,17 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
                 }
                 continue;
             }
+        }
+
+        if let Some(status_text) = status_text {
+            streaming::emit_chat_status(
+                config.app_handle,
+                json!({
+                    "phase": "tool",
+                    "statusText": status_text,
+                    "conversationId": conversation_id,
+                }),
+            );
         }
 
         // Independent reads have no ordering dependencies with each other, so
@@ -1182,7 +1355,28 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
             wave_at += 1;
         }
 
+        remind_helpers_running(
+            &config,
+            &conversation_id,
+            &mut final_full_response,
+            &mut helper_wait_reminded,
+        );
+
         if finished_signal.is_some() {
+            if hold_for_helpers(
+                &config,
+                &conversation_id,
+                &mut final_full_response,
+                &mut helper_wait_reminded,
+            )
+            .await
+            {
+                finished_signal = None;
+                continue;
+            }
+            if config.cancel.is_cancelled() {
+                break;
+            }
             break;
         }
 
@@ -1194,6 +1388,20 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
             consecutive_readonly_rounds += 1;
             let hard_stop = readonly_hard_stop_after(config.mode);
             if consecutive_readonly_rounds >= hard_stop {
+                if hold_for_helpers(
+                    &config,
+                    &conversation_id,
+                    &mut final_full_response,
+                    &mut helper_wait_reminded,
+                )
+                .await
+                {
+                    consecutive_readonly_rounds = 0;
+                    continue;
+                }
+                if config.cancel.is_cancelled() {
+                    break;
+                }
                 logging::note(&format!(
                     "stop: {consecutive_readonly_rounds} read-only rounds in a row"
                 ));
@@ -1341,7 +1549,7 @@ mod file_cache_tests {
             Err(StreamDrop::KeepPartial)
         ));
         let quiet = provider_retry(true, 0, 0, false, 1, false, "empty response, no tool call").unwrap();
-        assert_eq!(quiet.label, "Model didn't respond — retrying");
+        assert_eq!(quiet.label, "Model didn't respond, retrying");
     }
 }
 

@@ -1,7 +1,7 @@
 "use client";
 
-import { Delete20Filled } from "@fluentui/react-icons/headless/svg/delete";
-import { History20Regular } from "@fluentui/react-icons/headless/svg/history";
+import { Trash, History } from "@coolicons/react";
+
 
 
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -127,7 +127,7 @@ export function ChatHistoryMenu({
             </Button>
         ) : (
             <SidebarPanelActionButton aria-label={tooltip}>
-                <Icon icon={History20Regular} />
+                <Icon icon={History} />
             </SidebarPanelActionButton>
         );
 
@@ -187,7 +187,7 @@ export function ChatHistoryMenu({
                                             void handleDelete(conversation.id);
                                         }}
                                     >
-                                        <Icon icon={Delete20Filled} />
+                                        <Icon icon={Trash} />
                                     </button>
                                 </DropdownMenuItem>
                             );

@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useEffect, useMemo } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { ArrowDown, CloseSmall } from "@coolicons/react";
 import { cn } from "@/lib/utils";
 import { useChatSession } from "../lib/use-chat-session";
 import { groupChatMessages } from "../lib/chat-session-utils";
@@ -12,7 +13,7 @@ import { ChatErrorDialog } from "./blocks/error";
 import { ChatEmptyState } from "./shell/empty";
 import { SphereOrbit } from "./shell/sphere-orbit";
 import { isTalkWorkspace, useWorkspaceMode } from "@/lib/ui/workspace-mode";
-import { parseMessageContent } from "./md/renderer";
+import { parseMessageForChat, type Chunk } from "./md/renderer";
 import type { ComposerTaskItem } from "./composer/activity";
 import { ChatHistoryStepper, useChatTurnActive } from "./shell/history-stepper";
 import { useSyncChatGenerating } from "../lib/generating-chats";
@@ -41,41 +42,49 @@ function stickyPromptText(content: string): string {
 import { ChatSnapshots } from "../lib/snapshots";
 import { commands, type ChatMessage } from "@/lib/backend";
 import { publishReview } from "@/features/agent/workspace/review-store";
-import { EditedFilesCard } from "./composer/edits";
+import { EditedFilesCard, type PendingEdit } from "./composer/edits";
 
 const KeptThread = React.memo(function KeptThread({
     messages,
     isLoading,
     activityLabel,
+    statusText,
     messagesEndRef,
     handlers,
     surface,
     talkMark,
     talkName,
     conversationId,
+    pendingEdits,
 }: {
     messages: ChatMessage[];
     isLoading: boolean;
     activityLabel: string | null;
+    statusText: string | null;
     messagesEndRef: React.RefObject<HTMLDivElement | null>;
     handlers: React.RefObject<{
         redo: (index: number) => void;
         restore: (index: number) => void;
         fork?: (index: number) => void;
         resolved: (file: string, replacement?: string) => boolean;
+        rejectAllEdits?: () => void;
+        acceptAllEdits?: () => void;
     }>;
     surface: "code" | "talk";
     talkMark: { shape: "circle" | "square" | "triangle" | "cloud"; color: string } | null;
     talkName: string;
     conversationId?: string | null;
+    pendingEdits?: PendingEdit[];
 }) {
     const groups = useMemo(() => groupChatMessages(messages), [messages]);
+    const edits = pendingEdits ?? [];
     return (
         <ChatMessageList
             messageGroups={groups}
             messages={messages}
             isLoading={isLoading}
             activityLabel={activityLabel}
+            statusText={statusText}
             messagesEndRef={messagesEndRef}
             onRedo={(index) => handlers.current.redo(index)}
             onRestore={(index) => handlers.current.restore(index)}
@@ -85,9 +94,18 @@ const KeptThread = React.memo(function KeptThread({
             talkMark={talkMark}
             talkName={talkName}
             conversationId={conversationId}
+            footer={
+                edits.length > 0 ? (
+                    <EditedFilesCard
+                        edits={edits}
+                        onRejectAll={() => handlers.current.rejectAllEdits?.()}
+                        onAcceptAll={() => handlers.current.acceptAllEdits?.()}
+                    />
+                ) : null
+            }
         />
     );
-}, (prev, next) => prev.messages === next.messages && prev.isLoading === next.isLoading && prev.activityLabel === next.activityLabel && prev.conversationId === next.conversationId);
+}, (prev, next) => prev.messages === next.messages && prev.isLoading === next.isLoading && prev.activityLabel === next.activityLabel && prev.statusText === next.statusText && prev.conversationId === next.conversationId && prev.pendingEdits === next.pendingEdits);
 
 export default function Chat({
     className,
@@ -180,11 +198,11 @@ export default function Chat({
     useSyncChatGenerating(session.conversationId ?? session.activeChatTabId, session.isLoading);
 
     const taskItems = useMemo((): ComposerTaskItem[] => {
-        let todos: ReturnType<typeof parseMessageContent>[number] | undefined;
+        let todos: Chunk | undefined;
         for (let i = session.messages.length - 1; i >= 0; i--) {
             const message = session.messages[i];
             if (message?.role !== "assistant") continue;
-            const block = parseMessageContent(message.content).find((chunk) => chunk.type === "todos" && chunk.todos?.length);
+            const block = parseMessageForChat(message).find((chunk) => chunk.type === "todos" && chunk.todos?.length);
             if (block) {
                 todos = block;
                 break;
@@ -205,11 +223,11 @@ export default function Chat({
     }, [session.messages, session.isLoading]);
 
     const panelTodos = useMemo(() => {
-        let block: ReturnType<typeof parseMessageContent>[number] | undefined;
+        let block: Chunk | undefined;
         for (let i = session.messages.length - 1; i >= 0; i--) {
             const message = session.messages[i];
             if (message?.role !== "assistant") continue;
-            const found = parseMessageContent(message.content).find((chunk) => chunk.type === "todos" && chunk.todos?.length);
+            const found = parseMessageForChat(message).find((chunk) => chunk.type === "todos" && chunk.todos?.length);
             if (found) {
                 block = found;
                 break;
@@ -359,6 +377,34 @@ export default function Chat({
 
     const isEmpty = session.messages.length === 0 && !session.historyLoading;
     const emptyStage = isEmpty && !embedded && !talk;
+    const seenMessageCount = useRef(session.messages.length);
+    const [newBelow, setNewBelow] = useState(0);
+    const [hideNewBelow, setHideNewBelow] = useState(false);
+
+    useEffect(() => {
+        if (!session.scrolledFromBottom) {
+            seenMessageCount.current = session.messages.length;
+            setNewBelow(0);
+            setHideNewBelow(false);
+            return;
+        }
+        const added = session.messages.length - seenMessageCount.current;
+        if (added > 0) {
+            setNewBelow((count) => count + added);
+            setHideNewBelow(false);
+        } else if (session.isLoading) {
+            setNewBelow((count) => (count > 0 ? count : 1));
+        }
+        seenMessageCount.current = session.messages.length;
+    }, [session.messages.length, session.scrolledFromBottom, session.isLoading]);
+
+    const jumpToLatest = () => {
+        const el = session.scrollContainerRef.current;
+        if (el) el.scrollTop = el.scrollHeight;
+        seenMessageCount.current = session.messages.length;
+        setNewBelow(0);
+        setHideNewBelow(false);
+    };
     const emptyStageRef = React.useRef<HTMLDivElement>(null);
     const emptyStackRef = React.useRef<HTMLDivElement>(null);
     const [emptyTop, setEmptyTop] = React.useState(0);
@@ -408,12 +454,16 @@ export default function Chat({
         restore: session.handleRestore,
         fork: session.handleFork,
         resolved: session.isEditResolved,
+        rejectAllEdits: () => void session.handleRejectAll(),
+        acceptAllEdits: () => void session.handleAcceptAll(),
     });
     threadHandlers.current = {
         redo: session.handleRedo,
         restore: session.handleRestore,
         fork: session.handleFork,
         resolved: session.isEditResolved,
+        rejectAllEdits: () => void session.handleRejectAll(),
+        acceptAllEdits: () => void session.handleAcceptAll(),
     };
     const activeKey = parentChatId || "__draft__";
     if (session.messages.length > 0 && !session.historyLoading) {
@@ -539,20 +589,15 @@ export default function Chat({
                                         messages={slotMessages}
                                         isLoading={live && session.isLoading}
                                         activityLabel={live ? session.activityLabel : null}
+                                        statusText={live ? session.statusText : null}
                                         messagesEndRef={live ? session.messagesEndRef : dormantEnd}
                                         handlers={threadHandlers}
                                         surface={talk ? "talk" : "code"}
                                         talkMark={talkMark}
                                         talkName={talkName}
                                         conversationId={id}
+                                        pendingEdits={live && !talk ? session.pendingEdits : undefined}
                                     />
-                                    {live && !talk && session.pendingEdits.length > 0 ? (
-                                        <EditedFilesCard
-                                            edits={session.pendingEdits}
-                                            onRejectAll={() => void session.handleRejectAll()}
-                                            onAcceptAll={() => void session.handleAcceptAll()}
-                                        />
-                                    ) : null}
                                     </>
                                 )}
                             </div>
@@ -607,6 +652,28 @@ export default function Chat({
                             className="pointer-events-none absolute inset-x-0 bottom-full h-20 bg-linear-to-t from-panel to-transparent"
                             aria-hidden
                         />
+                        {session.scrolledFromBottom && newBelow > 0 && !hideNewBelow ? (
+                            <div className="pointer-events-none absolute inset-x-0 bottom-full z-30 mb-3 flex justify-center">
+                                <div className="pointer-events-auto inline-flex items-center gap-1 rounded-full border border-border/60 bg-panel px-2 py-1 text-sm text-[#7eb6ff] shadow-sm">
+                                    <button
+                                        type="button"
+                                        className="inline-flex items-center gap-1.5 px-1.5 py-0.5"
+                                        onClick={jumpToLatest}
+                                    >
+                                        <ArrowDown size={14} />
+                                        {newBelow} New Message{newBelow === 1 ? "" : "s"}
+                                    </button>
+                                    <button
+                                        type="button"
+                                        aria-label="Dismiss new messages"
+                                        className="flex size-6 items-center justify-center rounded-full text-text-muted hover:text-text-primary"
+                                        onClick={() => setHideNewBelow(true)}
+                                    >
+                                        <CloseSmall size={14} />
+                                    </button>
+                                </div>
+                            </div>
+                        ) : null}
                         {composer}
                     </div>
                 </div>

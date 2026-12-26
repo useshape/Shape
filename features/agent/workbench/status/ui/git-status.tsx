@@ -1,6 +1,7 @@
 "use client";
 
-import { Branch20Regular } from "@fluentui/react-icons/headless/svg/branch";
+import { GitBranch } from "@coolicons/react";
+
 
 
 import { Icon } from "@/components/ui/icon";
@@ -24,7 +25,7 @@ export function GitStatusButton() {
                     window.dispatchEvent(new CustomEvent("shape-set-active-tab", { detail: "source" }))
                 }
             >
-                <Icon icon={Branch20Regular} className="shrink-0" />
+                <Icon icon={GitBranch} className="shrink-0" />
                 {branch ? <span className="font-medium">{branch}</span> : null}
             </Button>
         </Tooltip>

@@ -1,13 +1,7 @@
 "use client";
 
-import { ChevronDown20Regular } from "@fluentui/react-icons/headless/svg/chevron-down";
-import { Link20Regular } from "@fluentui/react-icons/headless/svg/link";
-import { TaskListSquareLtr20Regular } from "@fluentui/react-icons/headless/svg/task-list-square-ltr";
-import { TextBold20Regular } from "@fluentui/react-icons/headless/svg/text-bold";
-import { TextItalic20Regular } from "@fluentui/react-icons/headless/svg/text-italic";
-import { TextNumberListLtr20Regular } from "@fluentui/react-icons/headless/svg/text-number-list-ltr";
-import { TextStrikethrough20Regular } from "@fluentui/react-icons/headless/svg/text-strikethrough";
-import { TextUnderline20Regular } from "@fluentui/react-icons/headless/svg/text-underline";
+import { ChevronDown, Link, ListCheck, Bold, Italic, ListOrdered, Strikethrough, Underline } from "@coolicons/react";
+
 
 
 
@@ -527,7 +521,7 @@ function FormatBar({
                 <DropdownMenuTrigger asChild>
                     <Button type="button" variant="ghost" size="sm" className="h-7 gap-1 px-2 font-normal">
                         Text
-                        <Icon icon={ChevronDown20Regular} className="text-text-muted" />
+                        <Icon icon={ChevronDown} className="text-text-muted" />
                     </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="start" className="min-w-36">
@@ -538,24 +532,24 @@ function FormatBar({
                 </DropdownMenuContent>
             </DropdownMenu>
             <span className="mx-0.5 h-4 w-px bg-border-subtle" />
-            <Mark icon={TextBold20Regular} label="Bold" onClick={() => onFormat("**")} />
-            <Mark icon={TextItalic20Regular} label="Italic" onClick={() => onFormat("*")} />
-            <Mark icon={TextUnderline20Regular} label="Underline" onClick={() => onFormat("<u>", "</u>")} />
-            <Mark icon={TextStrikethrough20Regular} label="Strikethrough" onClick={() => onFormat("~~")} />
+            <Mark icon={Bold} label="Bold" onClick={() => onFormat("**")} />
+            <Mark icon={Italic} label="Italic" onClick={() => onFormat("*")} />
+            <Mark icon={Underline} label="Underline" onClick={() => onFormat("<u>", "</u>")} />
+            <Mark icon={Strikethrough} label="Strikethrough" onClick={() => onFormat("~~")} />
             <span className="mx-0.5 h-4 w-px bg-border-subtle" />
             <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                     <Button type="button" variant="ghost" size="icon" className="size-7" aria-label="List">
-                        <Icon icon={TextNumberListLtr20Regular} />
+                        <Icon icon={ListOrdered} />
                     </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="start" className="min-w-40">
                     <DropdownMenuItem onClick={() => onList("- ")}>
-                        <Icon icon={TaskListSquareLtr20Regular} />
+                        <Icon icon={ListCheck} />
                         Bulleted list
                     </DropdownMenuItem>
                     <DropdownMenuItem onClick={() => onList("1. ")}>
-                        <Icon icon={TextNumberListLtr20Regular} />
+                        <Icon icon={ListOrdered} />
                         Numbered list
                     </DropdownMenuItem>
                 </DropdownMenuContent>
@@ -582,7 +576,7 @@ function FormatBar({
                     </div>
                 </DropdownMenuContent>
             </DropdownMenu>
-            <Mark icon={Link20Regular} label="Link" onClick={onLink} />
+            <Mark icon={Link} label="Link" onClick={onLink} />
         </div>
     );
 }

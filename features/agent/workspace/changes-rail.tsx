@@ -1,17 +1,15 @@
 "use client";
 
+import { ChevronDown, ChevronRight } from "@coolicons/react";
+
 import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import dynamic from "next/dynamic";
-import { ChevronDown20Regular } from "@fluentui/react-icons/headless/svg/chevron-down";
-import { ChevronRight20Regular } from "@fluentui/react-icons/headless/svg/chevron-right";
 import { Icon } from "@/components/ui/icon";
 import { FileIcon } from "@/components/ui/file-icon";
-import { Checkmark } from "@/components/ui/checkmark";
 import { countChangedLines } from "@/lib/ui/diff-count";
 import { commands, type GitFileParams } from "@/lib/backend";
 import type { ReviewEdit } from "./review-store";
 import { discoverGitRepos, pickDefaultRepo } from "@/lib/git/repos";
-import { notify } from "@/features/notifications";
 import { getReviewSnapshot, subscribeReview } from "./review-store";
 
 const ChangeDiff = dynamic(
@@ -135,29 +133,6 @@ export function ChangesRail({ projectPath }: { projectPath: string }) {
         };
     }, [openKey, repo, files]);
 
-    const toggleStage = async (row: (typeof rows)[number]) => {
-        if (!repo || !row.file) return;
-        const path = row.file.path;
-        const nextStaged = !row.staged;
-        setFiles((current) =>
-            current.map((file) =>
-                file.path === path && file.staged === row.staged ? { ...file, staged: nextStaged } : file,
-            ),
-        );
-        try {
-            if (row.staged) await commands.gitUnstage(repo, path);
-            else await commands.gitStage(repo, path);
-            window.dispatchEvent(new Event("shape-git-refresh"));
-        } catch (err) {
-            setFiles((current) =>
-                current.map((file) =>
-                    file.path === path && file.staged === nextStaged ? { ...file, staged: row.staged } : file,
-                ),
-            );
-            notify.gitError(err);
-        }
-    };
-
     return (
         <div className="flex h-full min-h-0 flex-col bg-panel">
             <div className="flex shrink-0 items-center gap-2 px-3 py-2">
@@ -202,18 +177,13 @@ export function ChangesRail({ projectPath }: { projectPath: string }) {
                         return (
                             <section key={key}>
                                 <div className="flex w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-sm hover:bg-panel-hover">
-                                    <Checkmark
-                                        checked={row.staged}
-                                        disabled={!row.file}
-                                        onCheckedChange={() => void toggleStage(row)}
-                                    />
                                     <button
                                         type="button"
                                         className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
                                         onClick={() => setOpenKey((current) => (current === key ? null : key))}
                                     >
                                         <Icon
-                                            icon={open ? ChevronDown20Regular : ChevronRight20Regular}
+                                            icon={open ? ChevronDown : ChevronRight}
                                             className="icon-sm shrink-0 text-text-muted"
                                         />
                                         <FileIcon name={name} className="size-4 shrink-0" />

@@ -127,6 +127,7 @@ pub(super) async fn run() -> Result<(), String> {
         case("http_request", json!({"url": "http://127.0.0.1:1/"}), "Request failed"),
         case("analyze_trace", json!({"text": "ValueError: bad input\nTraceback (most recent call last):\n  File \"app.py\", line 3, in <module>\nValueError: bad input"}), "ValueError"),
         case("inspect_archive", json!({"path": "sample.zip"}), "hello.txt"),
+        case("extract_archive", json!({"path": "sample.zip", "dest": "unpacked"}), "Extracted 1 files"),
         case("inspect_font", json!({"path": "notes.txt"}), "ERROR"),
         case("decide", json!({}), "ERROR"),
         case("check_done", json!({"claim": "the file was edited", "evidence": "done"}), "FAIL"),
@@ -242,6 +243,12 @@ pub(super) async fn run() -> Result<(), String> {
                 item.name, item.needle, outcome.tool_result
             ));
         }
+    }
+
+    let extracted = fs::read_to_string(root.join("unpacked/hello.txt"))
+        .map_err(|err| format!("extract_archive did not write its file: {err}"))?;
+    if extracted != "hello from zip" {
+        return Err(format!("extract_archive wrote unexpected content: {extracted}"));
     }
 
     let mut schema = BTreeSet::new();

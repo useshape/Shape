@@ -1,7 +1,7 @@
 "use client";
 
-import { Dismiss20Regular } from "@fluentui/react-icons/headless/svg/dismiss";
-import { Settings20Regular } from "@fluentui/react-icons/headless/svg/settings";
+import { CloseSmall, Settings } from "@coolicons/react";
+
 
 
 
@@ -136,7 +136,7 @@ export function PromoCardHost() {
                         size="icon"
                         className="absolute text-text-foreground right-2.5 top-2.5"
                     >
-                        <Icon icon={Dismiss20Regular} />
+                        <Icon icon={CloseSmall} />
                     </Button>
                 </div>
                 <div className="p-3">

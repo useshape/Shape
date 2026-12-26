@@ -23,14 +23,27 @@ import { BrowseChatCard } from '../blocks/browse-frame';
 import { GeneratingMediaFrame } from '../blocks/border-glow';
 import { PlaceMap, ShownImages } from '../blocks/place-map';
 import { InsightCard } from '../blocks/chart';
-import { parseQuestionsPayload, QuestionsCard, type AgentQuestion, type QuestionAnswers } from '../blocks/questions';
+import { parseQuestionsPayload } from '../blocks/questions';
 import { hostnameOf } from '@/lib/ui/favicon';
 
 import { hostnameFromUrl, parseCardJson, decodeXml, dedupeTerminalChunks } from "./renderer-chunk";
 import type { Chunk } from "./renderer-chunk";
 
+type ChatMessageContent = { content: string };
+const parsedByChatMessage = new WeakMap<ChatMessageContent, { content: string; chunks: Chunk[] }>();
+
+/** Reuse parsed chunks for unchanged transcript messages across chat consumers. */
+export function parseMessageForChat(message: ChatMessageContent): Chunk[] {
+    const cached = parsedByChatMessage.get(message);
+    if (cached?.content === message.content) return cached.chunks;
+
+    const chunks = parseMessageContent(message.content);
+    parsedByChatMessage.set(message, { content: message.content, chunks });
+    return chunks;
+}
+
 export function parseMessageContent(text: string): Chunk[] {
-    text = stripLeakedToolCode(text);
+    text = stripLeakedToolCode(text.replace(/<turn_stopped\s*\/>/gi, ""));
     // Older transcripts may have saved the model's outer result wrapper.
     const prose = (raw: string) => stripOrphanThinkTags(raw)
         .replace(/^\s*<result>([\s\S]*?)<\/result>\s*$/i, "$1");

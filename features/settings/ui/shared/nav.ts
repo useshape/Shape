@@ -1,20 +1,7 @@
 "use client";
 
-import { Alert20Regular } from "@fluentui/react-icons/headless/svg/alert";
-import { AppsAddIn24Regular } from "@fluentui/react-icons/headless/svg/apps-add-in";
-import { PlugConnected24Regular } from "@fluentui/react-icons/headless/svg/plug-connected";
-import { ArrowDownload20Regular } from "@fluentui/react-icons/headless/svg/arrow-download";
-import { DataUsage20Regular } from "@fluentui/react-icons/headless/svg/data-usage";
-import { BranchFork20Regular } from "@fluentui/react-icons/headless/svg/branch-fork";
-import { Bug20Regular } from "@fluentui/react-icons/headless/svg/bug";
-import { AgentsPerson24Regular } from "@fluentui/react-icons/headless/svg/agents-person";
-import { PersonChat24Regular } from "@fluentui/react-icons/headless/svg/person-chat";
-import { BranchCompare24Regular } from "@fluentui/react-icons/headless/svg/branch-compare";
-import { Settings24Regular } from "@fluentui/react-icons/headless/svg/settings";
-import { Settings20Regular } from "@fluentui/react-icons/headless/svg/settings";
-import { Shield20Regular } from "@fluentui/react-icons/headless/svg/shield";
-import { Sparkle24Regular } from "@fluentui/react-icons/headless/svg/sparkle";
-import { WindowConsole20Regular } from "@fluentui/react-icons/headless/svg/window-console";
+import { Bell, Blocks, Plug, Download, ChartBarVertical, GitBranch, Bug, Agent, Chat, GitCompare, Settings, Shield, Sparkle, Terminal } from "@coolicons/react";
+
 import type { IconGlyph } from "@/components/ui/icon";
 
 export type SettingsNavLeaf = {
@@ -42,38 +29,38 @@ export const SETTINGS_NAV: SettingsNavGroup[] = [
         id: "account",
         label: "You",
         children: [
-            { id: "account-profile", label: "Profile", icon: Settings24Regular, targetId: "settings-account" },
-            { id: "account-usage", label: "Usage", icon: DataUsage20Regular, targetId: "settings-usage" },
+            { id: "account-profile", label: "Profile", icon: Settings, targetId: "settings-account" },
+            { id: "account-usage", label: "Usage", icon: ChartBarVertical, targetId: "settings-usage" },
         ],
     },
     {
         id: "agents",
         label: "Agents",
         children: [
-            { id: "ai-models", label: "Models", icon: AgentsPerson24Regular, targetId: "settings-ai-models" },
-            { id: "ai-subagents", label: "Subagents", icon: PersonChat24Regular, targetId: "settings-ai-subagents" },
-            { id: "ai-agent", label: "Agent", icon: Sparkle24Regular, targetId: "settings-ai-agent" },
-            { id: "plugins", label: "Plugins", icon: AppsAddIn24Regular, targetId: "settings-ai-plugins" },
-            { id: "mcp", label: "MCP", icon: PlugConnected24Regular, targetId: "settings-mcp" },
+            { id: "ai-models", label: "Models", icon: Agent, targetId: "settings-ai-models" },
+            { id: "ai-subagents", label: "Subagents", icon: Chat, targetId: "settings-ai-subagents" },
+            { id: "ai-agent", label: "Agent", icon: Sparkle, targetId: "settings-ai-agent" },
+            { id: "plugins", label: "Plugins", icon: Blocks, targetId: "settings-ai-plugins" },
+            { id: "mcp", label: "MCP", icon: Plug, targetId: "settings-mcp" },
         ],
     },
     {
         id: "features",
         label: "Features",
         children: [
-            { id: "terminal", label: "Terminal", icon: WindowConsole20Regular, targetId: "settings-terminal" },
-            { id: "github", label: "GitHub", icon: BranchCompare24Regular, targetId: "settings-git" },
+            { id: "terminal", label: "Terminal", icon: Terminal, targetId: "settings-terminal" },
+            { id: "github", label: "GitHub", icon: GitCompare, targetId: "settings-git" },
         ],
     },
     {
         id: "application",
         label: "Application",
         children: [
-            { id: "shortcuts", label: "Keyboard shortcuts", icon: Settings20Regular, targetId: "settings-shortcuts" },
-            { id: "updates", label: "App", icon: ArrowDownload20Regular, targetId: "settings-updates" },
-            { id: "notifications", label: "Notifications", icon: Alert20Regular, targetId: "settings-notifications" },
-            { id: "privacy", label: "Data Control", icon: Shield20Regular, targetId: "settings-privacy" },
-            { id: "developer", label: "Developer", icon: Bug20Regular, targetId: "settings-developer" },
+            { id: "shortcuts", label: "Keyboard shortcuts", icon: Settings, targetId: "settings-shortcuts" },
+            { id: "updates", label: "App", icon: Download, targetId: "settings-updates" },
+            { id: "notifications", label: "Notifications", icon: Bell, targetId: "settings-notifications" },
+            { id: "privacy", label: "Data Control", icon: Shield, targetId: "settings-privacy" },
+            { id: "developer", label: "Developer", icon: Bug, targetId: "settings-developer" },
         ],
     },
 ];
@@ -108,31 +95,31 @@ export const SETTINGS_CATEGORIES: SettingsCategory[] = [
     {
         id: "account",
         label: "Account",
-        icon: Settings24Regular,
+        icon: Settings,
         keywords: ["profile", "billing", "plan", "login"],
     },
     {
         id: "agents",
         label: "Agents",
-        icon: Sparkle24Regular,
+        icon: Sparkle,
         keywords: ["ai", "models", "mcp", "plugins", "slack", "rules", "context", "workflows", "commands", "subagent", "subagents", "access", "computer", "shell", "approval"],
     },
     {
         id: "terminal",
         label: "Terminal",
-        icon: WindowConsole20Regular,
+        icon: Terminal,
         keywords: ["shell", "scrollback"],
     },
     {
         id: "git",
         label: "GitHub",
-        icon: BranchFork20Regular,
+        icon: GitBranch,
         keywords: ["source", "control", "scm", "github", "pull request", "branch"],
     },
     {
         id: "application",
         label: "Application",
-        icon: Settings20Regular,
+        icon: Settings,
         keywords: ["updates", "notifications", "privacy", "telemetry", "developer", "reset", "keyboard", "shortcuts", "keybindings"],
     },
 ];

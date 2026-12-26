@@ -1,6 +1,7 @@
 "use client";
 
-import { ArrowSync20Regular } from "@fluentui/react-icons/headless/svg/arrow-sync";
+import { Reload } from "@coolicons/react";
+
 
 
 import * as React from "react";
@@ -58,7 +59,7 @@ export const Switch = React.forwardRef<
                 )}
             >
                 {loading ? (
-                    <Icon icon={ArrowSync20Regular} className="animate-spin text-text-muted" />
+                    <Icon icon={Reload} className="animate-spin text-text-muted" />
                 ) : null}
             </SwitchPrimitives.Thumb>
         </SwitchPrimitives.Root>

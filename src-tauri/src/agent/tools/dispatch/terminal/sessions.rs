@@ -174,7 +174,7 @@ pub(in crate::agent::tools::dispatch) async fn tool_wait(args: &Value, ctx: &Too
         return ToolOutcome {
             tool_result: format!("{}\n\n{}", headline, snapshot_text),
             ui_chunk: format!(
-                "\n<status>Waited {}s for session {} — {}</status>\n",
+                "\n<status>Waited {}s for session {}, {}</status>\n",
                 waited,
                 id,
                 if finished { "finished" } else { "still running" }
@@ -205,7 +205,7 @@ pub(in crate::agent::tools::dispatch) async fn tool_wait(args: &Value, ctx: &Too
             seconds, reason
         ),
         ui_chunk: format!(
-            "\n<status>Waited {}s — {}</status>\n",
+            "\n<status>Waited {}s, {}</status>\n",
             seconds,
             escape_xml_text(reason)
         ),

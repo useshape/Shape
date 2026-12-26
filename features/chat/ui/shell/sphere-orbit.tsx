@@ -34,6 +34,9 @@ const ORBIT = {
     ],
 } as const;
 
+const ORBIT_FRAME_INTERVAL = 1000 / 24;
+const ORBIT_IDLE_TIMEOUT = 12_000;
+
 const DEFAULT_QUERIES = [
     "minimal architecture interior",
     "soft daylight landscape",
@@ -54,10 +57,6 @@ function searchWords(text: string): string {
     return words.filter((word) => !STOP_WORDS.has(word)).slice(0, 4).join(" ");
 }
 
-async function searchImages(query: string, page: number): Promise<string[]> {
-    return fetchOrbitImages(query, page);
-}
-
 type OrbitItem = { ring: number; index: number; kind: number };
 
 const ITEMS: OrbitItem[] = ORBIT.rings.flatMap((ring, ringIndex) =>
@@ -69,10 +68,9 @@ const ITEMS: OrbitItem[] = ORBIT.rings.flatMap((ring, ringIndex) =>
 );
 
 function PhotoCard({ src, pool }: { src?: string; pool: string[] }) {
-    const [current, setCurrent] = useState(src);
-    useEffect(() => {
-        setCurrent(src);
-    }, [src]);
+    const [failedCount, setFailedCount] = useState(0);
+    const candidates = src ? [src, ...pool.filter((item) => item !== src)] : [];
+    const current = candidates[failedCount];
     if (!current) return null;
     return (
         <img
@@ -80,11 +78,10 @@ function PhotoCard({ src, pool }: { src?: string; pool: string[] }) {
             alt=""
             draggable={false}
             referrerPolicy="no-referrer"
+            loading="lazy"
+            decoding="async"
             className="h-full w-full object-cover"
-            onError={() => {
-                const next = pool.find((item) => item !== current);
-                setCurrent(next);
-            }}
+            onError={() => setFailedCount((count) => count + 1)}
         />
     );
 }
@@ -111,21 +108,28 @@ export function SphereOrbit({
     const [panel, setPanel] = useState<HTMLElement | null>(null);
     const cardRefs = useRef<Array<HTMLDivElement | null>>([]);
     const [photos, setPhotos] = useState<string[]>([]);
-    const defaultQuery = useRef(DEFAULT_QUERIES[Math.floor(Math.random() * DEFAULT_QUERIES.length)] ?? DEFAULT_QUERIES[0]);
-    const defaultPage = useRef(1 + Math.floor(Math.random() * 4));
+    const defaults = useRef<{ query: string; page: number } | null>(null);
 
     useEffect(() => {
         const words = searchWords(query);
-        const search = words || defaultQuery.current;
-        const page = words ? 1 : defaultPage.current;
+        if (!words && !defaults.current) {
+            defaults.current = {
+                query: DEFAULT_QUERIES[Math.floor(Math.random() * DEFAULT_QUERIES.length)] ?? DEFAULT_QUERIES[0],
+                page: 1 + Math.floor(Math.random() * 4),
+            };
+        }
+        const search = words || defaults.current?.query || DEFAULT_QUERIES[0];
+        const page = words ? 1 : defaults.current?.page || 1;
         let cancel = false;
+        const controller = new AbortController();
         const timer = window.setTimeout(() => {
-            void searchImages(search, page).then((urls) => {
+            void fetchOrbitImages(search, page, controller.signal).then((urls) => {
                 if (!cancel && urls.length > 0) setPhotos(urls);
             }).catch(() => {});
         }, words ? 400 : 0);
         return () => {
             cancel = true;
+            controller.abort();
             window.clearTimeout(timer);
         };
     }, [query]);
@@ -145,7 +149,9 @@ export function SphereOrbit({
         const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
         let clock = 0;
         let raf = 0;
-        let last = performance.now();
+        let last = 0;
+        let idleTimer = 0;
+        let lastActivity = 0;
         let running = true;
 
         const place = (dt: number) => {
@@ -197,25 +203,78 @@ export function SphereOrbit({
         };
 
         const frame = (now: number) => {
-            if (!running) return;
-            const dt = Math.min(0.05, (now - last) / 1000);
-            last = now;
-            place(reduce ? 0 : dt);
-            if (!reduce) raf = window.requestAnimationFrame(frame);
+            raf = 0;
+            if (!running || reduce || document.hidden || !document.hasFocus()) return;
+
+            if (!last || now - last >= ORBIT_FRAME_INTERVAL) {
+                const dt = last ? Math.min(0.05, (now - last) / 1000) : 0;
+                last = now;
+                place(dt);
+            }
+            raf = window.requestAnimationFrame(frame);
         };
 
-        raf = window.requestAnimationFrame(frame);
+        const stop = () => {
+            if (raf) window.cancelAnimationFrame(raf);
+            raf = 0;
+            last = 0;
+            if (idleTimer) window.clearTimeout(idleTimer);
+            idleTimer = 0;
+        };
+
+        const start = () => {
+            if (
+                !running || reduce || document.hidden || !document.hasFocus()
+                || photos.length === 0 || raf
+            ) return;
+            last = 0;
+            raf = window.requestAnimationFrame(frame);
+        };
+
+        const onActivity = () => {
+            if (!running || document.hidden || !document.hasFocus()) return;
+            start();
+            const now = performance.now();
+            if (idleTimer && now - lastActivity < 500) return;
+            lastActivity = now;
+            if (idleTimer) window.clearTimeout(idleTimer);
+            idleTimer = window.setTimeout(stop, ORBIT_IDLE_TIMEOUT);
+        };
+
+        const onVisibilityChange = () => {
+            if (document.hidden) stop();
+            else onActivity();
+        };
+
+        if (reduce) place(0);
+        else onActivity();
+
+        window.addEventListener("focus", onActivity);
+        window.addEventListener("blur", stop);
+        window.addEventListener("pointermove", onActivity, { passive: true });
+        window.addEventListener("pointerdown", onActivity, { passive: true });
+        window.addEventListener("keydown", onActivity);
+        window.addEventListener("wheel", onActivity, { passive: true });
+        document.addEventListener("visibilitychange", onVisibilityChange);
+
         const observer = new ResizeObserver(() => {
-            if (reduce) place(0);
+            if (reduce || !raf) place(0);
         });
         observer.observe(root);
         if (holeRef.current) observer.observe(holeRef.current);
         return () => {
             running = false;
-            window.cancelAnimationFrame(raf);
+            stop();
+            window.removeEventListener("focus", onActivity);
+            window.removeEventListener("blur", stop);
+            window.removeEventListener("pointermove", onActivity);
+            window.removeEventListener("pointerdown", onActivity);
+            window.removeEventListener("keydown", onActivity);
+            window.removeEventListener("wheel", onActivity);
+            document.removeEventListener("visibilitychange", onVisibilityChange);
             observer.disconnect();
         };
-    }, [bleedTop, holeRef, panel]);
+    }, [bleedTop, holeRef, panel, photos.length]);
 
     const layer = (
         <div
@@ -224,18 +283,25 @@ export function SphereOrbit({
             style={{ perspective: "980px" }}
             aria-hidden
         >
-            {ITEMS.map((item, index) => (
-                <div
-                    key={`${item.ring}-${item.index}`}
-                    ref={(node) => {
-                        cardRefs.current[index] = node;
-                    }}
-                    className="absolute top-0 left-0 overflow-hidden rounded-none will-change-transform"
-                    style={{ width: ORBIT.cardWidth, height: ORBIT.cardHeight, opacity: 0 }}
-                >
-                    <PhotoCard src={photos.length > 0 ? photos[item.kind % photos.length] : undefined} pool={photos} />
-                </div>
-            ))}
+            {ITEMS.map((item, index) => {
+                const src = photos.length > 0 ? photos[item.kind % photos.length] : undefined;
+                return (
+                    <div
+                        key={`${item.ring}-${item.index}`}
+                        ref={(node) => {
+                            cardRefs.current[index] = node;
+                        }}
+                        className="absolute top-0 left-0 overflow-hidden rounded-none will-change-transform"
+                        style={{ width: ORBIT.cardWidth, height: ORBIT.cardHeight, opacity: 0 }}
+                    >
+                        <PhotoCard
+                            key={src ?? "empty"}
+                            src={src}
+                            pool={photos}
+                        />
+                    </div>
+                );
+            })}
         </div>
     );
 

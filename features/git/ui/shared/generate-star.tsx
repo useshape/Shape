@@ -1,6 +1,7 @@
 "use client";
 
-import { Sparkle20Filled } from "@fluentui/react-icons/headless/svg/sparkle";
+import { Sparkle } from "@coolicons/react";
+
 
 import { Icon } from "@/components/ui/icon";
 
@@ -99,7 +100,7 @@ export function GenerateStarButton({
                 )}
             >
                 <Icon
-                    icon={Sparkle20Filled}
+                    icon={Sparkle}
                     className={cn(loading && "animate-pulse")}
                 />
             </button>

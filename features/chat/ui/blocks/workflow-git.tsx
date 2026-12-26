@@ -1,8 +1,8 @@
 "use client";
 
+import { Globe, Search } from "@coolicons/react";
+
 import { FilePill } from "./workflow-actions";
-import { Globe20Filled } from "@fluentui/react-icons/headless/svg/globe";
-import { Search20Regular } from "@fluentui/react-icons/headless/svg/search";
 
 import React from "react";
 import { Icon } from "@/components/ui/icon";

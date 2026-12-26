@@ -1,6 +1,7 @@
 "use client";
 
-import { Dismiss20Regular } from "@fluentui/react-icons/headless/svg/dismiss";
+import { CloseSmall } from "@coolicons/react";
+
 
 
 import { useSyncExternalStore } from "react";
@@ -75,7 +76,7 @@ export function TitlebarUpdateButton() {
             dismissAvailableUpdate();
           }}
         >
-          <Icon icon={Dismiss20Regular} />
+          <Icon icon={CloseSmall} />
         </button>
       ) : null}
     </div>

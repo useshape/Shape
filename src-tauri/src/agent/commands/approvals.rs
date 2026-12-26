@@ -194,6 +194,7 @@ pub async fn stop_chat_message(
             if let Some((stats, model)) = stopped_menu.clone() {
                 stamp_last_assistant(&mut merged, stats, model);
             }
+            history::mark_last_assistant_stopped(&mut merged);
             if let Ok(mut hist) = state.history.lock() {
                 *hist = merged;
             }
@@ -218,6 +219,7 @@ pub async fn stop_chat_message(
             if let Some((stats, model)) = stopped_menu.clone() {
                 stamp_last_assistant(&mut hist, stats, model);
             }
+            history::mark_last_assistant_stopped(&mut hist);
             let _ = history::upsert_conversation_snapshot(&state, &path, id, &title, hist);
         }
     }
