@@ -14,7 +14,7 @@ use crate::core::ram_debug;
 
 mod policy;
 mod markup;
-use policy::{file_cache_insert, NUDGE_REASONING_ONLY, NUDGE_ASK_REASONING_ONLY, empty_length_needs_tool, readonly_hard_stop_after, DEDUPED_READONLY_TOOLS, tool_invalidates_reads, MAX_WAIT_CALLS_PER_TURN, duplicate_call_key, read_file_range_args, parse_read_result_range, duplicate_call_message, read_file_path_arg, is_access_denied_result, denied_path_retry_message, note_repeat, request_text, remember_edit, recovery_text, note_failure, StreamDrop, provider_retry, durable_user_turn, is_repeat_prose, is_redundant_coda, tool_result_looks_failed, record_usage};
+use policy::{file_cache_insert, NUDGE_REASONING_ONLY, NUDGE_ASK_REASONING_ONLY, empty_length_needs_tool, readonly_hard_stop_after, DEDUPED_READONLY_TOOLS, tool_invalidates_reads, MAX_WAIT_CALLS_PER_TURN, duplicate_call_key, read_file_range_args, parse_read_result_range, duplicate_call_message, read_file_path_arg, is_access_denied_result, denied_path_retry_message, note_repeat, request_text, remember_edit, recovery_text, note_failure, StreamDrop, provider_retry, durable_user_turn, is_repeat_prose, is_redundant_coda, tool_result_looks_failed, record_usage, todos_required, starter_todos_json};
 use markup::{is_web_lookup, prune_turn_api_history, primary_edit_target, push_tool_result, drop_prior_page_shots, inject_page_screenshot, append_persisted_think, track_stream_chunk, resolve_abs, upsert_terminal_ui_chunk};
 
 
@@ -75,6 +75,76 @@ pub struct AgentTurnOutcome {
     pub steer_marks: Vec<(usize, String)>,
 }
 
+async fn seed_task_list(
+    config: &mut AgentTurnConfig<'_>,
+    request: &str,
+    allowed_tools: &[String],
+    final_full_response: &mut String,
+) -> bool {
+    let args = starter_todos_json(request);
+    let outcome = {
+        let ctx = ToolCtx {
+            project_path: config.project_path,
+            mode: config.mode,
+            ui: crate::agent::tools::dispatch::ToolUi::Live(config.app_handle),
+            agent_state: config.agent_state,
+            client: config.client,
+            api_key: config.api_key,
+            cancel: config.cancel.clone(),
+            index_state: config.index_state,
+            mcp_state: config.mcp_state,
+            pty_state: config.pty_state,
+            turn_id: config.proxy_ctx.turn_id.clone(),
+            conversation_id: config.proxy_ctx.conversation_id.clone(),
+            sealed_project: config.sealed_project,
+            allowed_tools: Some(allowed_tools),
+        };
+        dispatch::execute_tool_safe("update_todos", &args, &ctx).await
+    };
+    if outcome.tool_result.starts_with("ERROR:") || outcome.tool_result.starts_with("BLOCKED:") {
+        logging::note("task list seed failed");
+        return false;
+    }
+    let call_id = "call_seed_todos";
+    config.api_messages.push(json!({
+        "role": "assistant",
+        "content": "",
+        "tool_calls": [{
+            "id": call_id,
+            "type": "function",
+            "function": {
+                "name": "update_todos",
+                "arguments": args,
+            }
+        }]
+    }));
+    push_tool_result(
+        config.api_messages,
+        call_id,
+        "update_todos",
+        &format!(
+            "{}\nKeep this list current as steps finish. The user did not have to ask for it.",
+            outcome.tool_result
+        ),
+    );
+    if !outcome.ui_chunk.is_empty() {
+        upsert_terminal_ui_chunk(final_full_response, &outcome.ui_chunk);
+        emit_turn_chat_token(config, outcome.ui_chunk.clone());
+        track_stream_chunk(config, &outcome.ui_chunk, None);
+    }
+    streaming::emit_chat_status(
+        config.app_handle,
+        json!({
+            "phase": "tool",
+            "label": "Setting up the tasks",
+            "statusText": "Setting up the tasks.",
+            "conversationId": config.proxy_ctx.conversation_id,
+        }),
+    );
+    logging::note("seeded a task list for this job");
+    true
+}
+
 fn tool_api_key<'a>(provider: &streaming::LlmProvider, key: &'a str, name: &str) -> &'a str {
     if name.starts_with("plugin_") && matches!(provider, streaming::LlmProvider::OpenRouter) {
         return "";
@@ -123,9 +193,9 @@ fn helper_titles(content: &str) -> Vec<String> {
 fn waiting_reminder(content: &str) -> String {
     let titles = helper_titles(content);
     match titles.as_slice() {
-        [title] => format!("Waiting for {title}."),
-        [] => "Waiting for the helper.".to_string(),
-        _ => "Waiting for the helpers.".to_string(),
+        [title] => format!("{title} is running."),
+        [] => "The helper is running.".to_string(),
+        _ => "The helpers are running.".to_string(),
     }
 }
 
@@ -157,19 +227,22 @@ fn emit_waiting_status(config: &AgentTurnConfig<'_>, conversation_id: &str, line
         config.app_handle,
         json!({
             "phase": "model",
-            "label": "Waiting for the helper",
+            "label": "Helpers running",
             "statusText": line,
             "conversationId": conversation_id,
         }),
     );
 }
 
-/// Keep the parent turn alive while helpers run, and tell the user it is waiting.
+/// Keep the parent turn alive while helpers run. The parent can keep working,
+/// wait, inspect, message, or stop them. A second attempt to end waits so
+/// helper results are not dropped.
 async fn hold_for_helpers(
-    config: &AgentTurnConfig<'_>,
+    config: &mut AgentTurnConfig<'_>,
     conversation_id: &Option<String>,
     final_full_response: &mut String,
     reminded: &mut bool,
+    nudged: &mut bool,
 ) -> bool {
     let Some(id) = conversation_id
         .as_deref()
@@ -178,7 +251,17 @@ async fn hold_for_helpers(
         return false;
     };
     remind_helpers_running(config, conversation_id, final_full_response, reminded);
-    emit_waiting_status(config, id, &waiting_reminder(final_full_response));
+    if crate::agent::parent_resume::has_pending(id) || crate::agent::subagents::has_mail(id) {
+        return true;
+    }
+    if !*nudged {
+        *nudged = true;
+        config.api_messages.push(json!({
+            "role": "user",
+            "content": "Helpers are still running. Keep working on the rest of the request, or call wait if you need a helper result before the next step. You can list_subagents, message_subagent, or stop_subagent. Do not finish until you have reviewed helper results or the remaining work does not depend on them."
+        }));
+        return !config.cancel.is_cancelled();
+    }
     crate::agent::parent_resume::wait_for_update(id, &config.cancel).await;
     !config.cancel.is_cancelled()
 }
@@ -278,16 +361,24 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
     let mut call_counts: HashMap<String, usize> = HashMap::new();
     let mut missing_reply_nudged = false;
     let mut helper_wait_reminded = false;
+    let mut helper_hold_nudged = false;
+    let mut todos_set = false;
+    let mut todos_seeded = false;
+    let mut status_format_rejected = false;
     let mut verification_due = false;
     let mut verification_requested = false;
     let mut confirm_done_requested = false;
-    let confirm_done = config
+    let turn_policy = config
         .agent_state
-        .turn_policy_for(config.proxy_ctx.conversation_id.as_deref())
-        .confirm_done;
+        .turn_policy_for(config.proxy_ctx.conversation_id.as_deref());
+    let confirm_done = turn_policy.confirm_done;
     let mut edited_files: Vec<String> = Vec::new();
     let mut last_failure = String::new();
     let request = request_text(config.api_messages);
+    let mega_cook = turn_policy.mega_cook
+        && !crate::agent::subagents::tiny_or_simple_request(&request);
+    let mut mega_cook_checks = 0usize;
+    let mut mega_cook_final = false;
     let durable = durable_user_turn(&request);
     let mut provider_retry_started: Option<std::time::Instant> = None;
     let mut provider_retry_attempts: u32 = 0;
@@ -478,6 +569,19 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
             crate::agent::tools::schema::strip_spawn_subagent(&mut live_tools);
         }
         let allowed_tool_names = crate::agent::tools::schema::listed_tool_names(&live_tools);
+        if !todos_seeded {
+            todos_seeded = true;
+            let disabled = config
+                .agent_state
+                .turn_policy_for(conversation_id.as_deref())
+                .disabled_tools;
+            let helper = crate::agent::subagents::spawn_depth(conversation_id.as_deref()) > 0;
+            if todos_required(config.mode, &request, &live_tools, &disabled, helper)
+                && seed_task_list(&mut config, &request, &allowed_tool_names, &mut final_full_response).await
+            {
+                todos_set = true;
+            }
+        }
         if crate::core::log_mode::agent_trace() {
             let schema_chars = serde_json::to_string(&live_tools)
                 .map(|s| s.chars().count())
@@ -611,10 +715,11 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
         let ending = outcome.tool_calls.iter().all(|call| call.name == "finish");
         if ending {
             if hold_for_helpers(
-                &config,
+                &mut config,
                 &conversation_id,
                 &mut final_full_response,
                 &mut helper_wait_reminded,
+                &mut helper_hold_nudged,
             )
             .await
             {
@@ -623,7 +728,7 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
             if config.cancel.is_cancelled() {
                 break;
             }
-            if verification_due && !verification_requested {
+            if (verification_due || mega_cook) && !verification_requested && loop_count > 1 {
                 verification_requested = true;
                 config.api_messages.push(json!({
                     "role": "user",
@@ -631,16 +736,33 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
                 }));
                 continue;
             }
-            if confirm_done && !confirm_done_requested {
+            if (confirm_done || mega_cook) && !confirm_done_requested {
                 confirm_done_requested = true;
                 logging::note("continue: confirm the work is actually done");
                 config.api_messages.push(json!({
                     "role": "user",
-                    "content": "You marked this turn finished. Check the original request against what actually changed. If any part is unfinished, keep working and do not call finish. If it is fully done, call finish again."
+                    "content": if mega_cook {
+                        "Mega cook: you marked this turn finished. Check the original request against what actually changed, including tests and helper results. If any part is unfinished, untested, or claimed without evidence, keep working and do not call finish. If it is fully done, call finish again."
+                    } else {
+                        "You marked this turn finished. Check the original request against what actually changed. If any part is unfinished, keep working and do not call finish. If it is fully done, call finish again."
+                    }
                 }));
                 streaming::emit_chat_status(
                     config.app_handle,
-                    json!({ "phase": "model", "label": "Checking the work is done", "conversationId": conversation_id }),
+                    json!({ "phase": "model", "label": if mega_cook { "Mega cook" } else { "Checking the work is done" }, "conversationId": conversation_id }),
+                );
+                continue;
+            }
+            if mega_cook && !mega_cook_final {
+                mega_cook_final = true;
+                logging::note("continue: mega cook final check");
+                config.api_messages.push(json!({
+                    "role": "user",
+                    "content": "Mega cook: one more pass. Run the relevant checks if you have not. If a check failed or was skipped, fix it. Use check_done with concrete evidence before you claim the work is finished."
+                }));
+                streaming::emit_chat_status(
+                    config.app_handle,
+                    json!({ "phase": "model", "label": "Mega cook", "conversationId": conversation_id }),
                 );
                 continue;
             }
@@ -715,10 +837,11 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
         {
             if missing_reply_nudged {
                 if hold_for_helpers(
-                    &config,
+                    &mut config,
                     &conversation_id,
                     &mut final_full_response,
                     &mut helper_wait_reminded,
+                    &mut helper_hold_nudged,
                 )
                 .await
                 {
@@ -814,10 +937,11 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
                 streaming::emit_stream_token(config.app_handle, &config.proxy_ctx, reply);
             }
             if hold_for_helpers(
-                &config,
+                &mut config,
                 &conversation_id,
                 &mut final_full_response,
                 &mut helper_wait_reminded,
+                &mut helper_hold_nudged,
             )
             .await
             {
@@ -826,16 +950,33 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
             if config.cancel.is_cancelled() {
                 break;
             }
-            if confirm_done && !confirm_done_requested {
+            if (confirm_done || mega_cook) && !confirm_done_requested {
                 confirm_done_requested = true;
                 logging::note("continue: confirm the work is actually done");
                 config.api_messages.push(json!({
                     "role": "user",
-                    "content": "You stopped without confirming the work is done. Check the original request against what actually changed. If any part is unfinished, keep working. If it is fully done, say so and call finish."
+                    "content": if mega_cook {
+                        "Mega cook: you stopped without confirming the work is done. Check the original request against what actually changed, including tests and helper results. If any part is unfinished, untested, or claimed without evidence, keep working. If it is fully done, say so and call finish."
+                    } else {
+                        "You stopped without confirming the work is done. Check the original request against what actually changed. If any part is unfinished, keep working. If it is fully done, say so and call finish."
+                    }
                 }));
                 streaming::emit_chat_status(
                     config.app_handle,
-                    json!({ "phase": "model", "label": "Checking the work is done", "conversationId": conversation_id }),
+                    json!({ "phase": "model", "label": if mega_cook { "Mega cook" } else { "Checking the work is done" }, "conversationId": conversation_id }),
+                );
+                continue;
+            }
+            if mega_cook && !mega_cook_final {
+                mega_cook_final = true;
+                logging::note("continue: mega cook final check");
+                config.api_messages.push(json!({
+                    "role": "user",
+                    "content": "Mega cook: one more pass. Run the relevant checks if you have not. If a check failed or was skipped, fix it. Use check_done with concrete evidence before you claim the work is finished."
+                }));
+                streaming::emit_chat_status(
+                    config.app_handle,
+                    json!({ "phase": "model", "label": "Mega cook", "conversationId": conversation_id }),
                 );
                 continue;
             }
@@ -876,7 +1017,7 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
             }
         }
 
-        if let Some(status_text) = status_text {
+        if let Some(status_text) = status_text.clone() {
             streaming::emit_chat_status(
                 config.app_handle,
                 json!({
@@ -885,6 +1026,33 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
                     "conversationId": conversation_id,
                 }),
             );
+        }
+
+        if !todos_set {
+            let disabled = config
+                .agent_state
+                .turn_policy_for(conversation_id.as_deref())
+                .disabled_tools;
+            let helper = crate::agent::subagents::spawn_depth(conversation_id.as_deref()) > 0;
+            if todos_required(config.mode, &request, &live_tools, &disabled, helper) {
+                let has_todos = tool_calls.iter().any(|call| call.name == "update_todos");
+                if !has_todos {
+                    if seed_task_list(&mut config, &request, &allowed_tool_names, &mut final_full_response).await {
+                        todos_set = true;
+                    } else {
+                        logging::note("blocked: update_todos required before other tools");
+                        for call in &tool_calls {
+                            push_tool_result(
+                                config.api_messages,
+                                &call.id,
+                                &call.name,
+                                "BLOCKED: call update_todos before any other tool. Send 3 to 5 steps, one in_progress.",
+                            );
+                        }
+                        continue;
+                    }
+                }
+            }
         }
 
         // Independent reads have no ordering dependencies with each other, so
@@ -1129,6 +1297,10 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
                 continue;
             }
 
+            if call.name == "update_todos" {
+                todos_set = true;
+            }
+
             if call.name == "wait" {
                 wait_calls += 1;
                 if wait_calls > MAX_WAIT_CALLS_PER_TURN {
@@ -1362,12 +1534,25 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
             &mut helper_wait_reminded,
         );
 
+        if !tool_calls.is_empty()
+            && status_text.is_none()
+            && !outcome.content.trim().is_empty()
+            && !status_format_rejected
+        {
+            status_format_rejected = true;
+            config.api_messages.push(json!({
+                "role": "user",
+                "content": "Progress line rejected. Required format: exactly one line, 2 to 6 words, starts with a verb, no Let me, Now, I'll, I will, Let's, or Based on. Example: Checking the sidebar layout.",
+            }));
+        }
+
         if finished_signal.is_some() {
             if hold_for_helpers(
-                &config,
+                &mut config,
                 &conversation_id,
                 &mut final_full_response,
                 &mut helper_wait_reminded,
+                &mut helper_hold_nudged,
             )
             .await
             {
@@ -1377,7 +1562,37 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
             if config.cancel.is_cancelled() {
                 break;
             }
+            if mega_cook && !mega_cook_final {
+                mega_cook_final = true;
+                finished_signal = None;
+                config.api_messages.push(json!({
+                    "role": "user",
+                    "content": "Mega cook: you called finish. Check the original request against the work, tests, and helper results. If anything is unfinished or unverified, keep working. Use check_done with concrete evidence before you finish again."
+                }));
+                streaming::emit_chat_status(
+                    config.app_handle,
+                    json!({ "phase": "model", "label": "Mega cook", "conversationId": conversation_id }),
+                );
+                continue;
+            }
             break;
+        }
+
+        if mega_cook
+            && mega_cook_checks < 8
+            && loop_count >= 3
+            && loop_count % 3 == 0
+        {
+            mega_cook_checks += 1;
+            logging::note("continue: mega cook mid-turn check");
+            config.api_messages.push(json!({
+                "role": "user",
+                "content": "Mega cook: sanity check the last steps against the original request. Name anything unfinished, untested, skipped, or claimed without evidence. If any of that is true, keep working with tools. Do not call finish until the request is actually done and checked."
+            }));
+            streaming::emit_chat_status(
+                config.app_handle,
+                json!({ "phase": "model", "label": "Mega cook", "conversationId": conversation_id }),
+            );
         }
 
         if round_had_write {
@@ -1386,13 +1601,18 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
             // Denied-path / duplicate-only rounds do not count toward the explore cap.
         } else {
             consecutive_readonly_rounds += 1;
-            let hard_stop = readonly_hard_stop_after(config.mode);
+            let hard_stop = if mega_cook {
+                readonly_hard_stop_after(config.mode).saturating_add(16)
+            } else {
+                readonly_hard_stop_after(config.mode)
+            };
             if consecutive_readonly_rounds >= hard_stop {
                 if hold_for_helpers(
-                    &config,
+                    &mut config,
                     &conversation_id,
                     &mut final_full_response,
                     &mut helper_wait_reminded,
+                    &mut helper_hold_nudged,
                 )
                 .await
                 {

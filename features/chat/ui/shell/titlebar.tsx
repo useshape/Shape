@@ -1,17 +1,9 @@
 "use client";
 
-import { PanelBottom } from "@coolicons/react";
-
-
-
-
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { Filter, PanelBottom } from "@coolicons/react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { Icon } from "@/components/ui/icon";
-
-
-import { getRepoName } from "@/lib/workspace/repo-history";
-import { useProjectState } from "@/lib/backend";
 import { AGENT_CHROME_ACTIONS_SLOT, AGENT_TABS_SLOT, ChromeIconButton } from "@/features/agent/chrome";
 import {
     getSubagents,
@@ -25,6 +17,16 @@ import { cn } from "@/lib/utils";
 import { RevealName } from "@/components/ui/reveal-name";
 import { parseUserAttachments } from "../../lib/user-attachments";
 import { AgentSnake, activityState } from "@/components/ui/agent-snake";
+import { SearchInput } from "@/components/ui/search";
+import { Tooltip } from "@/components/ui/tooltip";
+import {
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuLabel,
+    DropdownMenuRadioGroup,
+    DropdownMenuRadioItem,
+    DropdownMenuTrigger,
+} from "@/components/ui/dropdown";
 
 function isGenericChatTitle(title: string | null | undefined): boolean {
     const value = (title || "").trim().toLowerCase();
@@ -62,47 +64,75 @@ export function resolveChatCrumbTitle(opts: {
     return picks.find((title) => !isGenericChatTitle(title))?.trim() || "New chat";
 }
 
-function chatSubagents(parentId: string | null, extra: SubagentCard[]): SubagentCard[] {
-    const live = getSubagents();
-    const map = new Map<string, SubagentCard>();
-    for (const card of live) {
-        if (!parentId || !card.parentId || card.parentId === parentId) {
-            map.set(card.id, card);
-        }
-    }
-    for (const card of extra) {
-        if (!map.has(card.id)) map.set(card.id, card);
-    }
-    return [...map.values()];
-}
+type SubagentFilter = { query: string; sort: "recent" | "updated" };
+const defaultFilter: SubagentFilter = { query: "", sort: "recent" };
 
 export function ChatTitlebar({
     title,
     conversationId,
-    subagentTitle,
+    subagentId,
     onCloseSubagent,
     extractedSubagents = [],
     busy = false,
-    subagentBusy = false,
 }: {
     title: string;
     conversationId: string | null;
-    recentIds: string[];
-    timestamp?: number | null;
-    onSelect?: (id: string) => void;
-    subagentTitle?: string | null;
+    subagentId?: string;
     onCloseSubagent?: () => void;
     extractedSubagents?: SubagentCard[];
     busy?: boolean;
-    subagentBusy?: boolean;
 }) {
-    const { project_path } = useProjectState();
-    const repo = project_path ? getRepoName(project_path) : null;
     const [actionsSlot, setActionsSlot] = useState<HTMLElement | null>(null);
     const [tabsSlot, setTabsSlot] = useState<HTMLElement | null>(null);
     const [terminalOpen, setTerminalOpen] = useState(false);
-    useSyncExternalStore(subscribeSubagents, getSubagents, getSubagents);
-    const subagents = chatSubagents(conversationId, extractedSubagents);
+    const [filters, setFilters] = useState<Record<string, SubagentFilter>>({});
+    const tabsRef = useRef<HTMLDivElement>(null);
+    const filterButtonRef = useRef<HTMLButtonElement>(null);
+    const lastPositions = useRef<{ parentId: string | null; positions: Map<string, number> } | null>(null);
+    const cards = useSyncExternalStore(subscribeSubagents, getSubagents, getSubagents);
+    const filter = (conversationId && filters[conversationId]) || defaultFilter;
+    const updateFilter = (next: Partial<SubagentFilter>) => {
+        if (conversationId) setFilters((all) => ({ ...all, [conversationId]: { ...filter, ...next } }));
+    };
+    const scoped = new Map<string, SubagentCard>();
+    if (conversationId) {
+        for (const card of extractedSubagents) {
+            if (card.parentId === conversationId) scoped.set(card.id, card);
+        }
+        for (const card of cards) {
+            if (card.parentId === conversationId) scoped.set(card.id, card);
+            else scoped.delete(card.id);
+        }
+    }
+    const needle = filter.query.trim().toLowerCase();
+    const subagents = [...scoped.values()]
+        .filter((card) => [subagentDisplayTitle(card), card.title, card.task, card.activity, card.model]
+            .some((field) => field?.toLowerCase().includes(needle)))
+        .sort((a, b) => (filter.sort === "updated"
+            ? b.updatedAt - a.updatedAt
+            : (b.finishedAt ?? b.startedAt ?? b.updatedAt) - (a.finishedAt ?? a.startedAt ?? a.updatedAt))
+            || (b.finishedAt ?? 0) - (a.finishedAt ?? 0));
+
+    useLayoutEffect(() => {
+        const previous = lastPositions.current;
+        const positions = new Map<string, number>();
+        const animate = previous?.parentId === conversationId
+            && !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+        for (const tab of tabsRef.current?.querySelectorAll<HTMLButtonElement>("[data-subagent-id]") ?? []) {
+            const id = tab.dataset.subagentId!;
+            const left = tab.offsetLeft;
+            positions.set(id, left);
+            const old = animate ? previous?.positions.get(id) : undefined;
+            if (old !== undefined && old !== left && tab.animate) {
+                tab.getAnimations?.().forEach((animation) => animation.cancel());
+                tab.animate(
+                    [{ transform: `translateX(${old - left}px)` }, { transform: "translateX(0)" }],
+                    { duration: 220, easing: "ease-out" },
+                );
+            }
+        }
+        lastPositions.current = { parentId: conversationId, positions };
+    });
 
     useEffect(() => {
         const find = () => {
@@ -143,31 +173,59 @@ export function ChatTitlebar({
     };
 
     const actions = (
-        <ChromeIconButton
-            label={terminalOpen ? "Hide terminal" : "Show terminal"}
-            active={terminalOpen}
-            onClick={toggleTerminal}
-        >
-            <Icon icon={PanelBottom} />
-        </ChromeIconButton>
+        <>
+            {scoped.size > 0 ? (
+                <DropdownMenu key={conversationId} modal={false}>
+                    <Tooltip content="Filter subagents" side="bottom">
+                        <DropdownMenuTrigger asChild>
+                            <button
+                                ref={filterButtonRef}
+                                type="button"
+                                aria-label="Filter subagents"
+                                className={cn(
+                                    "flex size-8 items-center justify-center rounded-md text-text-muted hover:bg-panel-hover hover:text-text-primary data-[state=open]:bg-panel-hover",
+                                    (needle || filter.sort !== "recent") && "text-text-primary",
+                                )}
+                            >
+                                <Icon icon={Filter} />
+                            </button>
+                        </DropdownMenuTrigger>
+                    </Tooltip>
+                    <DropdownMenuContent align="end">
+                        <SearchInput
+                            borderless
+                            value={filter.query}
+                            onChange={(event) => updateFilter({ query: event.target.value })}
+                            placeholder="Search subagents"
+                            onKeyDown={(event) => {
+                                if (event.key.length === 1 || event.key === "ArrowLeft" || event.key === "ArrowRight") {
+                                    event.stopPropagation();
+                                }
+                            }}
+                            className="shape-menu__search"
+                            autoFocus
+                        />
+                        <DropdownMenuLabel>Sort</DropdownMenuLabel>
+                        <DropdownMenuRadioGroup value={filter.sort} onValueChange={(value) => updateFilter({ sort: value as SubagentFilter["sort"] })}>
+                            <DropdownMenuRadioItem value="recent">Most recent</DropdownMenuRadioItem>
+                            <DropdownMenuRadioItem value="updated">Newest update</DropdownMenuRadioItem>
+                        </DropdownMenuRadioGroup>
+                    </DropdownMenuContent>
+                </DropdownMenu>
+            ) : null}
+            <ChromeIconButton
+                label={terminalOpen ? "Hide terminal" : "Show terminal"}
+                active={terminalOpen}
+                onClick={toggleTerminal}
+            >
+                <Icon icon={PanelBottom} />
+            </ChromeIconButton>
+        </>
     );
 
     const openListedThread = (card: SubagentCard) => {
-        const parent = card.parentId || conversationId || undefined;
-        upsertSubagent({
-            id: card.id,
-            title: card.title,
-            activity: card.activity || card.task || "Done",
-            status: card.status,
-            parentId: parent,
-            task: card.task,
-            model: card.model,
-            transcript: card.transcript,
-        });
+        if (!cards.some((entry) => entry.id === card.id)) upsertSubagent(card);
         openSubagent(card.id);
-        window.dispatchEvent(new CustomEvent("shape-open-subagent", {
-            detail: { id: card.id, parentId: parent },
-        }));
     };
 
     const tabClass = (current: boolean) =>
@@ -178,41 +236,51 @@ export function ChatTitlebar({
 
     const crumb = (
         <>
-            <div className="pointer-events-auto flex min-w-0 max-w-full items-center gap-1 overflow-hidden pl-1">
-                {repo ? (
-                    <button
-                        type="button"
-                        className={tabClass(false)}
-                        onClick={() => window.dispatchEvent(new Event("shape-open-project-pick"))}
-                    >
-                        <span className="truncate">{repo}</span>
-                    </button>
-                ) : null}
+            <div
+                ref={tabsRef}
+                className="no-scrollbar pointer-events-auto relative flex min-w-0 w-full items-center gap-1 overflow-x-auto [&>*]:shrink-0"
+            >
                 <button
                     type="button"
-                    className={tabClass(!subagentTitle)}
+                    className={tabClass(!subagentId)}
+                    aria-label={title}
+                    aria-current={!subagentId}
                     onClick={() => onCloseSubagent?.()}
                 >
-                    {busy && !subagentTitle ? <AgentSnake state={activityState("Working")} className="shrink-0" /> : null}
+                    {busy && !subagentId ? <AgentSnake state={activityState("Working")} className="shrink-0" /> : null}
                     <RevealName text={title} className="truncate" />
                 </button>
                 {subagents.map((card) => {
-                    const active = Boolean(subagentTitle && (card.title === subagentTitle || subagentDisplayTitle(card) === subagentTitle));
+                    const active = card.id === subagentId;
                     const running = card.status === "running" || card.status === "pending";
                     return (
                         <button
                             key={card.id}
+                            data-subagent-id={card.id}
                             type="button"
                             className={tabClass(active)}
+                            aria-label={subagentDisplayTitle(card)}
+                            aria-current={active}
                             onClick={() => openListedThread(card)}
                         >
-                            {running || (active && subagentBusy) ? (
+                            {running ? (
                                 <AgentSnake state={activityState(card.activity || "Working")} className="shrink-0" />
                             ) : null}
                             <RevealName text={subagentDisplayTitle(card)} appear={active} className="truncate" />
                         </button>
                     );
                 })}
+                {scoped.size > 0 && subagents.length === 0 ? (
+                    <>
+                        <span className="px-2 text-sm text-text-muted" role="status">No matching subagents</span>
+                        <button type="button" className={tabClass(false)} onClick={() => {
+                            updateFilter({ query: "" });
+                            filterButtonRef.current?.focus();
+                        }}>
+                            Clear filter
+                        </button>
+                    </>
+                ) : null}
             </div>
             {actionsSlot && actionsSlot.isConnected ? createPortal(actions, actionsSlot) : null}
         </>

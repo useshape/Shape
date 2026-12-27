@@ -19,7 +19,6 @@ import { PhotoStack } from '../blocks/photo-stack';
 import { SentFileCard } from '../blocks/sent-file';
 import { AccessRequestCard } from '../blocks/access-request';
 import { ReviewDebatePanel } from '../blocks/debate';
-import { BrowseChatCard } from '../blocks/browse-frame';
 import { GeneratingMediaFrame } from '../blocks/border-glow';
 import { PlaceMap, ShownImages } from '../blocks/place-map';
 import { InsightCard } from '../blocks/chart';

@@ -23,6 +23,7 @@ import { markdown, markdownKeymap, markdownLanguage } from "@codemirror/lang-mar
 import { tags as t } from "@lezer/highlight";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
+import { Tooltip } from "@/components/ui/tooltip";
 import { type IconGlyph, Icon } from "@/components/ui/icon";
 
 
@@ -395,6 +396,21 @@ export function MarkdownLiveEditor({
 }) {
     const hostRef = useRef<HTMLDivElement>(null);
     const viewRef = useRef<EditorView | null>(null);
+    useEffect(() => {
+        const onJump = (event: Event) => {
+            const { action, line, column } = (event as CustomEvent<{ action?: string; line?: number; column?: number }>).detail ?? {};
+            const view = viewRef.current;
+            if (!view || action !== "jumpToPosition" || typeof line !== "number") return;
+            const target = view.state.doc.line(Math.max(1, Math.min(line, view.state.doc.lines)));
+            view.dispatch({
+                selection: { anchor: target.from + Math.max(0, Math.min((column ?? 1) - 1, target.length)) },
+                scrollIntoView: true,
+            });
+            view.focus();
+        };
+        window.addEventListener("shape-editor-action", onJump);
+        return () => window.removeEventListener("shape-editor-action", onJump);
+    }, []);
     const onChangeRef = useRef(onChange);
     const lastEmitted = useRef(content);
     const contentRef = useRef(content);
@@ -538,11 +554,13 @@ function FormatBar({
             <Mark icon={Strikethrough} label="Strikethrough" onClick={() => onFormat("~~")} />
             <span className="mx-0.5 h-4 w-px bg-border-subtle" />
             <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                    <Button type="button" variant="ghost" size="icon" className="size-7" aria-label="List">
-                        <Icon icon={ListOrdered} />
-                    </Button>
-                </DropdownMenuTrigger>
+                <Tooltip content="List formatting">
+                    <DropdownMenuTrigger asChild>
+                        <Button type="button" variant="ghost" size="icon" className="size-7" aria-label="List formatting">
+                            <Icon icon={ListOrdered} />
+                        </Button>
+                    </DropdownMenuTrigger>
+                </Tooltip>
                 <DropdownMenuContent align="start" className="min-w-40">
                     <DropdownMenuItem onClick={() => onList("- ")}>
                         <Icon icon={ListCheck} />
@@ -555,11 +573,13 @@ function FormatBar({
                 </DropdownMenuContent>
             </DropdownMenu>
             <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                    <Button type="button" variant="ghost" size="icon" className="size-7" aria-label="Text color">
-                        <span className="size-3.5 rounded-full bg-text-primary" />
-                    </Button>
-                </DropdownMenuTrigger>
+                <Tooltip content="Text color">
+                    <DropdownMenuTrigger asChild>
+                        <Button type="button" variant="ghost" size="icon" className="size-7" aria-label="Text color">
+                            <span className="size-3.5 rounded-full bg-text-primary" />
+                        </Button>
+                    </DropdownMenuTrigger>
+                </Tooltip>
                 <DropdownMenuContent align="start">
                     <div className="flex items-center gap-1 px-1">
                         {TEXT_COLORS.map((color) => (
@@ -591,9 +611,11 @@ function Mark({
     onClick: () => void;
 }) {
     return (
-        <Button type="button" variant="ghost" size="icon" className="size-7" aria-label={label} title={label} onClick={onClick}>
-            <Icon icon={icon} />
-        </Button>
+        <Tooltip content={label}>
+            <Button type="button" variant="ghost" size="icon" className="size-7" aria-label={label} onClick={onClick}>
+                <Icon icon={icon} />
+            </Button>
+        </Tooltip>
     );
 }
 

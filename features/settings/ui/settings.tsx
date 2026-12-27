@@ -2,8 +2,9 @@
 
 import { CloseSmall } from "@coolicons/react";
 
-import React, { useMemo, useState, useCallback, useEffect } from "react";
+import React, { useMemo, useRef, useState, useCallback, useEffect } from "react";
 import { createPortal } from "react-dom";
+import * as Dialog from "@radix-ui/react-dialog";
 import { useSearchParams } from "next/navigation";
 import {
     useSettings,
@@ -16,6 +17,8 @@ import { commands, useProjectState } from "@/lib/backend";
 import type { PackageDep, PackageInfo } from "@/lib/backend/types";
 import { resolvePackageManager } from "@/lib/workspace/package-manager";
 import { notify } from "@/features/notifications";
+import { Tooltip } from "@/components/ui/tooltip";
+import { useDialogFocusReturn, useOverlayRoot } from "@/lib/ui/overlay-root";
 import { SHAPE_PACKAGE_VERSION, resolveShapeClientVersion } from "@/lib/app/client-version";
 import { appRoute } from "@/lib/window/app-route";
 import { listen, WebviewWindow } from "@/lib/tauri/client-api";
@@ -682,9 +685,12 @@ function FeedbackSection() {
     const [sending, setSending] = useState(false);
     const [error, setError] = useState("");
     const [sent, setSent] = useState(false);
+    const sendingRef = useRef(false);
+    const messageRef = useRef<HTMLTextAreaElement>(null);
+    const closeRef = useRef<HTMLButtonElement>(null);
 
     const close = (nextOpen: boolean) => {
-        if (sending) return;
+        if (sendingRef.current) return;
         setOpen(nextOpen);
         if (!nextOpen) {
             setMessage("");
@@ -696,24 +702,35 @@ function FeedbackSection() {
 
     useEffect(() => {
         if (!open) return;
+        let cancelled = false;
+        setChats([]);
+        setLinkedId("");
         void chatsInCurrentProject(project_path).then((list) => {
-            setChats(list.filter((c) => !c.archived).map((c) => ({ id: c.id, title: c.title || "Untitled" })));
-        }).catch(() => setChats([]));
+            if (!cancelled) setChats(list.filter((c) => !c.archived).map((c) => ({ id: c.id, title: c.title || "Untitled" })));
+        }).catch(() => undefined);
+        return () => { cancelled = true; };
     }, [open, project_path]);
 
+    useEffect(() => {
+        if (sent) closeRef.current?.focus({ preventScroll: true });
+    }, [sent]);
+
     async function send() {
+        if (sendingRef.current) return;
         const text = message.trim();
         if (text.length < 5) {
             setError("Write a bit more about what happened.");
+            messageRef.current?.focus();
             return;
         }
+        sendingRef.current = true;
         setSending(true);
         setError("");
         try {
-            const list = await chatsInCurrentProject(project_path);
             const conversation = linkedId
-                ? list.find((c) => c.id === linkedId) ?? null
+                ? (await chatsInCurrentProject(project_path)).find((c) => c.id === linkedId)
                 : null;
+            if (linkedId && !conversation) throw new Error("That chat is no longer available. Choose another chat or send without one.");
             await submitProblemReport({
                 category,
                 message: text,
@@ -723,6 +740,7 @@ function FeedbackSection() {
         } catch (err: unknown) {
             setError(err instanceof Error ? err.message : "Send failed");
         } finally {
+            sendingRef.current = false;
             setSending(false);
         }
     }
@@ -737,7 +755,11 @@ function FeedbackSection() {
                 </SettingRow>
             </SettingSection>
             <AlertDialog open={open} onOpenChange={close}>
-                <AlertDialogContent sizeClassName="max-w-md" onOpenAutoFocus={(e) => e.preventDefault()}>
+                <AlertDialogContent sizeClassName="max-w-md" onOpenAutoFocus={(event) => {
+                    if (!messageRef.current) return;
+                    event.preventDefault();
+                    messageRef.current.focus({ preventScroll: true });
+                }}>
                     {sent ? (
                         <>
                             <AlertDialogHeader>
@@ -747,7 +769,7 @@ function FeedbackSection() {
                                 </AlertDialogDescription>
                             </AlertDialogHeader>
                             <AlertDialogFooter>
-                                <Button type="button" size="sm" onClick={() => close(false)}>
+                                <Button ref={closeRef} type="button" size="sm" onClick={() => close(false)}>
                                     Close
                                 </Button>
                             </AlertDialogFooter>
@@ -761,20 +783,24 @@ function FeedbackSection() {
                                 </AlertDialogDescription>
                             </AlertDialogHeader>
                             <AlertDialogBody>
-                                <label className="mb-1 block text-sm text-text-muted">Category</label>
+                                <label htmlFor="report-category" className="mb-1 block text-sm text-text-muted">Category</label>
                                 <select
+                                    id="report-category"
                                     className="mb-3 w-full rounded-md border border-border bg-transparent px-2 py-1.5 text-sm"
                                     value={category}
+                                    disabled={sending}
                                     onChange={(e) => setCategory(e.target.value as ReportCategory)}
                                 >
                                     {REPORT_CATEGORIES.map((c) => (
                                         <option key={c} value={c}>{c}</option>
                                     ))}
                                 </select>
-                                <label className="mb-1 block text-sm text-text-muted">Link a chat (optional)</label>
+                                <label htmlFor="report-chat" className="mb-1 block text-sm text-text-muted">Link a chat (optional)</label>
                                 <select
+                                    id="report-chat"
                                     className="mb-3 w-full rounded-md border border-border bg-transparent px-2 py-1.5 text-sm"
                                     value={linkedId}
+                                    disabled={sending}
                                     onChange={(e) => setLinkedId(e.target.value)}
                                 >
                                     <option value="">None — do not attach a chat</option>
@@ -783,13 +809,15 @@ function FeedbackSection() {
                                     ))}
                                 </select>
                                 <Textarea
+                                    ref={messageRef}
                                     value={message}
                                     onChange={(e) => setMessage(e.target.value)}
                                     placeholder="What were you doing?"
+                                    aria-label="Problem description"
+                                    readOnly={sending}
                                     className="min-h-32"
-                                    autoFocus
                                 />
-                                {error ? <p className="mt-2 text-sm text-error">{error}</p> : null}
+                                {error ? <p className="mt-2 text-sm text-error" role="alert">{error}</p> : null}
                             </AlertDialogBody>
                             <AlertDialogFooter>
                                 <AlertDialogCancel asChild>
@@ -890,6 +918,8 @@ export function SettingsView({
     sidebarExpanded = true,
     onBack,
     dialog = false,
+    category,
+    section,
 }: {
     /** When set, the settings nav is rendered into this element (agent sidebar). */
     navPortalTarget?: HTMLElement | null;
@@ -898,6 +928,8 @@ export function SettingsView({
     onBack?: () => void;
     /** Centered popup instead of a full page. */
     dialog?: boolean;
+    category?: string;
+    section?: string;
 } = {}) {
     const settings = useSettings();
     const auth = useShapeAuth();
@@ -908,6 +940,9 @@ export function SettingsView({
     const [query, setQuery] = useState("");
     const [activeLeafId, setActiveLeafId] = useState("account-profile");
     const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
+    const searchRef = useRef<HTMLInputElement>(null);
+    const overlayRoot = useOverlayRoot();
+    const focusReturn = useDialogFocusReturn();
 
     const resolveTargetFromDeepLink = useCallback((category?: string | null, section?: string | null): string | null => {
         if (section && ["shortcuts", "keybindings", "keyboard-shortcuts"].includes(section)) return "settings-shortcuts";
@@ -955,8 +990,8 @@ export function SettingsView({
     );
 
     useEffect(() => {
-        applyNavigation(searchParams.get("category"), searchParams.get("section"));
-    }, [searchParams, applyNavigation]);
+        applyNavigation(category ?? searchParams.get("category"), section ?? searchParams.get("section"));
+    }, [category, section, searchParams, applyNavigation]);
 
     useEffect(() => {
         const handler = (event: Event) => {
@@ -1035,13 +1070,25 @@ export function SettingsView({
                             <>
                                 <div className="shrink-0 px-2 pb-2 mt-1">
                                     <SearchInput
+                                        ref={searchRef}
                                         placeholder="Search Settings"
                                         value={query}
                                         onChange={(e) => setQuery(e.target.value)}
                                         className="w-full bg-transparent! mt-1"
                                     />
                                 </div>
-                                <nav className="min-h-0 flex-1 space-y-2 overflow-y-auto px-2 pb-2">
+                                <nav aria-label="Settings sections" className="min-h-0 flex-1 space-y-2 overflow-y-auto px-2 pb-2">
+                                    {filteredNav.length === 0 ? (
+                                        <div className="px-1.5 py-2 text-sm text-text-muted">
+                                            <p role="status">No matching settings</p>
+                                            <Button type="button" variant="ghost" size="sm" className="mt-1" onClick={() => {
+                                                setQuery("");
+                                                searchRef.current?.focus();
+                                            }}>
+                                                Clear search
+                                            </Button>
+                                        </div>
+                                    ) : null}
                                     {filteredNav.map((group) => (
                                         <div key={group.id}>
                                             <div className="px-1.5 pb-1 text-sm text-text-muted/50">{group.label}</div>
@@ -1049,25 +1096,29 @@ export function SettingsView({
                                                 {group.children.map((leaf) => {
                                                     const active = activeLeafId === leaf.id;
                                                     const disabled = leaf.id === "plugins" && pluginsNavDisabled;
-                                                    return (
+                                                    const button = (
                                                         <button
-                                                            key={leaf.id}
                                                             type="button"
-                                                            disabled={disabled}
-                                                            title={disabled ? "Sign in to manage plugins." : undefined}
-                                                            onClick={() => onLeafClick(leaf)}
+                                                            aria-current={active ? "page" : undefined}
+                                                            aria-disabled={disabled || undefined}
+                                                            onClick={() => { if (!disabled) onLeafClick(leaf); }}
                                                             className={cn(
                                                                 "flex h-9 w-full items-center gap-1.5 rounded-lg px-2 text-left text-sm",
                                                                 active
                                                                     ? "bg-panel-hover text-text-primary"
                                                                     : "text-text-secondary hover:bg-panel-hover/50 hover:text-text-primary",
-                                                                disabled && "pointer-events-none opacity-40",
+                                                                disabled && "cursor-not-allowed opacity-40",
                                                             )}
                                                         >
                                                             <Icon icon={leaf.icon} className="icon-md settings-nav-icon"/>
                                                             <span className="min-w-0 flex-1 truncate">{leaf.label}</span>
                                                         </button>
                                                     );
+                                                    return disabled ? (
+                                                        <Tooltip key={leaf.id} content={auth.loggedIn ? "Connect to the internet to manage plugins" : "Sign in to manage plugins"}>
+                                                            {button}
+                                                        </Tooltip>
+                                                    ) : <React.Fragment key={leaf.id}>{button}</React.Fragment>;
                                                 })}
                                             </div>
                                         </div>
@@ -1089,7 +1140,7 @@ export function SettingsView({
                 );
                 if (navPortalTarget && !dialog) return createPortal(nav, navPortalTarget);
                 return (
-                    <aside className="flex w-72 shrink-0 flex-col overflow-hidden bg-card">
+                    <aside className="flex w-[min(18rem,40%)] shrink-0 flex-col overflow-hidden bg-card">
                         {nav}
                     </aside>
                 );
@@ -1104,7 +1155,7 @@ export function SettingsView({
                         <McpSettingsView />
                     </div>
                 ) : (
-                    <div className="absolute inset-0 overflow-y-auto px-8 py-8">
+                    <div className="absolute inset-0 overflow-y-auto px-4 py-8 sm:px-8">
                         <div className="mx-auto w-full max-w-4xl">
                             <h1 className="mb-6 text-2xl font-medium text-text-primary">
                                 {allSettingsLeaves().find((leaf) => leaf.id === activeLeafId)?.label}
@@ -1162,30 +1213,46 @@ export function SettingsView({
         </div>
     );
     if (!dialog) return frame;
-    return (
-        <div
-            className="fixed inset-0 z-overlay flex items-center justify-center bg-black/55 p-6"
-            onMouseDown={(event) => {
-                if (event.target === event.currentTarget) onBack?.();
-            }}
-        >
-            <div
-                role="dialog"
-                aria-label="Settings"
-                className="relative flex h-[min(740px,calc(100vh-48px))] w-[min(1120px,calc(100vw-48px))] overflow-hidden rounded-xl border border-border-subtle bg-panel shadow-lg"
-            >
-                {onBack ? (
-                    <button
-                        type="button"
-                        aria-label="Close settings"
-                        className="absolute top-3 right-3 z-10 flex size-8 items-center justify-center rounded-full border border-border/20 bg-surface-5 text-text-muted hover:bg-panel-hover hover:text-text-primary"
-                        onClick={onBack}
-                    >
-                        <Icon icon={CloseSmall} />
-                    </button>
-                ) : null}
-                {frame}
+    const panelClass = "flex h-[min(740px,calc(100vh-48px))] w-[min(1120px,calc(100vw-48px))] overflow-hidden rounded-xl border border-border-subtle bg-panel shadow-lg";
+    if (!onBack) {
+        return (
+            <div className="fixed inset-0 z-overlay flex items-center justify-center bg-black/55 p-6">
+                <div className={cn("relative", panelClass)}>{frame}</div>
             </div>
-        </div>
+        );
+    }
+    return (
+        <Dialog.Root open onOpenChange={(open) => { if (!open) onBack(); }}>
+            <Dialog.Portal container={overlayRoot}>
+                <Dialog.Overlay className="fixed inset-0 z-overlay bg-black/55" />
+                <Dialog.Content
+                    className={cn("fixed left-1/2 top-1/2 z-overlay-content -translate-x-1/2 -translate-y-1/2 outline-none", panelClass)}
+                    aria-describedby={undefined}
+                    aria-modal="true"
+                    onOpenAutoFocus={(event) => {
+                        focusReturn.capture();
+                        if (searchRef.current) {
+                            event.preventDefault();
+                            searchRef.current.focus({ preventScroll: true });
+                        }
+                    }}
+                    onCloseAutoFocus={focusReturn.restore}
+                >
+                    <Dialog.Title className="sr-only">Settings</Dialog.Title>
+                    <Tooltip content="Close settings">
+                        <Dialog.Close asChild>
+                            <button
+                                type="button"
+                                aria-label="Close settings"
+                                className="absolute top-3 right-3 z-10 flex size-8 items-center justify-center rounded-full border border-border/20 bg-surface-5 text-text-muted hover:bg-panel-hover hover:text-text-primary"
+                            >
+                                <Icon icon={CloseSmall} />
+                            </button>
+                        </Dialog.Close>
+                    </Tooltip>
+                    {frame}
+                </Dialog.Content>
+            </Dialog.Portal>
+        </Dialog.Root>
     );
 }

@@ -13,21 +13,18 @@ import { TurnWorkflowSummary, workflowIsVisible } from '../blocks/turn';
 import { GeneratingIndicator, pinnedActivityLabel } from '../blocks/generating';
 import { PluginConnectCard } from '../blocks/plugin-connect';
 import { PlanningBlock, PlanSavedBlock } from '../blocks/plan';
-import type { DesignPreviewItem } from '../blocks/gallery';
 import { GeneratedMediaCard } from '../blocks/generated-media';
 import { PhotoStack } from '../blocks/photo-stack';
 import { SentFileCard } from '../blocks/sent-file';
 import { AccessRequestCard } from '../blocks/access-request';
 import { ReviewDebatePanel } from '../blocks/debate';
-import { BrowseChatCard } from '../blocks/browse-frame';
 import { GeneratingMediaFrame } from '../blocks/border-glow';
 import { PlaceMap, ShownImages } from '../blocks/place-map';
 import { InsightCard } from '../blocks/chart';
-import { hostnameOf } from '@/lib/ui/favicon';
 
-
-import { hostnameFromUrl, parseCardJson, decodeXml, dedupeTerminalChunks } from "./renderer-chunk";
-export { hostnameFromUrl, parseCardJson, decodeXml, dedupeTerminalChunks };
+import { hostnameFromUrl, decodeXml, dedupeTerminalChunks } from "./renderer-chunk";
+export { hostnameFromUrl, decodeXml, dedupeTerminalChunks };
+export { parseCardJson } from "./renderer-chunk";
 import type { Chunk } from "./renderer-chunk";
 export type { Chunk };
 import { parseMessageContent, parseMessageForChat } from "./renderer-parse";
@@ -118,14 +115,6 @@ export function MessageRenderer({
         return -1;
     })();
 
-    const lastBrowseIndex = (() => {
-        for (let i = segments.length - 1; i >= 0; i--) {
-            const segment = segments[i];
-            if (segment?.kind === "chunk" && segment.chunk.type === "browse_session") return i;
-        }
-        return -1;
-    })();
-
     const hasPendingApproval =
         workflowSegments.some((s) =>
             s.blocks.some(
@@ -133,8 +122,7 @@ export function MessageRenderer({
                     (b.type === 'terminal_command' || b.type === 'edit_pending' || b.type === 'plugin_call')
                     && b.commandStatus === 'pending',
             ),
-        )
-        || contentChunks.some((b) => b.type === 'design_previews' && b.commandStatus === 'pending');
+        );
     const mediaOnly =
         !!isGenerating
         && contentChunks.some((c) =>
@@ -171,9 +159,7 @@ export function MessageRenderer({
     })();
     const approvalPhrase = !hasPendingApproval
         ? null
-        : contentChunks.some((b) => b.type === 'design_previews' && b.commandStatus === 'pending')
-            ? "Waiting for you to pick a design"
-            : "Waiting for approval";
+        : "Waiting for approval";
     const liveLabel = activityLabel?.trim() || "";
     const statusPhrase =
         approvalPhrase
@@ -284,33 +270,7 @@ export function MessageRenderer({
             return <InsightCard key={`insight-${index}`} content={chunk.content} />;
         }
         if (chunk.type === 'browse_session') {
-            if (index !== lastBrowseIndex) return null;
-            let image = "";
-            let x: number | undefined;
-            let y: number | undefined;
-            let consoleLines: string[] | undefined;
-            const parsed = parseCardJson<{ image?: string; media_id?: string; x?: number; y?: number; console?: string[] }>(chunk.content);
-            if (parsed) {
-                image = parsed.image || "";
-                x = parsed.x;
-                y = parsed.y;
-                consoleLines = parsed.console;
-            }
-            return (
-                <BrowseChatCard
-                    key={`browse-${index}`}
-                    url={chunk.visitUrl}
-                    title={chunk.visitTitle}
-                    status={chunk.commandStatus}
-                    image={image}
-                    mediaId={parsed?.media_id}
-                    x={x}
-                    y={y}
-                    consoleLines={consoleLines}
-                    followLive={index === lastBrowseIndex}
-                    conversationId={conversationId}
-                />
-            );
+            return null;
         }
         if (chunk.type === 'plugin_connect') {
             if (!chunk.pluginToolkit) return null;
@@ -363,19 +323,14 @@ export function MessageRenderer({
             return <PhotoStack key={`attached-${index}`} photos={group} align="start" />;
         }
         if (chunk.type === 'design_previews') {
-            const n = chunk.designPreviews?.length ?? 0;
-            if (n === 0) return null;
-            const names = (chunk.designPreviews || [])
-                .map((p) => p.name)
-                .filter(Boolean)
-                .join(" · ");
-            return (
-                <p key={`design-previews-${index}`} className="my-1 text-sm text-text-muted">
-                    {names || `${n} design concept${n === 1 ? "" : "s"}`}
-                </p>
-            );
+            return null;
         }
         if (chunk.type === 'generated_image') {
+            const filePreview = !chunk.mediaPrompt
+                && !chunk.mediaModel
+                && !chunk.content?.trim()
+                && /\.svg$/i.test(chunk.file || "");
+            if (filePreview) return null;
             const previous = segments[index - 1];
             if (previous?.kind === "chunk" && previous.chunk.type === "generated_image") return null;
             const group = [];
@@ -446,7 +401,7 @@ export function MessageRenderer({
         <div className="flex w-fit max-w-full min-w-0 flex-col items-start gap-2 overflow-visible">
             {renderedSegments}
             {showStatusLine ? (
-                <div className="mt-1">
+                <div className="mt-1 w-full min-w-0">
                     <GeneratingIndicator
                         label={statusPhrase ?? undefined}
                         statusText={visibleStatusText}

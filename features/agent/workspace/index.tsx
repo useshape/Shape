@@ -304,7 +304,7 @@ export function AgentWorkspace({
     }
 
     return (
-        <aside className="relative z-10 flex h-full w-full min-w-0 flex-col overflow-hidden">
+        <aside aria-label="Workspace" className="relative z-10 flex h-full w-full min-w-0 flex-col overflow-hidden">
             <div className="flex h-titlebar shrink-0 items-center gap-1 border-b border-border/50 px-2 pt-1">
                 {tabs.length === 0 ? (
                     <>

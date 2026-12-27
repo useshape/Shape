@@ -41,6 +41,7 @@ const WINDOW_MIN_HEIGHT = 500;
 const WINDOW_MIN_WIDTH = 1000;
 const MAX_WORKSPACE_RATIO = 0.72;
 const MAX_WORKSPACE_PX = 1200;
+const DEFAULT_WORKSPACE_WIDTH = 560;
 const SPLASH_KEY = "shape-agent-splash-seen";
 
 function layoutMinWidth(sidebarOpen: boolean, workspaceOpen: boolean) {
@@ -57,7 +58,7 @@ export function AgentLayout({ children }: { children: React.ReactNode }) {
     const [sidebarOpen, setSidebarOpen] = useState(true);
     const [workspaceOpen, setWorkspaceOpen] = useState(true);
     const [overlay, setOverlay] = useState<AgentOverlay>(null);
-    const [workspaceWidth, setWorkspaceWidth] = useState(560);
+    const [workspaceWidth, setWorkspaceWidth] = useState(DEFAULT_WORKSPACE_WIDTH);
     const [workspaceFits, setWorkspaceFits] = useState(true);
     const [splash, setSplash] = useState(false);
     const [splashVisible, setSplashVisible] = useState(false);
@@ -67,7 +68,7 @@ export function AgentLayout({ children }: { children: React.ReactNode }) {
     const shellRef = useRef<HTMLDivElement>(null);
     const panelRef = useRef<HTMLDivElement>(null);
     const tabRef = useRef<HTMLButtonElement>(null);
-    const widthRef = useRef(560);
+    const widthRef = useRef(DEFAULT_WORKSPACE_WIDTH);
 
     useEffect(() => {
         try {
@@ -203,17 +204,15 @@ export function AgentLayout({ children }: { children: React.ReactNode }) {
         };
     }, [persistWorkspace]);
 
-    const toggleSidebar = useCallback(() => {
-        setSidebarOpen((prev) => {
-            const next = !prev;
-            try {
-                localStorage.setItem("shape-agent-sidebar", String(next));
-            } catch {
-                /* ignore */
-            }
-            return next;
-        });
+    const persistSidebar = useCallback((next: boolean) => {
+        setSidebarOpen(next);
+        try {
+            localStorage.setItem("shape-agent-sidebar", String(next));
+        } catch {
+            /* ignore */
+        }
     }, []);
+    const toggleSidebar = useCallback(() => persistSidebar(!sidebarOpen), [persistSidebar, sidebarOpen]);
 
     const toggleWorkspace = useCallback(() => {
         if (!project_path) return;
@@ -245,7 +244,8 @@ export function AgentLayout({ children }: { children: React.ReactNode }) {
             const detail = (e as CustomEvent<{ id?: string; value?: boolean }>).detail;
             const id = detail?.id;
             if (id === "primary-sidebar" || id === "agent-sidebar") {
-                toggleSidebar();
+                if (typeof detail?.value === "boolean") persistSidebar(detail.value);
+                else toggleSidebar();
             }
             if (id === "secondary-sidebar" || id === "agent-workspace") {
                 if (detail?.value === false) persistWorkspace(false);
@@ -284,9 +284,16 @@ export function AgentLayout({ children }: { children: React.ReactNode }) {
                 return;
             }
             setOverlay(detail);
-            setSidebarOpen(true);
+            persistSidebar(true);
+        };
+        const onReset = () => {
+            setOverlay(null);
+            persistSidebar(true);
+            persistWorkspace(true);
+            widthRef.current = DEFAULT_WORKSPACE_WIDTH;
+            setWorkspaceWidth(DEFAULT_WORKSPACE_WIDTH);
             try {
-                localStorage.setItem("shape-agent-sidebar", "true");
+                localStorage.removeItem("shape-agent-workspace-width");
             } catch {
                 /* ignore */
             }
@@ -299,14 +306,16 @@ export function AgentLayout({ children }: { children: React.ReactNode }) {
         window.addEventListener("shape-set-active-tab", onTab as EventListener);
         window.addEventListener("shape-layout-toggle", onToggle as EventListener);
         window.addEventListener("shape-agent-overlay", onOverlay as EventListener);
+        window.addEventListener("shape-layout-reset", onReset);
         window.addEventListener("shape-open-pull-requests", onPrs);
         return () => {
             window.removeEventListener("shape-set-active-tab", onTab as EventListener);
             window.removeEventListener("shape-layout-toggle", onToggle as EventListener);
             window.removeEventListener("shape-agent-overlay", onOverlay as EventListener);
+            window.removeEventListener("shape-layout-reset", onReset);
             window.removeEventListener("shape-open-pull-requests", onPrs);
         };
-    }, [project_path, persistWorkspace, toggleSidebar, toggleWorkspace]);
+    }, [project_path, persistSidebar, persistWorkspace, toggleSidebar, toggleWorkspace]);
 
     useEffect(() => {
         const paint = (panelPx: number, slotPx: number) => {
@@ -436,9 +445,7 @@ export function AgentLayout({ children }: { children: React.ReactNode }) {
         const onOpenTerminal = () => openWorkspaceTerminal();
         const onShortcut = (e: Event) => {
             const detail = (e as CustomEvent<{ action?: string }>).detail;
-            if (detail?.action === "open" || detail?.action === "toggle" || !detail?.action) {
-                openWorkspaceTerminal();
-            }
+            if (detail?.action === "open" || detail?.action === "toggle" || detail?.action === "new" || detail?.action === "split" || !detail?.action) setOverlay(null);
         };
         window.addEventListener("shape-open-workspace-terminal", onOpenTerminal);
         window.addEventListener("shape-terminal-shortcut", onShortcut as EventListener);
@@ -447,14 +454,6 @@ export function AgentLayout({ children }: { children: React.ReactNode }) {
             window.removeEventListener("shape-terminal-shortcut", onShortcut as EventListener);
         };
     }, [openWorkspaceTerminal]);
-
-    useEffect(() => {
-        if (overlay?.type !== "settings") return;
-        if (!overlay.category && !overlay.section) return;
-        window.dispatchEvent(new CustomEvent("shape-settings-navigate", {
-            detail: { category: overlay.category ?? "", section: overlay.section ?? "" },
-        }));
-    }, [overlay]);
 
     const blockingOverlay = overlay && overlay.type !== "settings" ? overlay : null;
     const overlayOpen = blockingOverlay != null;
@@ -468,6 +467,8 @@ export function AgentLayout({ children }: { children: React.ReactNode }) {
                 <Suspense fallback={null}>
                     <SettingsView
                         dialog
+                        category={overlay.category}
+                        section={overlay.section}
                         onBack={() => setOverlay(null)}
                     />
                 </Suspense>

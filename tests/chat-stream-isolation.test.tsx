@@ -278,6 +278,24 @@ describe("chat stream isolation", () => {
         expect(transcript()).not.toContain("STOLEN");
     });
 
+    it("leaves the new draft alone when a background chat finishes", async () => {
+        await startTurn("chat-a", "from a", "t-a");
+        act(() => {
+            api.current?.setViewingConversation("__new_chat__");
+        });
+        await act(async () => {
+            await emit("chat_complete", {
+                conversationId: "chat-a",
+                turnId: "t-a",
+                content: "FINAL-A",
+            });
+        });
+
+        expect(transcript()).toBe("");
+        expect(api.current?.peekSnapshot("chat-a")?.map((message) => message.content))
+            .toEqual(["from a", "FINAL-A"]);
+    });
+
     it("keeps a subagent thread off the parent chat, including a thread that starts during a draft", async () => {
         await startTurn("chat-parent", "parent question", "t-parent");
         await act(async () => {

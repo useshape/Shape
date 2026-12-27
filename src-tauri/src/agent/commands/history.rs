@@ -307,7 +307,7 @@ pub fn stash_live_conversation(state: &AgentState, proj_path: &str) -> Result<()
         let mut conv_id_guard = state.current_conversation_id.lock()?;
         let id = conv_id_guard
             .clone()
-            .unwrap_or_else(|| format!("{}", now_f64() as u64));
+            .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
         *conv_id_guard = Some(id.clone());
         id
     };
@@ -503,7 +503,12 @@ pub fn append_thread_messages(
         let Some(existing) = list.iter_mut().find(|c| c.id == id) else {
             return Err(AppError::Message(format!("Thread {id} was not found")));
         };
-        existing.history.extend(extra);
+        for msg in extra {
+            if msg.role == "assistant" && existing.history.last().is_some_and(|last| last.role == "assistant") {
+                existing.history.pop();
+            }
+            existing.history.push(msg);
+        }
         existing.timestamp = now_f64();
         collapse_duplicate_assistants(&mut existing.history);
         list.clone()
@@ -713,25 +718,24 @@ pub fn messages_with_steers(
 }
 
 /// Drop consecutive assistant messages left by snapshot-then-append races.
+/// A user turn has one assistant bubble. Checkpoint text and the finished
+/// transcript often differ in think-tag spacing, so prefix overlap is not enough.
 pub fn collapse_duplicate_assistants(hist: &mut Vec<ChatMessage>) {
     let mut i = 1;
     while i < hist.len() {
         let prev_assistant = hist[i - 1].role == "assistant";
         let this_assistant = hist[i].role == "assistant";
         if prev_assistant && this_assistant {
-            let prev = &hist[i - 1].content;
-            let this = &hist[i].content;
-            let overlap = prev == this
-                || (!prev.is_empty() && this.starts_with(prev))
-                || (!this.is_empty() && prev.starts_with(this));
-            if overlap {
-                if this.len() >= prev.len() {
-                    hist.remove(i - 1);
-                } else {
-                    hist.remove(i);
-                }
-                continue;
+            let keep_later = hist[i].model.is_some()
+                || hist[i - 1].model.is_none()
+                || hist[i].content.len() >= hist[i - 1].content.len();
+            if keep_later {
+                let kept = hist.remove(i);
+                hist[i - 1] = kept;
+            } else {
+                hist.remove(i);
             }
+            continue;
         }
         i += 1;
     }
@@ -883,6 +887,27 @@ mod tests {
         collapse_duplicate_assistants(&mut hist);
         assert_eq!(hist.len(), 2);
         assert_eq!(hist[1].content, "Hello world");
+    }
+
+    #[test]
+    fn collapse_keeps_one_assistant_when_checkpoint_and_final_differ() {
+        let mut hist = vec![
+            msg("user", "hi"),
+            msg("assistant", "<think>Look</think>\n\n<cat>a.ts</cat>"),
+            ChatMessage {
+                role: "assistant".into(),
+                content: "<think>\nLook\n</think>\n<cat>a.ts</cat>".into(),
+                timestamp: 2.0,
+                stats: None,
+                model: Some("deepseek/deepseek-v4-flash".into()),
+                feedback: None,
+                hidden: false,
+            },
+        ];
+        collapse_duplicate_assistants(&mut hist);
+        assert_eq!(hist.len(), 2);
+        assert_eq!(hist[1].model.as_deref(), Some("deepseek/deepseek-v4-flash"));
+        assert!(hist[1].content.contains("<think>\nLook"));
     }
 
     #[test]

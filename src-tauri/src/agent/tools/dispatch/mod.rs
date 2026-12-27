@@ -21,9 +21,6 @@ use tauri::{Emitter, Manager};
 use crate::agent::models::AgentState;
 use crate::commands::pty::PtyState;
 use common::{blocked_outcome, error_outcome, is_read_only_mode, record_tool_event};
-use meta::design_gate_blocks_tool;
-
-const DESIGN_GATE_BLOCK_MSG: &str = "The user is still choosing a component preview. Do not edit files or run commands until they pick one (or skip).";
 
 const TRUST_GATED_TOOLS: &[&str] = &[
     "run_terminal",
@@ -187,10 +184,6 @@ pub async fn execute_tool(name: &str, args_json: &str, ctx: &ToolCtx<'_>) -> Too
     if name == "spawn_subagent" && crate::agent::subagents::spawn_depth(ctx.conversation_id.as_deref()) >= 2 {
         return blocked_outcome(name, "Threads can nest one level. This thread cannot spawn another.");
     }
-    if design_gate_blocks_tool(name, ctx) {
-        return blocked_outcome(name, DESIGN_GATE_BLOCK_MSG);
-    }
-
     if is_read_only_mode(ctx.mode)
         && ((name.starts_with("mcp_") && name != "mcp_search")
             || name == "plugin_run"
@@ -320,6 +313,7 @@ pub async fn execute_tool(name: &str, args_json: &str, ctx: &ToolCtx<'_>) -> Too
         "spawn_subagent" => subagent::tool_spawn_subagent(&args, ctx).await,
         "message_subagent" => subagent::tool_message_subagent(&args, ctx),
         "stop_subagent" => subagent::tool_stop_subagent(&args, ctx),
+        "list_subagents" => subagent::tool_list_subagents(&args, ctx),
         "report_progress" => meta::tool_report_progress(&args),
         "update_todos" => meta::tool_update_todos(&args, ctx),
         "screenshot_page" => meta::tool_screenshot_page(&args, ctx).await,
@@ -334,7 +328,6 @@ pub async fn execute_tool(name: &str, args_json: &str, ctx: &ToolCtx<'_>) -> Too
         "generate_svg" => crate::agent::tools::generate::tool_generate_svg(&args, ctx).await,
         "generate_image" => crate::agent::tools::generate::tool_generate_image(&args, ctx).await,
         "edit_image" => crate::agent::tools::generate::tool_edit_image(&args, ctx).await,
-        "render_design_previews" => meta::tool_render_design_previews(&args, ctx).await,
         "finish" => meta::tool_finish(&args),
         "load_tools" => tool_load_tools(&args, ctx),
         "load_skill" => tool_load_skill(&args, ctx),

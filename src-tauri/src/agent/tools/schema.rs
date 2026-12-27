@@ -5,7 +5,7 @@ use serde_json::{json, Value};
 use crate::agent::model_router::ModelFamily;
 
 mod defs;
-use defs::{tool, read_file, list_dir, search_files, search_codebase, codebase_overview, map_module, grep, show_images, web_search, create_directory, create_file, edit_file, apply_patch, read_lints, delete_file, rename_file, run_terminal, git_status, git_fetch, git_log, git_stage, git_commit, git_diff, git_branches, git_create_branch, git_switch, git_sync, git_worktree, decide, check_done, list_terminals, read_terminal, schedule_followup, wait, write_to_terminal, save_plan, spawn_subagent, report_progress, update_todos, finish, list_chats, read_chat, render_design_previews, plugin_list, plugin_search, plugin_tools, plugin_run, plugin_connect, generate_svg, generate_image, edit_image, send_file, request_access, show_map, save_media, browse, screenshot_page, inspect_runtime, mcp_search, mcp_call, adversarial_review, screenshot_desktop, system_diagnostics, profile_processes, inspect_ports, inspect_sqlite, http_request, analyze_trace, inspect_archive, extract_archive, inspect_font, inspect_computer, visit_url, plan_tests, message_subagent, stop_subagent};
+use defs::{tool, read_file, list_dir, search_files, search_codebase, codebase_overview, map_module, grep, show_images, web_search, create_directory, create_file, edit_file, apply_patch, read_lints, delete_file, rename_file, run_terminal, git_status, git_fetch, git_log, git_stage, git_commit, git_diff, git_branches, git_create_branch, git_switch, git_sync, git_worktree, decide, check_done, list_terminals, read_terminal, schedule_followup, wait, write_to_terminal, save_plan, spawn_subagent, report_progress, update_todos, finish, list_chats, read_chat, plugin_list, plugin_search, plugin_tools, plugin_run, plugin_connect, generate_svg, generate_image, edit_image, send_file, request_access, show_map, save_media, browse, screenshot_page, inspect_runtime, mcp_search, mcp_call, adversarial_review, screenshot_desktop, system_diagnostics, profile_processes, inspect_ports, inspect_sqlite, http_request, analyze_trace, inspect_archive, extract_archive, inspect_font, inspect_computer, visit_url, plan_tests, message_subagent, stop_subagent, list_subagents};
 
 /// Return the full tool set as a JSON array ready to drop into a chat completion request.
 #[allow(dead_code)]
@@ -76,6 +76,7 @@ pub fn all_tools_for_family(family: ModelFamily) -> Vec<Value> {
         spawn_subagent(),
         message_subagent(),
         stop_subagent(),
+        list_subagents(),
         report_progress(),
         update_todos(),
         browse(),
@@ -165,13 +166,7 @@ pub fn tools_for_mode_family_and_memory(
             tools
         }
         "ask" => ask_tools(),
-        "visual" | "design" => {
-            let mut tools = all_tools_for_family(family);
-            insert_before_finish(&mut tools, render_design_previews());
-            tools.extend(extra);
-            tools
-        }
-        "code" | "review" | "agent" | "auto" => {
+        "visual" | "design" | "code" | "review" | "agent" | "auto" => {
             let mut tools = all_tools_for_family(family);
             tools.extend(extra);
             tools
@@ -196,7 +191,6 @@ pub fn stable_tools(family: ModelFamily) -> Vec<Value> {
     for tool in [
         list_chats(),
         read_chat(),
-        render_design_previews(),
         mcp_search(),
         mcp_call(),
         schedule_followup(),
@@ -287,7 +281,7 @@ fn steer_pack_for(name: &str) -> Option<&'static str> {
         | "rename_file" | "read_lints" => Some("workspace"),
         "codebase_overview" | "map_module" | "search_codebase" | "schedule_followup"
         | "adversarial_review" | "send_file" | "spawn_subagent" | "message_subagent"
-        | "stop_subagent" | "update_todos" | "check_done" | "decide" | "show_map"
+        | "stop_subagent" | "list_subagents" | "check_done" | "decide" | "show_map"
         | "http_request" | "analyze_trace" => Some("explore"),
         "plugin_list" | "plugin_tools" | "plugin_search" | "plugin_run" | "plugin_connect"
         | "mcp_search" | "mcp_call" => Some("plugins"),
@@ -302,7 +296,7 @@ fn steer_pack_for(name: &str) -> Option<&'static str> {
         "generate_svg" | "generate_image" | "edit_image" | "save_media"
         | "inspect_computer" | "screenshot_desktop" | "show_images" | "system_diagnostics"
         | "profile_processes" | "inspect_ports" | "inspect_sqlite" | "inspect_archive"
-        | "extract_archive" | "inspect_font" | "render_design_previews" => Some("media"),
+        | "extract_archive" | "inspect_font" => Some("media"),
         _ => None,
     }
 }
@@ -432,6 +426,7 @@ pub fn apply_talk_tools(tools: Vec<Value>) -> Vec<Value> {
         "spawn_subagent",
         "message_subagent",
         "stop_subagent",
+        "list_subagents",
         "report_progress",
         "update_todos",
         "check_done",
@@ -477,7 +472,6 @@ const MUTATING_TOOLS: &[&str] = &[
     "git_sync",
     "git_worktree",
     "update_todos",
-    "render_design_previews",
     "plugin_run",
     "edit_image",
     "save_media",
@@ -542,6 +536,13 @@ pub fn strip_disabled_tools(tools: &mut Vec<Value>, disabled: &[String]) {
     });
 }
 
+pub fn include_check_done(tools: &mut Vec<Value>) {
+    if tools.iter().any(|tool| tool_fn_name(tool) == "check_done") {
+        return;
+    }
+    insert_before_finish(tools, check_done());
+}
+
 pub fn include_adversarial_review(tools: &mut Vec<Value>) {
     if tools.iter().any(|tool| tool_fn_name(tool) == "adversarial_review") {
         return;
@@ -549,11 +550,21 @@ pub fn include_adversarial_review(tools: &mut Vec<Value>) {
     insert_before_finish(tools, adversarial_review());
 }
 
+pub fn include_helper_network(tools: &mut Vec<Value>) {
+    for tool in [message_subagent(), list_subagents(), stop_subagent()] {
+        let name = tool_fn_name(&tool).to_string();
+        if tools.iter().any(|item| tool_fn_name(item) == name) {
+            continue;
+        }
+        insert_before_finish(tools, tool);
+    }
+}
+
 /// What each deferred pack is for. The model matches the request to this.
 /// The router does not.
 pub fn deferred_pack_guide() -> &'static str {
     "Tools for the common case are already listed. If the request needs something that is not listed, call load_tools with that pack before you say you cannot do it. Do not substitute the shell, search_files, or read_file for a tool named here.\n\
-explore: a project overview is codebase_overview. The shape of one source file is map_module. Where something lives is search_codebase. A checklist is update_todos. A later reminder is schedule_followup. Asking the user to pick is decide. Checking a claim against tool output is check_done. A place on a map is show_map. Handing them a file is send_file. A local HTTP API is http_request. A crash or traceback is analyze_trace. A helper thread is spawn_subagent, a follow-up to that same helper is message_subagent, and stopping it is stop_subagent.\n\
+explore: a project overview is codebase_overview. The shape of one source file is map_module. Where something lives is search_codebase. A later reminder is schedule_followup. Asking the user to pick is decide. Checking a claim against tool output is check_done. A place on a map is show_map. Handing them a file is send_file. A local HTTP API is http_request. A crash or traceback is analyze_trace. A helper thread is spawn_subagent, a follow-up to that same helper is message_subagent, checking helpers is list_subagents, and stopping one is stop_subagent.\n\
 browse: open a site, click through it, screenshot that page, or read its console and network. visit_url only fetches text and is not a browser. A picture of the page is screenshot_page.\n\
 media: a picture or photo is generate_image. An icon or chart is generate_svg. Changing a picture is edit_image. Saving that result into the project is save_media. A photo of a place or thing is show_images. A desktop screenshot is screenshot_desktop. Memory and disks are system_diagnostics. Busy programs are profile_processes. Listening ports are inspect_ports. This computer's OS is inspect_computer. A sqlite file is inspect_sqlite. A zip or tar is inspect_archive. Unpacking a zip into the project is extract_archive. A font file is inspect_font.\n
 plugins: which apps are connected is plugin_list. What one app can do is plugin_tools. Finding an action is plugin_search. Running it is plugin_run. Connecting an app is plugin_connect. A tool server is mcp_search, then mcp_call.\n\
@@ -731,12 +742,12 @@ mod tests {
     }
 
     #[test]
-    fn visual_mode_has_design_previews_code_does_not() {
+    fn visual_and_code_omit_design_previews() {
         let visual = tools_for_mode_and_family("visual", ModelFamily::OpenAi, vec![]);
         let code = tools_for_mode_and_family("code", ModelFamily::OpenAi, vec![]);
         let v = tool_names(&visual);
         let c = tool_names(&code);
-        assert!(v.contains(&"render_design_previews".to_string()));
+        assert!(!v.contains(&"render_design_previews".to_string()));
         assert!(!c.contains(&"render_design_previews".to_string()));
     }
 
@@ -749,7 +760,7 @@ mod tests {
         assert!(code.contains(&"mcp_search".to_string()));
         assert!(code.contains(&"mcp_call".to_string()));
         assert!(code.contains(&"list_chats".to_string()));
-        assert!(code.contains(&"render_design_previews".to_string()));
+        assert!(!code.contains(&"render_design_previews".to_string()));
         assert_eq!(code, tool_names(&stable_tools(ModelFamily::OpenAi)));
     }
 
@@ -776,6 +787,7 @@ mod tests {
         assert!(names.contains(&"plugin_list".to_string()));
         assert!(names.contains(&"plugin_tools".to_string()));
         assert!(names.contains(&"finish".to_string()));
+        assert!(names.contains(&"update_todos".to_string()));
         assert!(!names.contains(&"ask_user".to_string()));
         assert!(!names.contains(&"decide".to_string()));
         assert!(names.contains(&"read_file".to_string()));
@@ -875,8 +887,8 @@ mod tests {
             "spawn_subagent",
             "message_subagent",
             "stop_subagent",
+            "list_subagents",
             "http_request",
-            "update_todos",
             "show_map",
             "analyze_trace",
         ] {
@@ -885,6 +897,10 @@ mod tests {
                 "{banned} is on a fresh turn: {names:?}"
             );
         }
+        assert!(
+            names.iter().any(|name| name == "update_todos"),
+            "update_todos should stay listed: {names:?}"
+        );
     }
 
     #[test]

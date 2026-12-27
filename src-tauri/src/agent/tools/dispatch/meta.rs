@@ -4,13 +4,12 @@ use serde_json::{json, Value};
 use base64::Engine;
 
 use crate::agent::commands::streaming;
-use crate::agent::models::{DesignPickConcept, PendingDesignPick};
 use crate::agent::tools::page_shot;
 use crate::commands::preview_render;
 
 use super::common::{
-    blocked_outcome, cleanup_pending_design_pick, clip, error_outcome, escape_todo_content,
-    escape_xml_attr, escape_xml_preview_source, escape_xml_text, get_str, wait_for_design_pick,
+    blocked_outcome, clip, error_outcome, escape_todo_content,
+    escape_xml_attr, escape_xml_text, get_str,
 };
 use super::{SideEffect, ToolCtx, ToolOutcome};
 
@@ -525,219 +524,6 @@ mod plan_storage_tests {
     }
 }
 
-pub(super) async fn tool_render_design_previews(args: &Value, ctx: &ToolCtx<'_>) -> ToolOutcome {
-    if !ctx.mode.eq_ignore_ascii_case("visual") && !ctx.mode.eq_ignore_ascii_case("design") {
-        return blocked_outcome(
-            "render_design_previews",
-            "Component previews are only available in Visual mode.",
-        );
-    }
-
-    let concepts = match args.get("concepts").and_then(|v| v.as_array()) {
-        Some(arr) if !arr.is_empty() => arr,
-        _ => {
-            return error_outcome(
-                "render_design_previews",
-                "concepts must be a non-empty array of 1–3 component previews.",
-            );
-        }
-    };
-
-    if concepts.len() > 3 {
-        return error_outcome(
-            "render_design_previews",
-            "At most 3 component examples. Split into another call only if the user asks for more after picking.",
-        );
-    }
-
-    let pick_id = format!("dp-{}", uuid::Uuid::new_v4());
-
-    ctx.emit_status(
-        json!({
-            "phase": "tool",
-            "tool": "render_design_previews",
-            "label": "Creating preview",
-        }),
-    );
-
-    let mut inner = String::new();
-    let mut catalog: Vec<DesignPickConcept> = Vec::new();
-    let mut rendered = 0usize;
-
-    for concept in concepts.iter().take(3) {
-        if ctx.cancel.is_cancelled() {
-            break;
-        }
-        let id = concept
-            .get("id")
-            .and_then(|v| v.as_str())
-            .unwrap_or("")
-            .trim();
-        let name = concept
-            .get("name")
-            .and_then(|v| v.as_str())
-            .unwrap_or("Concept")
-            .trim();
-        let style = concept
-            .get("style")
-            .and_then(|v| v.as_str())
-            .unwrap_or("")
-            .trim();
-        let jsx = concept
-            .get("jsx")
-            .and_then(|v| v.as_str())
-            .map(str::trim)
-            .filter(|s| !s.is_empty());
-        let html = concept
-            .get("html")
-            .and_then(|v| v.as_str())
-            .map(str::trim)
-            .filter(|s| !s.is_empty());
-        let (kind, source) = match (jsx, html) {
-            (Some(jsx), _) => ("react", jsx),
-            (_, Some(html)) => ("html", html),
-            _ => continue,
-        };
-        if id.is_empty() {
-            continue;
-        }
-        let width = concept
-            .get("width")
-            .and_then(|v| v.as_u64())
-            .unwrap_or(640)
-            .clamp(320, 1200) as u32;
-        let height = concept
-            .get("height")
-            .and_then(|v| v.as_u64())
-            .unwrap_or(360)
-            .clamp(200, 640) as u32;
-
-        rendered += 1;
-        inner.push_str(&format!(
-            r#"<design_preview id="{}" name="{}" style="{}" width="{}" height="{}" kind="{}">{}</design_preview>"#,
-            escape_xml_attr(id),
-            escape_xml_attr(name),
-            escape_xml_attr(style),
-            width,
-            height,
-            kind,
-            escape_xml_preview_source(source),
-        ));
-        catalog.push(DesignPickConcept {
-            id: id.to_string(),
-            name: name.to_string(),
-            style: style.to_string(),
-        });
-    }
-
-    if rendered == 0 {
-        if ctx.cancel.is_cancelled() {
-            return ToolOutcome {
-                tool_result: "Design preview rendering was cancelled.".to_string(),
-                ui_chunk: String::new(),
-                side_effect: None,
-            };
-        }
-        return error_outcome(
-            "render_design_previews",
-            "No previews could be rendered. Provide valid React JSX (preferred) or HTML per concept.",
-        );
-    }
-
-    if let Ok(mut guard) = ctx.agent_state.design_preview.lock() {
-        guard.gate_active = true;
-    }
-    if let Ok(mut pendings) = ctx.agent_state.pending_design_picks.lock() {
-        pendings.insert(
-            pick_id.clone(),
-            PendingDesignPick {
-                id: pick_id.clone(),
-                concepts: catalog.clone(),
-                conversation_id: ctx.conversation_id.clone(),
-            },
-        );
-    }
-
-    let pending_ui = design_previews_ui(&pick_id, "pending", "", &inner);
-    ctx.emit_ui_token(&pending_ui);
-    ctx.emit_status(
-        json!({ "phase": "approval", "label": "Waiting for you to pick a design" }),
-    );
-    let _ = ctx.emit("agent-design-pick-pending", json!({ "id": pick_id }));
-
-    let answer = wait_for_design_pick(&pick_id, ctx).await;
-    cleanup_pending_design_pick(&pick_id, ctx);
-    if let Ok(mut guard) = ctx.agent_state.design_preview.lock() {
-        guard.gate_active = false;
-    }
-
-    let (status, selected, result) = match answer {
-        None => (
-            "cancelled".to_string(),
-            String::new(),
-            "The user stopped before picking a preview. Continue with a reasonable default and do not show the same gallery again.".to_string(),
-        ),
-        Some(payload) if payload == "__timeout__" => (
-            "skipped".to_string(),
-            String::new(),
-            format!("The design pick was not answered. {}", super::common::APPROVAL_MOVED_ON),
-        ),
-        Some(payload) if payload == "__skipped__" => {
-            (
-                "skipped".to_string(),
-                String::new(),
-                "The user skipped these previews. Do not treat any variant as chosen. Continue only if they already asked you to implement; otherwise wait for a pick or a later @mention.".to_string(),
-            )
-        }
-        Some(payload) => {
-            let parsed: Value = serde_json::from_str(&payload).unwrap_or(json!({}));
-            let concept_id = parsed
-                .get("id")
-                .and_then(|v| v.as_str())
-                .map(|s| s.to_string())
-                .filter(|s| !s.is_empty())
-                .unwrap_or_else(|| payload.trim().to_string());
-            let hit = catalog.iter().find(|c| c.id == concept_id);
-            let name = hit.map(|c| c.name.as_str()).unwrap_or(concept_id.as_str());
-            let style = hit.map(|c| c.style.as_str()).unwrap_or("");
-            let tweaks = parsed.get("tweaks").cloned().unwrap_or(json!({}));
-            let tweak_note = if tweaks.is_null() || tweaks == json!({}) {
-                String::new()
-            } else {
-                format!(
-                    " The user tweaked live CSS: {}.",
-                    serde_json::to_string(&tweaks).unwrap_or_default()
-                )
-            };
-            (
-                "selected".to_string(),
-                concept_id.clone(),
-                format!(
-                    "The user picked concept `{concept_id}` (`{name}` — {style}). Implement THIS variant in the project files. Do not re-render previews unless they ask for more options.{tweak_note}"
-                ),
-            )
-        }
-    };
-
-    let ui = design_previews_ui(&pick_id, &status, &selected, &inner);
-    ctx.emit_ui_token(&ui);
-    ToolOutcome {
-        tool_result: result,
-        ui_chunk: ui,
-        side_effect: None,
-    }
-}
-
-fn design_previews_ui(id: &str, status: &str, selected: &str, inner: &str) -> String {
-    format!(
-        "\n<design_previews id=\"{}\" status=\"{}\" selected=\"{}\">{}</design_previews>\n",
-        escape_xml_attr(id),
-        escape_xml_attr(status),
-        escape_xml_attr(selected),
-        inner
-    )
-}
-
 
 pub(super) async fn tool_screenshot_page(args: &Value, ctx: &ToolCtx<'_>) -> ToolOutcome {
     let url_arg = args.get("url").and_then(|v| v.as_str());
@@ -952,23 +738,6 @@ pub(super) fn tool_finish(args: &Value) -> ToolOutcome {
         ui_chunk,
         side_effect: Some(SideEffect::Finished { summary }),
     }
-}
-
-pub(super) fn design_gate_blocks_tool(name: &str, ctx: &ToolCtx<'_>) -> bool {
-    if !ctx.agent_state.design_gate_blocks_writes() {
-        return false;
-    }
-    matches!(
-        name,
-        "run_terminal"
-            | "create_file"
-            | "edit_file"
-            | "apply_patch"
-            | "create_directory"
-            | "delete_file"
-            | "rename_file"
-            | "save_plan"
-    )
 }
 
 #[cfg(test)]

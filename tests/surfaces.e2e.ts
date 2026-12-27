@@ -65,6 +65,7 @@ async function signIn(browser: {
 }) {
   await browser.route("http://localhost:3000/api/**", (route) => route.fulfill({ status: 204, body: "" }));
   await browser.addInitScript(() => {
+    if (location.origin === "null") return;
     localStorage.setItem("shape-auth-token", "e2e-audit-token");
     localStorage.setItem("shape-auth-refresh-token", "e2e-refresh");
     localStorage.setItem("shape-auth-profile", JSON.stringify({
@@ -95,8 +96,7 @@ test.describe("shape surfaces", () => {
     await browser.route("http://localhost:3000/api/account", (route) => route.fulfill({ json: account }));
 
     await app.open("/settings");
-    await screen.getByText("Audit User").waitFor();
-    await screen.getByRole("button", "Models").tap();
+    await screen.getByRole("navigation", "Settings sections").getByRole("button", "Models").tap();
 
     await expect(screen.getByRole("button", "GPT-OSS 20B")).toBeVisible();
     await expect(screen.getByText("Shape Auto")).toHaveCount(0);
@@ -136,7 +136,7 @@ test.describe("shape surfaces", () => {
 
     await app.open("/settings");
 
-    await expect(screen.getByText("Audit User")).toBeVisible();
+    await expect(screen.getByRole("button", "Manage billing")).toBeVisible();
     await expect.poll(() => browser.evaluate(() => localStorage.getItem("shape-auth-refresh-token"))).toBe("e2e-refresh");
   });
 
@@ -146,7 +146,7 @@ test.describe("shape surfaces", () => {
     await browser.route("http://localhost:3000/api/account", (route) => route.fulfill({ json: account }));
 
     await app.open("/settings");
-    await screen.getByText("Audit User").waitFor();
+    await screen.getByRole("button", "Manage billing").waitFor();
 
     const req = await accountHit;
     const url = typeof req.url === "function" ? req.url() : req.url;

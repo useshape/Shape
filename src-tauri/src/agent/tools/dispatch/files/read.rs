@@ -19,8 +19,11 @@ pub(in crate::agent::tools::dispatch) fn tool_read_file(args: &Value, ctx: &Tool
     let start = args.get("start_line").and_then(|v| v.as_u64()).map(|v| v as usize);
     let end = args.get("end_line").and_then(|v| v.as_u64()).map(|v| v as usize);
 
-    if let Some(image) = files::read_image_for_model(&path, ctx.project_path) {
-        return image_read_outcome(&path, image, ctx.conversation_id.as_deref());
+    let svg = path.rsplit('.').next().is_some_and(|ext| ext.eq_ignore_ascii_case("svg"));
+    if !svg {
+        if let Some(image) = files::read_image_for_model(&path, ctx.project_path) {
+            return image_read_outcome(&path, image);
+        }
     }
 
     if std::path::Path::new(&path)
@@ -64,31 +67,15 @@ pub(in crate::agent::tools::dispatch) fn tool_read_file(args: &Value, ctx: &Tool
     }
 }
 
-pub(super) fn image_read_outcome(path: &str, image: files::ImageRead, conversation_id: Option<&str>) -> ToolOutcome {
+pub(super) fn image_read_outcome(path: &str, image: files::ImageRead) -> ToolOutcome {
     let tag = crate::agent::tools::page_shot::attached_image_tag(&image.name, &image.mime, &image.data_url);
-    let (card, media_id) = crate::agent::tools::page_shot::share_image_card(
-        &image.raw,
-        &image.mime,
-        conversation_id,
-        path,
-        &image.name,
-    );
     let kb = image.bytes / 1024;
-    let id_note = if media_id.is_empty() {
-        String::new()
-    } else {
-        format!(" media_id={media_id}.")
-    };
     ToolOutcome {
         tool_result: format!(
-            "Image file {path} ({}, {kb} KB).{id_note} The chat shows it as a card the user can open or download. Describe what you actually see. This file was in the project; the user did not have to attach it.",
+            "Image file {path} ({}, {kb} KB). Describe what you actually see. This file was in the project; the user did not ask to display it.",
             image.mime
         ),
-        ui_chunk: if card.is_empty() {
-            format!("\nRead image {path}. The image could not be saved as a card.\n")
-        } else {
-            card
-        },
+        ui_chunk: cat_ui_chunk(path, None, None),
         side_effect: Some(super::super::SideEffect::PageScreenshot { tag }),
     }
 }

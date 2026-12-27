@@ -637,11 +637,15 @@ html {
   --tw-ring-offset-color: transparent;
 }
 
-button:focus,
-button:focus-visible,
-[role="button"]:focus,
-[role="button"]:focus-visible {
-  outline: none;
+@layer base {
+  :where(button, a[href], [role="button"], [role="tab"]):focus:not(:focus-visible) {
+    outline: none;
+  }
+
+  :where(button, a[href], [role="button"], [role="tab"]):focus-visible {
+    outline: 2px solid var(--accent-text);
+    outline-offset: -2px;
+  }
 }
 
 /* Kill Monaco's inherited vs-dark blue focus outline */
@@ -1600,11 +1604,37 @@ html[data-chrome="macos"] [data-chrome-leading="true"] {
   }
 }
 
+.agent-status-peak {
+  color: var(--text-primary);
+  background-image: linear-gradient(
+    90deg,
+    var(--text-muted) 0%,
+    var(--text-primary) 42%,
+    #fff 50%,
+    var(--text-primary) 58%,
+    var(--text-muted) 100%
+  );
+  background-size: 220% 100%;
+  background-clip: text;
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  animation: agent-status-peak 720ms linear infinite;
+}
+
+@keyframes agent-status-peak {
+  0% { background-position: 100% 0; }
+  100% { background-position: -100% 0; }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .agent-progress-loading-text {
+  .agent-progress-loading-text,
+  .agent-status-peak {
     animation: none;
     background-image: none;
     -webkit-text-fill-color: var(--text-muted);
+  }
+  .agent-status-peak {
+    -webkit-text-fill-color: var(--text-primary);
   }
 }
 

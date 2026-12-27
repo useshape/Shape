@@ -2,7 +2,6 @@
 
 import {
     ArrowRight,
-    ChevronDown,
     CircleHelp,
     Globe,
     LogOut,
@@ -176,14 +175,12 @@ export function AccountMenuButton({
     className,
     side = "bottom",
     align = "start",
-    chevron = true,
     showName = false,
     avatarSize = 20,
 }: {
     className?: string;
     side?: "top" | "bottom";
     align?: "start" | "end";
-    chevron?: boolean;
     showName?: boolean;
     avatarSize?: number;
 }) {
@@ -201,8 +198,7 @@ export function AccountMenuButton({
                 type="button"
                 aria-label="Account"
                 className={cn(
-                    "flex items-center rounded-md py-0.5 text-left hover:bg-panel-hover",
-                    chevron ? "gap-2 px-1" : "gap-2 px-1.5",
+                    "flex items-center gap-2 rounded-md px-1.5 py-0.5 text-left hover:bg-panel-hover",
                     className,
                 )}
             >
@@ -219,9 +215,6 @@ export function AccountMenuButton({
                         {displayName}
                         {isFree ? <span className="text-text-muted"> · Free</span> : null}
                     </span>
-                ) : null}
-                {chevron || showName ? (
-                    <ChevronDown size={14} className="shrink-0 text-text-muted" />
                 ) : null}
             </button>
         </AccountMenu>

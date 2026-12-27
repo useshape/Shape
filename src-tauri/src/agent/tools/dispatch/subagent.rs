@@ -8,6 +8,17 @@ use crate::agent::subagents;
 use super::common::{error_outcome, escape_xml_attr, get_str};
 use super::{ToolCtx, ToolOutcome};
 
+fn helper_store<'a>(ctx: &'a ToolCtx<'a>) -> &'a str {
+    if history::is_chat_work_dir(ctx.project_path)
+        || ctx.project_path.is_empty()
+        || ctx.project_path == history::TALK_STORE
+    {
+        history::TALK_STORE
+    } else {
+        ctx.sealed_project.unwrap_or(ctx.project_path)
+    }
+}
+
 pub(super) async fn tool_spawn_subagent(args: &Value, ctx: &ToolCtx<'_>) -> ToolOutcome {
     if subagents::spawn_depth(ctx.conversation_id.as_deref()) >= 2 {
         return error_outcome(
@@ -60,9 +71,9 @@ pub(super) async fn tool_spawn_subagent(args: &Value, ctx: &ToolCtx<'_>) -> Tool
         ctx.conversation_id.as_deref(),
     )
     .await;
-    if crate::agent::tools::plugins::gate_action(&gate) == "skip"
-        && super::common::honor_spawn_skip(&user_task)
-    {
+    let skip = crate::agent::tools::plugins::gate_action(&gate) == "skip"
+        && super::common::honor_spawn_skip(&user_task);
+    if skip && (!subagents::swarm_mode() || subagents::tiny_or_simple_request(&user_task)) {
         return ToolOutcome {
             tool_result: "Do not spawn a thread. Do the task in this chat, and do not call spawn_subagent again.".into(),
             ui_chunk: String::new(),
@@ -120,7 +131,7 @@ pub(super) async fn tool_spawn_subagent(args: &Value, ctx: &ToolCtx<'_>) -> Tool
 
     ToolOutcome {
         tool_result: format!(
-            "Started thread `{id}` ({title}) on `{model}` with {iso} isolation. It stays nested under this chat. A follow-up to this same helper is message_subagent with id `{id}`. Do not start a second thread for that. Tell the user in one short plain sentence that {title} is running and this chat is waiting. No brackets, markdown links, or dashes. Keep working only on independent tasks that do not touch the same files. Results return to this turn automatically. Do not poll or claim completion before reviewing them.\n{note}",
+            "Started thread `{id}` ({title}) on `{model}` with {iso} isolation. It stays nested under this chat. Message it with message_subagent, inspect it with list_subagents, or stop it with stop_subagent. You can keep working, wait, or start more helpers. Tell the user in one short plain sentence that {title} is running. No brackets, markdown links, or dashes. Do not claim completion before reviewing the result.\n{note}",
             iso = isolation.as_str(),
             note = spawned.note
         ),
@@ -154,6 +165,12 @@ pub(super) fn tool_stop_subagent(args: &Value, ctx: &ToolCtx<'_>) -> ToolOutcome
     if !crate::agent::subagents::is_thread_id(&id) {
         return error_outcome("stop_subagent", "id must be a thread id from spawn_subagent.");
     }
+    if let Some(here) = ctx.conversation_id.as_deref() {
+        let path = helper_store(ctx);
+        if !crate::agent::subagents::same_network(ctx.agent_state, path, here, &id) {
+            return error_outcome("stop_subagent", "That helper is not in this chat.");
+        }
+    }
     crate::agent::subagents::cancel_thread(&id);
     if let Some(token) = ctx.agent_state.conversation_cancel_token(&id) {
         token.cancel();
@@ -178,8 +195,15 @@ pub(super) fn tool_message_subagent(args: &Value, ctx: &ToolCtx<'_>) -> ToolOutc
     if !crate::agent::subagents::is_thread_id(&id) {
         return error_outcome("message_subagent", "id must be a thread id from spawn_subagent.");
     }
+    if let Some(here) = ctx.conversation_id.as_deref() {
+        let path = helper_store(ctx);
+        if !crate::agent::subagents::same_network(ctx.agent_state, path, here, &id) {
+            return error_outcome("message_subagent", "That helper is not in this chat.");
+        }
+    }
     crate::agent::subagents::push_mail(&id, text.clone());
-    if let Some(path) = ctx.sealed_project.or(Some(ctx.project_path)).filter(|p| !p.is_empty()) {
+    let path = helper_store(ctx);
+    if !path.is_empty() {
         let _ = crate::agent::commands::history::append_thread_messages(
             ctx.agent_state,
             path,
@@ -198,7 +222,7 @@ pub(super) fn tool_message_subagent(args: &Value, ctx: &ToolCtx<'_>) -> ToolOutc
     let was_live = crate::agent::subagents::thread_is_live(&id);
     if !was_live {
         let _ = crate::agent::subagents::take_mail(&id);
-        let path = ctx.sealed_project.or(Some(ctx.project_path)).unwrap_or("");
+        let path = helper_store(ctx);
         let Some(app) = ctx.live_app().cloned() else {
             return error_outcome("message_subagent", "No application handle.");
         };
@@ -226,6 +250,25 @@ pub(super) fn tool_message_subagent(args: &Value, ctx: &ToolCtx<'_>) -> ToolOutc
         } else {
             format!("Started `{id}` again with this message. It keeps that thread's history.")
         },
+        ui_chunk: String::new(),
+        side_effect: None,
+    }
+}
+
+pub(super) fn tool_list_subagents(args: &Value, ctx: &ToolCtx<'_>) -> ToolOutcome {
+    let Some(here) = ctx.conversation_id.as_deref().filter(|s| !s.is_empty()) else {
+        return error_outcome("list_subagents", "No chat to list helpers in.");
+    };
+    let path = helper_store(ctx);
+    let root = crate::agent::subagents::network_root(ctx.agent_state, path, here);
+    let focus = args
+        .get("id")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    let body = crate::agent::subagents::network_snapshot(ctx.agent_state, path, &root, focus);
+    ToolOutcome {
+        tool_result: body,
         ui_chunk: String::new(),
         side_effect: None,
     }

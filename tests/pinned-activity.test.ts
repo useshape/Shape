@@ -18,13 +18,15 @@ describe("pinned activity label", () => {
         expect(pinnedActivityLabel(null)).toBeNull();
     });
 
-    it("keeps a live status to a short task phrase", () => {
+    it("keeps a live status only when it already matches the required format", () => {
         expect(clipStatusText("Searching files for the auth store.")).toBe(
             "Searching files for the auth store.",
         );
-        expect(clipStatusText("Let me look at how the composer is currently styled before changing anything.")).toBe(
-            "Let me look at how the composer is currently styled…",
+        expect(clipStatusText("Checking the sidebar layout.")).toBe(
+            "Checking the sidebar layout.",
         );
+        expect(clipStatusText("Let me look at how the composer is currently styled before changing anything.")).toBeNull();
+        expect(clipStatusText("Now let me look at how the ProjectLayout sidebar is built.")).toBeNull();
         expect(clipStatusText("Started the helper — [Marketing page + SEO](agent:thread-1)")).toBe(
             "Started the helper Marketing page + SEO",
         );

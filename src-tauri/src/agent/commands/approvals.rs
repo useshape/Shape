@@ -79,28 +79,17 @@ pub async fn stop_chat_message(
     let stopping_thread = target_id
         .as_deref()
         .is_some_and(crate::agent::subagents::is_thread_id);
-    let has_child_threads = target_id
-        .as_deref()
-        .map(crate::agent::subagents::has_children)
-        .unwrap_or(false);
-    if !target_generating && !stopping_thread && !has_child_threads {
+    if !target_generating && !stopping_thread {
         // Idle / launch remounts used to call stop and still abort captures +
         // kill PTYs below, which tore down WebView2 frames and reloaded the UI.
-        // A new empty chat must not cancel a background turn.
+        // A new empty chat must not cancel a background turn. Stopping the
+        // parent also leaves helpers running.
         return Ok(());
     }
-    let mut cancelled_children = Vec::new();
     if stopping_thread {
         if let Some(id) = target_id.as_deref() {
             crate::agent::subagents::cancel_thread(id);
             if let Some(token) = state.conversation_cancel_token(id) {
-                token.cancel();
-            }
-        }
-    } else if let Some(id) = target_id.as_deref() {
-        cancelled_children = crate::agent::subagents::cancel_children(id);
-        for child in &cancelled_children {
-            if let Some(token) = state.conversation_cancel_token(child) {
                 token.cancel();
             }
         }
@@ -112,9 +101,6 @@ pub async fn stop_chat_message(
                 token.cancel();
             }
             state.dismiss_unresolved_approvals_for(Some(id));
-        }
-        for child in &cancelled_children {
-            state.dismiss_unresolved_approvals_for(Some(child));
         }
         return Ok(());
     }
@@ -146,9 +132,6 @@ pub async fn stop_chat_message(
         }
     }
     state.dismiss_unresolved_approvals_for(target_id.as_deref());
-    for child in &cancelled_children {
-        state.dismiss_unresolved_approvals_for(Some(child));
-    }
 
     // Unlock the UI immediately — title gen / long HTTP must not leave the
     // sidebar spinning until the upstream request finishes.
@@ -199,6 +182,9 @@ pub async fn stop_chat_message(
                 *hist = merged;
             }
         }
+        if let Some(id) = target_id.as_deref() {
+            crate::agent::parent_resume::persist_user_steers(state.inner(), id);
+        }
         if let Some(path) = state.current_project.lock().ok().and_then(|p| p.clone()) {
             let _ = history::save_current_conversation(&state, &path);
         }
@@ -221,6 +207,7 @@ pub async fn stop_chat_message(
             }
             history::mark_last_assistant_stopped(&mut hist);
             let _ = history::upsert_conversation_snapshot(&state, &path, id, &title, hist);
+            crate::agent::parent_resume::persist_user_steers(state.inner(), id);
         }
     }
     if let Some(id) = target_id.as_deref() {
@@ -253,7 +240,13 @@ pub async fn stop_chat_message(
         .abort_and_drain(&app, "Preview capture cancelled")
         .await;
 
-    state.kill_active_terminal(&pty_state).await;
+    let helpers_still_running = target_id
+        .as_deref()
+        .map(crate::agent::subagents::has_children)
+        .unwrap_or(false);
+    if stopping_thread || !helpers_still_running {
+        state.kill_active_terminal(&pty_state).await;
+    }
     Ok(())
 }
 

@@ -39,7 +39,6 @@ import { joinThoughtLines } from "@/lib/chat/thought-text";
 import { PluginLogo } from "@/components/ui/plugin-logo";
 import { ApprovalCard } from "./approval";
 import { humanizeToolName } from "@/lib/mcp/oauth";
-import { BrowseChatCard } from "./browse-frame";
 import { AgentReference } from "@/features/agent/subagents/reference";
 import {
     DropdownMenu,
@@ -452,43 +451,9 @@ export function PluginCallStep({ block }: { block: Chunk }) {
     );
 }
 
-export function StepRow({ block, conversationId }: { block: Chunk; conversationId?: string | null }) {
+export function StepRow({ block }: { block: Chunk; conversationId?: string | null }) {
     if (block.type === "browse_session") {
-        let image = "";
-        let x: number | undefined;
-        let y: number | undefined;
-        let consoleLines: string[] | undefined;
-        try {
-            const parsed = JSON.parse(block.content || "") as {
-                image?: string;
-                x?: number;
-                y?: number;
-                console?: string[];
-            };
-            image = parsed.image || "";
-            x = parsed.x;
-            y = parsed.y;
-            consoleLines = parsed.console;
-        } catch {
-            image = "";
-        }
-        return (
-            <div className="py-0.5">
-                <div className="mt-1.5">
-                    <BrowseChatCard
-                        url={block.visitUrl}
-                        title={block.visitTitle}
-                        status={block.commandStatus}
-                        image={image}
-                        x={x}
-                        y={y}
-                        consoleLines={consoleLines}
-                        followLive={Boolean(block.isGenerating)}
-                        conversationId={conversationId}
-                    />
-                </div>
-            </div>
-        );
+        return null;
     }
 
     if (block.type === "think" || block.type === "thought") {
@@ -523,6 +488,12 @@ export function StepRow({ block, conversationId }: { block: Chunk; conversationI
     }
 
     if (block.type === "generated_svg" || block.type === "generated_image" || block.type === "generated_audio") {
+        const filePreview = block.type === "generated_image"
+            && !block.mediaPrompt
+            && !block.mediaModel
+            && !block.content?.trim()
+            && /\.svg$/i.test(block.file || "");
+        if (filePreview) return null;
         return <GeneratedMediaStep block={block} />;
     }
 

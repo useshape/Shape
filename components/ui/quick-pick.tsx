@@ -11,7 +11,7 @@ import {
     SHAPE_OVERLAY_CLASS,
     SHAPE_OVERLAY_CONTENT_CLASS,
 } from "@/lib/ui/modal-overlay";
-import { useOverlayRoot } from "@/lib/ui/overlay-root";
+import { useDialogFocusReturn, useOverlayRoot } from "@/lib/ui/overlay-root";
 
 export type QuickPickItem = {
     id: string;
@@ -57,27 +57,25 @@ export function QuickPick({
     onBack,
 }: Props) {
     const overlayRoot = useOverlayRoot();
+    const focusReturn = useDialogFocusReturn();
     const [selected, setSelected] = React.useState(0);
     const inputRef = React.useRef<HTMLInputElement>(null);
+    const listRef = React.useRef<HTMLDivElement>(null);
     const showInput = query !== undefined && onQueryChange !== undefined;
 
     React.useEffect(() => {
-        if (open) {
-            setSelected(0);
-            requestAnimationFrame(() => inputRef.current?.focus());
-        }
-    }, [open, items.length]);
+        if (open) inputRef.current?.focus({ preventScroll: true });
+    }, [title, open]);
 
     const listKey = items.map((item) => item.id).join("\n");
 
     React.useEffect(() => {
         setSelected(0);
-    }, [query, listKey]);
+    }, [open, query, listKey]);
 
-    const move = (delta: number) => {
-        if (items.length === 0) return;
-        setSelected((i) => (i + delta + items.length) % items.length);
-    };
+    React.useEffect(() => {
+        listRef.current?.children[selected]?.scrollIntoView?.({ block: "nearest" });
+    }, [selected, listKey]);
 
     const confirm = (index = selected) => {
         const item = items[index];
@@ -100,19 +98,31 @@ export function QuickPick({
                         "absolute left-1/2 top-[14%] z-[201] w-[min(520px,calc(100%-2rem))] -translate-x-1/2 outline-none",
                     )}
                     aria-describedby={undefined}
+                    onOpenAutoFocus={(event) => {
+                        focusReturn.capture();
+                        if (!inputRef.current) return;
+                        event.preventDefault();
+                        inputRef.current.focus({ preventScroll: true });
+                    }}
+                    onCloseAutoFocus={focusReturn.restore}
                     onEscapeKeyDown={(event) => {
                         if (!onBack) return;
                         event.preventDefault();
                         onBack();
                     }}
                     onKeyDown={(e) => {
-                        if (e.key === "ArrowDown") {
+                        if (e.nativeEvent.isComposing || e.defaultPrevented) return;
+                        if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+                            if (items.length === 0) return;
                             e.preventDefault();
-                            move(1);
-                        } else if (e.key === "ArrowUp") {
-                            e.preventDefault();
-                            move(-1);
+                            const delta = e.key === "ArrowDown" ? 1 : -1;
+                            const index = (selected + delta + items.length) % items.length;
+                            setSelected(index);
+                            if (e.target !== inputRef.current) {
+                                (listRef.current?.children[index] as HTMLButtonElement | undefined)?.focus();
+                            }
                         } else if (e.key === "Enter") {
+                            if (e.target instanceof HTMLButtonElement) return;
                             e.preventDefault();
                             if (onSubmitQuery && query?.trim()) {
                                 onSubmitQuery(query.trim());
@@ -152,13 +162,13 @@ export function QuickPick({
                                     value={query}
                                     onChange={(e) => onQueryChange(e.target.value)}
                                     onKeyDown={(event) => {
-                                        if (event.key === "Backspace" && !query && onBack) {
+                                        if (event.key === "Backspace" && !event.nativeEvent.isComposing && !query && onBack) {
                                             event.preventDefault();
                                             onBack();
                                         }
                                     }}
                                     placeholder={placeholder}
-                                    className="w-full bg-transparent text-sm text-text-primary outline-none placeholder:text-text-muted"
+                                    className="w-full rounded-sm bg-transparent text-sm text-text-primary outline-none placeholder:text-text-muted focus-visible:ring-1 focus-visible:ring-border-focus"
                                     aria-label={placeholder}
                                 />
                             </div>
@@ -168,15 +178,16 @@ export function QuickPick({
                             <div className="px-2.5 pb-2 text-sm text-text-muted">{placeholder}</div>
                         ) : null}
 
-                        <div className="max-h-[min(320px,50vh)] overflow-y-auto custom-scrollbar">
+                        <div ref={listRef} className="max-h-[min(320px,50vh)] overflow-y-auto custom-scrollbar">
                             {items.length === 0 ? (
-                                <div className="px-2.5 py-3 text-sm text-text-muted">{emptyText}</div>
+                                <div className="px-2.5 py-3 text-sm text-text-muted" role="status">{emptyText}</div>
                             ) : (
                                 items.map((item, index) => (
                                     <button
                                         key={item.id}
                                         type="button"
                                         onMouseEnter={() => setSelected(index)}
+                                        onFocus={() => setSelected(index)}
                                         onClick={() => confirm(index)}
                                         className={cn(
                                             "flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm",

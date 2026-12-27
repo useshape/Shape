@@ -144,7 +144,10 @@ pub async fn get_conversation(
 ) -> Result<crate::agent::models::Conversation, AppError> {
     leave_webview().await;
     history::find_conversation_by_id(&id, project_path.as_deref())
-        .map(|(_, conv)| conv)
+        .map(|(_, mut conv)| {
+            history::collapse_duplicate_assistants(&mut conv.history);
+            conv
+        })
         .ok_or_else(|| AppError::Message("Conversation not found".to_string()))
 }
 
@@ -328,7 +331,7 @@ pub(crate) fn apply_new_chat(
     state.title.lock()?.take();
     state.reset_title_meta();
     *state.history_summary.lock()? = None;
-    let next_id = format!("{}", history::now_f64() as u64);
+    let next_id = uuid::Uuid::new_v4().to_string();
     *state.current_conversation_id.lock()? = Some(next_id.clone());
     *state.conversation_kind.lock()? = Some("chat".to_string());
     if let Some(store) = store_path.filter(|s| !s.trim().is_empty()) {
@@ -633,34 +636,34 @@ pub fn get_open_turn_journals() -> Vec<journals::TurnJournal> {
 
 #[tauri::command]
 pub async fn fork_conversation(
-    message_index: usize,
+    message_index: Option<usize>,
+    conversation_id: Option<String>,
     state: tauri::State<'_, AgentState>,
     app_state: tauri::State<'_, AppState>,
 ) -> Result<serde_json::Value, AppError> {
     leave_webview().await;
-    let proj_path = state
+    let current_project = state
         .current_project
         .lock()?
         .clone()
         .or_else(|| app_state.0.lock().ok().and_then(|s| s.project_path.clone()))
         .unwrap_or_else(|| history::TALK_STORE.to_string());
-    let _ = history::save_current_conversation(&state, &proj_path);
-
-    let source_id = state
-        .current_conversation_id
-        .lock()?
-        .clone()
-        .unwrap_or_default();
-    let source_title = state
-        .title
-        .lock()?
-        .clone()
-        .unwrap_or_else(|| "Chat".to_string());
-    let history = state.history.lock()?.clone();
+    let (proj_path, source_id, source_title, history) = if let Some(id) = conversation_id.as_deref() {
+        let (path, source) = history::find_conversation_by_id(id, Some(&current_project))
+            .ok_or_else(|| AppError::Message("Conversation not found".to_string()))?;
+        (path, source.id, source.title, source.history)
+    } else {
+        let _ = history::save_current_conversation(&state, &current_project);
+        let source_id = state.current_conversation_id.lock()?.clone().unwrap_or_default();
+        let source_title = state.title.lock()?.clone().unwrap_or_else(|| "Chat".to_string());
+        let history = state.history.lock()?.clone();
+        (current_project, source_id, source_title, history)
+    };
     if history.is_empty() {
         return Err(AppError::Message("Nothing to fork.".to_string()));
     }
-    let end = message_index.min(history.len().saturating_sub(1));
+    let last = history.len() - 1;
+    let end = message_index.unwrap_or(last).min(last);
     let mut sliced = history[..=end].to_vec();
     for (i, msg) in sliced.iter_mut().enumerate() {
         msg.hidden = i < end;
@@ -678,7 +681,7 @@ pub async fn fork_conversation(
         }
     }
 
-    let new_id = format!("fork-{}", history::now_f64() as u64);
+    let new_id = format!("fork-{}", uuid::Uuid::new_v4());
     let new_title = format!("Fork of {source_title}");
     history::upsert_conversation_snapshot(
         &state,
@@ -688,11 +691,13 @@ pub async fn fork_conversation(
         sliced.clone(),
     )?;
 
-    *state.history.lock()? = sliced;
-    *state.title.lock()? = Some(new_title.clone());
-    *state.current_conversation_id.lock()? = Some(new_id.clone());
-    state.clear_design_preview_state();
-    state.clear_file_checkpoints();
+    if conversation_id.is_none() {
+        *state.history.lock()? = sliced;
+        *state.title.lock()? = Some(new_title.clone());
+        *state.current_conversation_id.lock()? = Some(new_id.clone());
+        state.clear_design_preview_state();
+        state.clear_file_checkpoints();
+    }
 
     Ok(serde_json::json!({ "id": new_id, "title": new_title }))
 }
@@ -899,12 +904,14 @@ mod tests {
         assert!(started.elapsed() < std::time::Duration::from_millis(400));
         assert_ne!(next, "a");
         assert!(state.history.lock().unwrap().is_empty());
+        let another = apply_new_chat(&state, Some(proj.clone()), Some(proj.clone())).unwrap();
+        assert_ne!(next, another);
         assert!(state.in_flight_contains_turn("turn-a"));
         let _ = std::fs::remove_file(history::get_chat_history_path(&proj));
     }
 
     #[test]
-    fn switching_tabs_during_partial_stream_keeps_each_transcript() {
+    fn switching_tabs_during_two_streams_keeps_each_transcript() {
         use std::sync::Arc;
         let state = Arc::new(AgentState::new());
         let proj = format!("shape-race-{}", uuid::Uuid::new_v4());
@@ -913,6 +920,7 @@ mod tests {
         *state.history.lock().unwrap() = vec![user("hello a")];
         *state.title.lock().unwrap() = Some("a".into());
         assert!(state.try_begin_in_flight("turn-a".into(), Some("a".into())));
+        assert!(state.try_begin_in_flight("turn-b".into(), Some("b".into())));
         history::stash_live_conversation(&state, &proj).unwrap();
         {
             let mut convs = state.conversations.lock().unwrap();
@@ -928,11 +936,12 @@ mod tests {
             std::thread::spawn(move || {
                 for i in 0..80 {
                     state.append_in_flight(
-                        &format!("tok{i}"),
+                        &format!("alpha-{i} "),
                         None,
                         Some(&proj),
                         Some("a"),
                     );
+                    state.append_in_flight(&format!("beta-{i} "), None, Some(&proj), Some("b"));
                 }
             })
         };
@@ -947,7 +956,7 @@ mod tests {
                 "live history must stay on the focused chat"
             );
             assert!(
-                live.iter().all(|m| !m.content.contains("tok")),
+                live.iter().all(|m| !m.content.contains("alpha-")),
                 "background tokens must not land in the other chat"
             );
             apply_new_chat(&state, Some(proj.clone()), Some(proj.clone())).unwrap();
@@ -956,7 +965,15 @@ mod tests {
         }
         writer.join().unwrap();
         assert!(started.elapsed() < std::time::Duration::from_secs(2));
-        assert!(state.in_flight_contains_turn("turn-a"));
+        let alpha = state.take_in_flight_content("turn-a").unwrap();
+        assert!(alpha.contains("alpha-79"));
+        assert!(!alpha.contains("beta-"));
+
+        apply_focus_conversation(&state, "b", Some(proj.clone())).unwrap();
+        let beta = state.in_flight_snapshot().unwrap();
+        assert_eq!(beta.turn_id, "turn-b");
+        assert!(beta.partial_content.contains("beta-79"));
+        assert!(!beta.partial_content.contains("alpha-"));
         let _ = std::fs::remove_file(history::get_chat_history_path(&proj));
     }
 

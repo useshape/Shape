@@ -16,7 +16,7 @@ export const OPTIONAL_TOOL_GROUPS = [
         id: "subagents",
         title: "Subagents",
         description: "Spawn helper agents for side work.",
-        tools: ["spawn_subagent", "message_subagent", "stop_subagent"],
+        tools: ["spawn_subagent", "message_subagent", "stop_subagent", "list_subagents"],
     },
     {
         id: "choices",
@@ -35,12 +35,6 @@ export const OPTIONAL_TOOL_GROUPS = [
         title: "Task lists",
         description: "Keep a todo list in the chat.",
         tools: ["update_todos"],
-    },
-    {
-        id: "design",
-        title: "Design previews",
-        description: "Render UI previews while designing.",
-        tools: ["render_design_previews"],
     },
     {
         id: "plugins",

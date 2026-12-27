@@ -1,5 +1,4 @@
 import { commands } from "@/lib/backend/commands";
-import { listDesignPreviewSessions } from "@/lib/agent-preview/store";
 import { hostnameOf } from "@/lib/ui/favicon";
 import { lookupMentionToken, registerMentionToken } from "@/lib/chat/mention-registry";
 import { getPreviewCurrentUrl } from "@/features/preview/store";
@@ -183,21 +182,6 @@ function resolveDesignMention(token: string): ChatMention | null {
             label: tokenHit.label,
         };
     }
-    const sessions = listDesignPreviewSessions();
-    for (const session of sessions) {
-        for (const item of session.items) {
-            const id = item.id || "";
-            const nameKey = normalizeDesignKey(item.name || "");
-            if (key === normalizeDesignKey(id) || key === nameKey) {
-                return {
-                    kind: "design",
-                    id: item.id,
-                    path: item.path,
-                    label: item.name || item.id,
-                };
-            }
-        }
-    }
     return null;
 }
 
@@ -373,88 +357,7 @@ export function findDesignMentionsInProse(text: string): ChatMention[] {
  * (e.g. complaining about Field Radar while asking for Operator Ledger).
  */
 export function resolveDesignSelectionFromProse(text: string): ChatMention | null {
-  const sessions = listDesignPreviewSessions();
-  if (sessions.length === 0) return null;
-
-  const items = sessions.flatMap((s) =>
-    s.items.map((item) => ({
-      sessionId: s.id,
-      item,
-      selectedId: s.selectedId,
-    })),
-  );
-  if (items.length === 0) return null;
-
-  const matchItem = (raw: string): ChatMention | null => {
-    const needle = normalizeDesignKey(raw);
-    if (needle.length < 2) return null;
-    const ranked = [...items].sort(
-      (a, b) => (b.item.name?.length ?? 0) - (a.item.name?.length ?? 0),
-    );
-    for (const row of ranked) {
-      const name = row.item.name?.trim();
-      if (!name) continue;
-      const nk = normalizeDesignKey(name);
-      if (nk === needle || nk.startsWith(needle) || needle.startsWith(nk)) {
-        return {
-          kind: "design",
-          id: row.item.id,
-          path: row.item.path,
-          label: row.item.name,
-        };
-      }
-    }
-    return null;
-  };
-
-  const explicit =
-    /\b(?:go with|pick|choose|select|make|use|build)\s+(?:the\s+)?(?:option\s*)?#?(\d+)\b/i.exec(text) ||
-    /\b(?:option|design|concept)\s*#?\s*(\d+)\b/i.exec(text);
-  if (explicit) {
-    const n = Number.parseInt(explicit[1], 10);
-    // Prefer the most recent session's items for numbered picks.
-    const latest = sessions[sessions.length - 1];
-    const hit = latest?.items[n - 1];
-    if (hit && n >= 1) {
-      return {
-        kind: "design",
-        id: hit.id,
-        path: hit.path,
-        label: hit.name,
-      };
-    }
-  }
-
-  const named =
-    /\b(?:go with|pick|choose|select|make|use|build)\s+(?:the\s+)?([A-Za-z][\w\s-]{1,48}?)(?:[.!?,]|$)/i.exec(
-      text,
-    );
-  if (named) {
-    const hit = matchItem(named[1]);
-    if (hit) return hit;
-  }
-
-  // Exact whole-name mention as a short message ("Operator Ledger", "1")
-  const trimmed = text.trim();
-  if (trimmed.length <= 60) {
-    const asNumber = /^(\d+)$/.exec(trimmed);
-    if (asNumber) {
-      const n = Number.parseInt(asNumber[1], 10);
-      const latest = sessions[sessions.length - 1];
-      const hit = latest?.items[n - 1];
-      if (hit) {
-        return {
-          kind: "design",
-          id: hit.id,
-          path: hit.path,
-          label: hit.name,
-        };
-      }
-    }
-    const hit = matchItem(trimmed);
-    if (hit) return hit;
-  }
-
+  if (!text.trim()) return null;
   return null;
 }
 

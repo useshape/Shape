@@ -12,7 +12,10 @@ import { ChatList } from "./chats";
 import { AccountMenuButton, UpgradeToPlusButton } from "./menu";
 import { useChromeKind } from "@/lib/ui/chrome-platform";
 import { Button } from "@/components/ui/button";
-import { ChromeIconButton, SidebarToggleBtn, AGENT_SIDEBAR_BACK_SLOT } from "../chrome";
+import { Tooltip } from "@/components/ui/tooltip";
+import { ChromeIconButton, FolderSwitchBtn, SidebarToggleBtn, AGENT_SIDEBAR_BACK_SLOT } from "../chrome";
+import { useProjectState } from "@/lib/backend";
+import { getRepoName } from "@/lib/workspace/repo-history";
 import type { AgentOverlay } from "../overlay";
 import {
     chatNavBack,
@@ -77,6 +80,7 @@ function HistoryArrows({ collapsed }: { collapsed?: boolean }) {
     }, []);
     return (
         <div className={cn("flex items-center", collapsed ? "flex-col gap-1" : "gap-0.5")}>
+            <Tooltip content="Previous chat" side="bottom">
             <button
                 type="button"
                 aria-label="Back"
@@ -84,8 +88,10 @@ function HistoryArrows({ collapsed }: { collapsed?: boolean }) {
                 onClick={chatNavBack}
                 className="flex size-8 items-center justify-center rounded-md text-text-muted hover:bg-panel-hover hover:text-text-primary disabled:pointer-events-none disabled:text-text-disabled"
             >
-                <ArrowLeft size={20} />
+                <Icon icon={ArrowLeft} />
             </button>
+            </Tooltip>
+            <Tooltip content="Next chat" side="bottom">
             <button
                 type="button"
                 aria-label="Forward"
@@ -93,8 +99,9 @@ function HistoryArrows({ collapsed }: { collapsed?: boolean }) {
                 onClick={chatNavForward}
                 className="flex size-8 items-center justify-center rounded-md text-text-muted hover:bg-panel-hover hover:text-text-primary disabled:pointer-events-none disabled:text-text-disabled"
             >
-                <ArrowRight size={20} />
+                <Icon icon={ArrowRight} />
             </button>
+            </Tooltip>
         </div>
     );
 }
@@ -115,6 +122,8 @@ export function AgentSidebar({
 }) {
     const github = useGitHubAuth();
     const macos = useChromeKind() === "macos";
+    const { project_path } = useProjectState();
+    const folderName = project_path ? getRepoName(project_path) : null;
     const showHostedNav = overlay != null && overlay.type !== "settings";
     const [sideWidth, setSideWidth] = useState(360);
     const [, setSideResizing] = useState(false);
@@ -174,6 +183,10 @@ export function AgentSidebar({
     };
 
     const newChat = () => {
+        if (!project_path) {
+            window.dispatchEvent(new Event("shape-open-project-pick"));
+            return;
+        }
         window.dispatchEvent(new Event("shape-chat-new"));
         window.dispatchEvent(new Event("shape-chat-focus-input"));
     };
@@ -183,10 +196,18 @@ export function AgentSidebar({
     };
 
     const openExplorer = () => {
+        if (!project_path) {
+            window.dispatchEvent(new Event("shape-open-project-pick"));
+            return;
+        }
         window.dispatchEvent(new CustomEvent("shape-layout-toggle", { detail: { id: "files-mode" } }));
     };
 
     const openChanges = () => {
+        if (!project_path) {
+            window.dispatchEvent(new Event("shape-open-project-pick"));
+            return;
+        }
         window.dispatchEvent(new CustomEvent("shape-set-active-tab", { detail: "changes" }));
     };
 
@@ -213,6 +234,7 @@ export function AgentSidebar({
         >
         <aside
             aria-hidden={!open}
+            inert={!open}
             className={cn(
                 "flex h-full w-full flex-col overflow-hidden bg-sidebar text-text-primary",
                 !expanded && open && "w-12",
@@ -230,8 +252,8 @@ export function AgentSidebar({
             >
                 <div
                     className={cn(
-                        "relative z-20 flex h-titlebar shrink-0 items-center",
-                        expanded ? "justify-between pl-3 pr-1.5" : "justify-center px-1",
+                        "relative z-20 flex shrink-0 items-center",
+                        expanded ? "h-titlebar justify-between pl-3 pr-1.5" : "flex-col justify-center gap-0.5 px-1 py-1",
                     )}
                     data-chrome-leading="true"
                     style={macos && expanded ? { paddingLeft: "calc(var(--traffic-lights-inset) + 6px)" } : undefined}
@@ -245,11 +267,14 @@ export function AgentSidebar({
                             )}
                         </div>
                     ) : null}
-                    <SidebarToggleBtn
-                        open={expanded}
-                        collapsed={!expanded}
-                        onToggle={toggleSidebar}
-                    />
+                    <div className={cn("flex items-center", expanded ? "gap-0.5" : "flex-col gap-0.5")}>
+                        <FolderSwitchBtn folder={folderName} collapsed={!expanded} />
+                        <SidebarToggleBtn
+                            open={expanded}
+                            collapsed={!expanded}
+                            onToggle={toggleSidebar}
+                        />
+                    </div>
                 </div>
 
                 {showHostedNav ? (
@@ -305,7 +330,6 @@ export function AgentSidebar({
                                     <AccountMenuButton
                                         side="top"
                                         align="start"
-                                        chevron
                                         showName
                                         avatarSize={22}
                                         className="h-10 min-w-0 flex-1 justify-start gap-2 px-1.5"

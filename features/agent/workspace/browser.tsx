@@ -22,8 +22,6 @@ import { commands } from "@/lib/backend";
 import type { BrowserHistoryEntry, BrowserPickedElement, BrowserTab } from "@/lib/backend/types";
 import { hostnameOf } from "@/lib/ui/favicon";
 import { cn } from "@/lib/utils";
-import { AgentControlBar, BrowseStage } from "@/features/chat/ui/blocks/browse-frame";
-import { useControllingBrowseFrame } from "@/features/agent/browser/session";
 import { resolveBrowserInput } from "@/features/agent/browser/store";
 import { MAJOR_SITES } from "@/features/agent/browser/sites";
 import { getLastDevUrl } from "@/features/preview/store";
@@ -32,7 +30,6 @@ import { ToolBtn } from "./tool";
 
 const PAGE_W = 1280;
 const PAGE_H = 800;
-const AGENT_TAB = "agent";
 const BOOKMARKS_KEY = "shape-browser-bookmarks";
 const BOOKMARK_BAR_KEY = "shape-browser-bookmark-bar";
 
@@ -711,10 +708,6 @@ export function BrowserView({
     const controlled = Array.isArray(tabIds);
     const [tabs, setTabs] = useState<PageTab[]>([]);
     const [activeId, setActiveId] = useState<string | null>(null);
-    const agentFrame = useControllingBrowseFrame();
-    const agentLive = !!agentFrame && agentFrame.status !== "stopped" && agentFrame.status !== "error";
-    const agentPage = !!agentFrame && Boolean(agentFrame.image);
-    const [localActive, setLocalActive] = useState<string | null>(null);
     const [urlDraft, setUrlDraft] = useState<string | null>(null);
     const [picking, setPicking] = useState(false);
     const [hover, setHover] = useState<{ label: string; rect: { x: number; y: number; w: number; h: number } } | null>(null);
@@ -742,13 +735,6 @@ export function BrowserView({
         setBookmarks(loadJson<Bookmark[]>(BOOKMARKS_KEY, []));
         setBookmarkBar(loadJson<boolean>(BOOKMARK_BAR_KEY, false));
     }, []);
-
-    // Open the agent's page when it starts. Leave that page up after the turn ends.
-    const wasAgentActive = useRef(false);
-    useEffect(() => {
-        if (agentLive && !wasAgentActive.current) setLocalActive(AGENT_TAB);
-        wasAgentActive.current = agentLive;
-    }, [agentLive]);
 
     useEffect(() => {
         if (controlled) return;
@@ -820,7 +806,6 @@ export function BrowserView({
         return () => unlisten?.();
     }, [noteNavigation]);
 
-    const showAgent = localActive === AGENT_TAB && (agentLive || agentPage);
     const active = useMemo(() => tabs.find((t) => t.id === activeId) ?? null, [tabs, activeId]);
     const pageUrlRef = useRef("");
     pageUrlRef.current = active?.url ?? "";
@@ -828,22 +813,17 @@ export function BrowserView({
         setToolsUrl(null);
         setToolsError(null);
     }, [active?.url]);
-    const urlValue = urlDraft ?? (showAgent ? agentFrame?.url || "" : displayUrl(active?.url || ""));
+    const urlValue = urlDraft ?? displayUrl(active?.url || "");
 
     useEffect(() => {
         setUrlDraft(null);
         setPicking(false);
         setHover(null);
-    }, [activeId, showAgent]);
+    }, [activeId]);
 
     activeIdRef.current = activeId;
 
     const selectTab = (id: string) => {
-        if (id === AGENT_TAB) {
-            setLocalActive(AGENT_TAB);
-            return;
-        }
-        setLocalActive(null);
         setActiveId(id);
         const tab = tabs.find((t) => t.id === id);
         setFrameSrc(tab && !tab.pending && tab.url ? tab.url : "about:blank");
@@ -853,10 +833,9 @@ export function BrowserView({
         setUrlDraft(null);
         const resolved = resolveBrowserInput(raw);
         if (!resolved) return;
-        setLocalActive(null);
         setPageMenu(null);
         const current = active;
-        if (current && !showAgent) {
+        if (current) {
             const entries = current.entries.slice(0, current.index + 1);
             if (entries[entries.length - 1] !== resolved) entries.push(resolved);
             setTabs((prev) => prev.map((tab) => (tab.id === current.id
@@ -882,16 +861,16 @@ export function BrowserView({
         setFrameSrc(resolved);
     };
 
-    const currentUrl = showAgent ? agentFrame?.url || "" : active?.url || "";
+    const currentUrl = active?.url || "";
     currentUrlRef.current = currentUrl;
     useEffect(() => {
         if (!active?.url || !onMeta) return;
         onMeta(active.id, active.title, active.url, active.favicon);
     }, [active?.id, active?.title, active?.url, active?.favicon, onMeta]);
-    const showPage = !showAgent && !!active && !active.pending && !!active.url;
+    const showPage = !!active && !active.pending && !!active.url;
 
     const goHistory = (delta: number) => {
-        if (!active || active.pending || showAgent) return;
+        if (!active || active.pending) return;
         const index = active.index + delta;
         const url = active.entries[index];
         if (!url) return;
@@ -905,7 +884,7 @@ export function BrowserView({
     };
 
     const reloadPage = () => {
-        if (!active?.url || showAgent) return;
+        if (!active?.url) return;
         setTabs((prev) => prev.map((tab) => (tab.id === active.id ? { ...tab, error: null } : tab)));
         frameRef.current?.contentWindow?.postMessage({ type: "shape-browser-host", reload: true }, "*");
     };
@@ -961,6 +940,8 @@ export function BrowserView({
                 y?: number;
                 tag?: string;
                 label?: string;
+                selector?: string;
+                text?: string;
                 travel?: boolean;
                 rect?: { x: number; y: number; w: number; h: number };
             } | null;
@@ -979,22 +960,28 @@ export function BrowserView({
                 setPageMenu({ x: rect.left + (data.x || 0), y: rect.top + (data.y || 0) });
                 return;
             }
-            if (data.type === "shape-browser-pick" && data.tag) {
+            if (data.type === "shape-browser-pick" && picking && typeof data.tag === "string" && data.tag && data.rect) {
                 setPicking(false);
-                const el = data as BrowserPickedElement;
+                const el: BrowserPickedElement = {
+                    tag: data.tag,
+                    label: typeof data.label === "string" ? data.label : data.tag,
+                    selector: typeof data.selector === "string" ? data.selector : data.tag,
+                    rect: data.rect,
+                    text: typeof data.text === "string" ? data.text : undefined,
+                    url: typeof data.url === "string" ? data.url : undefined,
+                };
                 window.dispatchEvent(new CustomEvent("shape-chat-attach-element", { detail: el }));
-                window.dispatchEvent(new Event("shape-chat-focus-input"));
             }
         };
         window.addEventListener("message", onMessage);
         return () => window.removeEventListener("message", onMessage);
-    }, [noteNavigation]);
+    }, [noteNavigation, picking]);
     const bookmarked = bookmarks.some((b) => b.url === currentUrl);
     const toggleBookmark = () => {
         if (!currentUrl || currentUrl === "about:blank") return;
         const next = bookmarked
             ? bookmarks.filter((b) => b.url !== currentUrl)
-            : [...bookmarks, { url: currentUrl, title: (showAgent ? agentFrame?.title : active?.title) || hostnameOf(currentUrl) }];
+            : [...bookmarks, { url: currentUrl, title: active?.title || hostnameOf(currentUrl) }];
         setBookmarks(next);
         saveJson(BOOKMARKS_KEY, next);
     };
@@ -1017,12 +1004,11 @@ export function BrowserView({
         });
     };
 
-    const canBack = !showAgent && !!active && active.index > 0;
-    const canForward = !showAgent && !!active && active.index < active.entries.length - 1;
+    const canBack = !!active && active.index > 0;
+    const canForward = !!active && active.index < active.entries.length - 1;
 
     return (
         <div className="flex h-full min-h-0 flex-col">
-            <AgentControlBar />
             <div className="flex h-8 shrink-0 items-center gap-0.5 border-b border-border-subtle px-1">
                 <ToolBtn label="Back" disabled={!canBack} onClick={() => goHistory(-1)}>
                     <Icon icon={ArrowLeft} />
@@ -1032,7 +1018,7 @@ export function BrowserView({
                 </ToolBtn>
                 <ToolBtn
                     label="Reload"
-                    disabled={showAgent || !active || active.pending || !active.url}
+                    disabled={!active || active.pending || !active.url}
                     onClick={reloadPage}
                 >
                     <Icon icon={Reload} />
@@ -1046,7 +1032,7 @@ export function BrowserView({
                         type="button"
                         aria-label="Select element"
                         aria-pressed={picking}
-                        disabled={showAgent || !active || !active.url}
+                        disabled={!active || !active.url}
                         onClick={() => setPicking((v) => !v)}
                         className={cn(
                             "flex size-7 shrink-0 items-center justify-center rounded text-text-muted",
@@ -1058,19 +1044,21 @@ export function BrowserView({
                     </button>
                 </Tooltip>
                 <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                        <button
-                            type="button"
-                            className="flex size-7 shrink-0 items-center justify-center rounded text-text-muted hover:bg-panel-hover hover:text-text-primary data-[state=open]:bg-panel-hover data-[state=open]:text-text-primary"
-                            aria-label="Developer tools"
-                        >
-                            <Icon icon={Code} />
-                        </button>
-                    </DropdownMenuTrigger>
+                    <Tooltip content="Browser tools" side="bottom" delayDuration={80}>
+                        <DropdownMenuTrigger asChild>
+                            <button
+                                type="button"
+                                className="flex size-7 shrink-0 items-center justify-center rounded text-text-muted hover:bg-panel-hover hover:text-text-primary data-[state=open]:bg-panel-hover data-[state=open]:text-text-primary"
+                                aria-label="Browser tools"
+                            >
+                                <Icon icon={Code} />
+                            </button>
+                        </DropdownMenuTrigger>
+                    </Tooltip>
                     <DropdownMenuContent align="end" side="bottom" className="w-56">
                         <DropdownMenuCheckboxItem
                             checked={!!toolsUrl || !!toolsError}
-                            disabled={!active || active.pending || showAgent || !active.url}
+                            disabled={!active || active.pending || !active.url}
                             onCheckedChange={(checked) => {
                                 if (!checked) closeTools();
                                 else if (!toolsUrl) openTools();
@@ -1084,11 +1072,11 @@ export function BrowserView({
                             Take Screenshot
                         </DropdownMenuItem>
                         <DropdownMenuItem
-                            disabled={!active || showAgent}
-                            onClick={() => active && !active.pending && reloadPage()}
+                            disabled={!active?.url || active.pending}
+                            onClick={reloadPage}
                         >
                             <Icon icon={Reload} />
-                            Hard Reload
+                            Reload
                         </DropdownMenuItem>
                         <DropdownMenuItem
                             disabled={!currentUrl}
@@ -1179,24 +1167,7 @@ export function BrowserView({
                         showPage ? "block" : "hidden",
                     )}
                 />
-                {showAgent && agentFrame ? (
-                    <div className="relative z-[1] flex h-full min-h-0 flex-col bg-panel">
-                        {agentFrame.image ? (
-                        <div className="flex h-full min-h-0 flex-1 flex-col">
-                            <BrowseStage frame={agentFrame} interactive className="min-h-0 flex-1" />
-                        </div>
-                        ) : (
-                            <div className="flex flex-1 items-center justify-center text-xs text-text-muted">
-                                {agentFrame.status === "error" ? agentFrame.error : "Opening…"}
-                            </div>
-                        )}
-                        {agentFrame.console.length ? (
-                            <pre className="max-h-28 shrink-0 overflow-auto border-t border-border-subtle bg-surface-1 p-2 font-mono text-2xs text-text-secondary">
-                                {agentFrame.console.join("\n")}
-                            </pre>
-                        ) : null}
-                    </div>
-                ) : !showPage ? (
+                {!showPage ? (
                     <NewTabPage onOpen={submitUrl} onUseTool={onUseTool} />
                 ) : null}
                 {showPage && picking && hover ? (

@@ -1,6 +1,8 @@
 "use client";
 
 import { Checkmark } from "@/components/ui/checkmark";
+import { Button } from "@/components/ui/button";
+import { Icon } from "@/components/ui/icon";
 import {
     Copy,
     Filter,
@@ -13,7 +15,6 @@ import {
     Pencil,
     Pin,
     Search,
-    Share,
     Trash,
 } from "@coolicons/react";
 import type { IconComponent } from "@coolicons/react";
@@ -33,6 +34,7 @@ import type { Conversation } from "@/lib/backend/types";
 import { RevealName } from "@/components/ui/reveal-name";
 import { cn } from "@/lib/utils";
 import { Tooltip } from "@/components/ui/tooltip";
+import { notify } from "@/features/notifications";
 import { useIsChatGenerating } from "@/features/chat/lib/generating-chats";
 import { isThreadTabId, NEW_CHAT_TAB_ID } from "@/features/chat/ui/shell/tabs";
 import {
@@ -73,7 +75,6 @@ import {
 } from "@/components/ui/dropdown";
 import {
     applySubagentEvent,
-    closeSubagent,
     getSubagents,
     hydrateSubagentsFromConversations,
     resetSubagentsForParent,
@@ -82,11 +83,13 @@ import {
 } from "@/features/agent/subagents/store";
 import { listen } from "@tauri-apps/api/event";
 import { ScrollArea } from "@/components/ui/scroll";
-import { isMockChatId, mockChatIsUnread, mockConversations, useMockChats } from "@/lib/dev/mock-chats";
+import { getChatCrumb } from "@/features/chat/lib/chat-crumb";
+import { isMockChatId, mockChatIsUnread, mockConversation, mockConversations, useMockChats } from "@/lib/dev/mock-chats";
 type ChatSort = "recent" | "oldest" | "name-asc" | "name-desc";
 type ChatFilter = "all" | "unread";
 
 const SORT_KEY = "shape-sidebar-chat-sort";
+const emptyChats: Conversation[] = [];
 let sidebarNamesReady = false;
 const FILTER_OPTIONS: { value: ChatFilter; label: string }[] = [
     { value: "all", label: "All sessions" },
@@ -207,6 +210,10 @@ function ChatRow({
     const [renaming, setRenaming] = useState(false);
     const [draft, setDraft] = useState(title);
     const inputRef = useRef<HTMLInputElement>(null);
+    const rowRef = useRef<HTMLButtonElement>(null);
+    const renamePending = useRef(false);
+    const mutating = useRef(false);
+    const [busy, setBusy] = useState(false);
     const collections = useSyncExternalStore(subscribeCollections, getCollections, getCollectionsServer);
 
     useEffect(() => {
@@ -220,15 +227,16 @@ function ChatRow({
     }, [renaming]);
 
     const openChat = () => {
-        closeSubagent();
         clearChatUnread(id);
-        window.dispatchEvent(new CustomEvent("shape-chat-active", { detail: { id } }));
-        window.dispatchEvent(new CustomEvent("shape-chat-load", { detail: { id } }));
+        window.dispatchEvent(new CustomEvent("shape-chat-load", { detail: { id, projectPath: path } }));
     };
 
-    const commitRename = () => {
+    const commitRename = (restoreFocus = false) => {
+        if (!renamePending.current) return;
+        renamePending.current = false;
         const next = draft.trim();
         setRenaming(false);
+        if (restoreFocus) requestAnimationFrame(() => rowRef.current?.focus());
         if (!next || next === title || isMockChatId(id)) {
             setDraft(title);
             return;
@@ -236,67 +244,80 @@ function ChatRow({
         window.dispatchEvent(
             new CustomEvent("shape-chat-rename", { detail: { id, title: next } }),
         );
-        window.dispatchEvent(new CustomEvent("shape-chat-refresh"));
+    };
+
+    const mutate = async (action: () => Promise<void>, error: string) => {
+        if (isMockChatId(id) || mutating.current) return;
+        mutating.current = true;
+        setBusy(true);
+        try {
+            await action();
+        } catch {
+            notify.error(error, "Try again.");
+        } finally {
+            mutating.current = false;
+            setBusy(false);
+        }
     };
 
     const remove = () => {
-        if (isMockChatId(id)) return;
-        void (async () => {
+        void mutate(async () => {
             try {
                 await commands.stopChatMessage(id);
             } catch {
                 /* already idle */
             }
-            try {
-                await commands.deleteConversation(id);
-            } catch {
-                /* the row stays if the file could not be updated */
-                return;
-            }
+            await commands.deleteConversation(id);
             window.dispatchEvent(new CustomEvent("shape-chat-close-tab", { detail: { id } }));
-            window.dispatchEvent(new CustomEvent("shape-chat-refresh"));
-        })();
+            window.dispatchEvent(new Event("shape-chats-changed"));
+        }, "Couldn't delete chat");
     };
 
     const archive = () => {
-        if (isMockChatId(id)) return;
-        void commands
-            .setConversationArchived(id, true)
-            .then(() => window.dispatchEvent(new CustomEvent("shape-chat-refresh")))
-            .catch(() => {});
-        window.dispatchEvent(new CustomEvent("shape-chat-close-tab", { detail: { id } }));
+        void mutate(async () => {
+            await commands.setConversationArchived(id, true);
+            window.dispatchEvent(new CustomEvent("shape-chat-close-tab", { detail: { id } }));
+            window.dispatchEvent(new Event("shape-chats-changed"));
+        }, "Couldn't archive chat");
     };
 
     const startRename = () => {
+        renamePending.current = true;
         setDraft(title);
         setRenaming(true);
     };
 
     const pinned = isChatPinned(id);
-    const copyTranscript = () => {
-        void commands.getConversation(id, path || null).then((conversation) => {
+    const copyTranscript = async () => {
+        try {
+            const conversation = mockConversation(id, path || "") ?? await commands.getConversation(id, path || null);
             const text = conversation.history
-                .filter((message) => message.role === "user" || message.role === "assistant")
-                .map((message) => `${message.role === "user" ? "You" : "Shape"}: ${message.content.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim()}`)
-                .filter((line) => line.length > 6)
+                .filter((message) => !message.hidden && (message.role === "user" || message.role === "assistant"))
+                .flatMap((message) => {
+                    const content = message.content.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+                    if (!content) return [];
+                    return [`${message.role === "user" ? "You" : "Shape"}: ${content}`];
+                })
                 .join("\n\n");
-            return navigator.clipboard.writeText(text || title);
-        }).catch(() => navigator.clipboard.writeText(title));
+            if (!text) {
+                notify.info("This chat has no transcript yet");
+                return;
+            }
+            await navigator.clipboard.writeText(text);
+            notify.success("Transcript copied");
+        } catch {
+            notify.error("Couldn't copy transcript");
+        }
     };
     const forkChat = () => {
-        if (isMockChatId(id)) return;
-        void (async () => {
-            try {
-                await commands.loadConversation(id, path || null);
-                const history = await commands.getChatHistory();
-                if (history.length === 0) return;
-                const forked = await commands.forkConversation(history.length - 1);
-                window.dispatchEvent(new CustomEvent("shape-chat-load", { detail: { id: forked.id } }));
-                window.dispatchEvent(new CustomEvent("shape-chat-refresh"));
-            } catch {
-                /* fork needs the chat loaded */
+        void mutate(async () => {
+            const origin = getChatCrumb().id;
+            const forked = await commands.forkConversation(undefined, id);
+            if (getChatCrumb().id === origin) {
+                window.dispatchEvent(new CustomEvent("shape-chat-load", { detail: { id: forked.id, projectPath: path } }));
             }
-        })();
+            window.dispatchEvent(new Event("shape-chats-changed"));
+        }, "Couldn't fork chat");
     };
     const moveToSection = (collectionId?: string) => {
         if (isMockChatId(id)) return;
@@ -309,11 +330,10 @@ function ChatRow({
         window.dispatchEvent(new CustomEvent("shape-chat-refresh"));
     };
 
-    const actions: { key: string; label: string; icon: IconComponent; run: () => void; danger?: boolean; sep?: boolean }[] = [
+    const actions: { key: string; label: string; icon: IconComponent; run: () => void; danger?: boolean; sep?: boolean; disabled?: boolean }[] = [
         { key: "pin", label: pinned ? "Unpin" : "Pin", icon: Pin, run: () => setChatPinned(id, !pinned) },
-        { key: "rename", label: "Rename", icon: Pencil, run: startRename },
-        { key: "share", label: "Share", icon: Share, run: copyTranscript },
-        { key: "copy", label: "Copy", icon: Copy, run: copyTranscript },
+        { key: "rename", label: "Rename", icon: Pencil, run: startRename, disabled: isMockChatId(id) },
+        { key: "copy", label: "Copy Transcript", icon: Copy, run: () => void copyTranscript() },
         { key: "unread", label: "Mark as unread", icon: Mail, sep: true, run: () => markChatUnread(id) },
         ...collections.map((collection) => ({
             key: `section-${collection.id}`,
@@ -322,24 +342,24 @@ function ChatRow({
             run: () => moveToSection(collection.id),
         })),
         { key: "section", label: collections.length ? "New section" : "Move to section", icon: Layers, run: () => moveToSection() },
-        { key: "fork", label: "Fork", icon: GitBranch, run: forkChat },
+        { key: "fork", label: "Fork", icon: GitBranch, run: forkChat, disabled: busy || generating || isMockChatId(id) },
         ...(path
             ? [{ key: "reveal", label: "Reveal Folder", icon: FolderOpen, run: () => void commands.revealPath(path).catch(() => {}) }]
             : []),
-        { key: "archive", label: "Archive", icon: Inbox, sep: true, run: archive },
-        { key: "delete", label: "Delete", icon: Trash, danger: true, run: remove },
+        { key: "archive", label: "Archive", icon: Inbox, sep: true, run: archive, disabled: busy || isMockChatId(id) },
+        { key: "delete", label: "Delete", icon: Trash, danger: true, run: remove, disabled: busy || isMockChatId(id) },
     ];
 
     const menuItems = (
-        Item: (props: { onClick?: () => void; className?: string; children?: ReactNode }) => ReactNode,
+        Item: (props: { onSelect?: () => void; disabled?: boolean; className?: string; children?: ReactNode }) => ReactNode,
         Separator: () => ReactNode,
         withIcons = true,
     ) =>
         actions.map((action) => (
             <Fragment key={action.key}>
                 {action.sep ? Separator() : null}
-                <Item onClick={action.run} className={action.danger ? "text-error" : undefined}>
-                    {withIcons ? <action.icon size={16} /> : null}
+                <Item onSelect={action.run} disabled={action.disabled} className={action.danger ? "text-error" : undefined}>
+                    {withIcons ? <Icon icon={action.icon} /> : null}
                     {action.label}
                 </Item>
             </Fragment>
@@ -369,25 +389,41 @@ function ChatRow({
                                 ref={inputRef}
                                 value={draft}
                                 onChange={(e) => setDraft(e.target.value)}
-                                onBlur={commitRename}
+                                aria-label="Chat name"
+                                onBlur={() => commitRename()}
                                 onKeyDown={(e) => {
+                                    if (e.nativeEvent.isComposing) return;
                                     if (e.key === "Enter") {
                                         e.preventDefault();
-                                        commitRename();
+                                        commitRename(true);
                                     }
                                     if (e.key === "Escape") {
                                         e.preventDefault();
+                                        e.stopPropagation();
+                                        renamePending.current = false;
                                         setDraft(title);
                                         setRenaming(false);
+                                        requestAnimationFrame(() => rowRef.current?.focus());
                                     }
                                 }}
-                                className="w-full rounded bg-transparent px-0 text-sm text-text-primary outline-none ring-1 ring-border"
+                                className="w-full rounded bg-transparent px-0 text-sm text-text-primary outline-none ring-1 ring-border focus:ring-border-focus"
                                 onClick={(e) => e.stopPropagation()}
                             />
                         ) : (
                             <>
+                                {selecting ? (
+                                    <Checkmark
+                                        checked={selected}
+                                        aria-label={`Select ${title}`}
+                                        onCheckedChange={() => onToggleSelect?.()}
+                                        className="ml-2"
+                                    />
+                                ) : null}
                                 <button
+                                    ref={rowRef}
                                     type="button"
+                                    aria-label={title}
+                                    aria-current={active || undefined}
                                     onClick={(event) => {
                                         if (event.ctrlKey || event.metaKey) {
                                             onToggleSelect?.();
@@ -397,19 +433,7 @@ function ChatRow({
                                     }}
                                     className="flex min-w-0 flex-1 items-center gap-2 text-left"
                                 >
-                                    <span
-                                        className={cn(
-                                            "grid shrink-0 transition-[grid-template-columns,opacity,margin] duration-200 ease-[var(--ease-out)]",
-                                            selecting ? "mr-1 grid-cols-[14px] opacity-100" : "grid-cols-[0px] opacity-0",
-                                        )}
-                                    >
-                                        <span className="overflow-hidden">
-                                            <Checkmark
-                                                checked={selected}
-                                                onCheckedChange={() => onToggleSelect?.()}
-                                            />
-                                        </span>
-                                    </span>
+                                    {selecting ? null : <span aria-hidden />}
                                     <span className={cn("block min-w-0 flex-1 truncate text-sm text-text-primary", unread ? "font-medium" : "font-normal")}>
                                         <RevealName text={title} appear={fresh} />
                                     </span>
@@ -427,7 +451,7 @@ function ChatRow({
                                     ) : null}
                                 </span>
                                 <span className="flex shrink-0 items-center">
-                                    <span className="grid grid-cols-[0fr] overflow-hidden transition-[grid-template-columns] duration-150 ease-[var(--ease-out)] group-hover/chat:grid-cols-[1fr] group-has-[[data-state=open]]/chat:grid-cols-[1fr]">
+                                    <span className="grid grid-cols-[0fr] overflow-hidden transition-[grid-template-columns] duration-150 ease-[var(--ease-out)] group-hover/chat:grid-cols-[1fr] group-focus-within/chat:grid-cols-[1fr] group-has-[[data-state=open]]/chat:grid-cols-[1fr]">
                                     <span className="flex min-w-0 overflow-hidden">
                                     <DropdownMenu modal={false}>
                                         <Tooltip content="Chat actions" side="bottom">
@@ -530,7 +554,10 @@ export function ChatList({
 }) {
     const { project_path } = useProjectState();
     const mockOn = useMockChats();
-    const [chats, setChats] = useState<Conversation[]>([]);
+    const [chatList, setChatList] = useState<{ path: string; chats: Conversation[]; failed: boolean } | null>(null);
+    const [retry, setRetry] = useState(0);
+    const currentList = chatList?.path === project_path ? chatList : null;
+    const chats = currentList?.chats ?? emptyChats;
     const seenChatIds = useRef<Set<string> | null>(null);
     const freshChatIds = useRef(new Set<string>());
     if (seenChatIds.current) {
@@ -541,7 +568,7 @@ export function ChatList({
     const [sort, setSort] = useState<ChatSort>("recent");
     const [filter, setFilter] = useState<ChatFilter>("all");
     const [selectedIds, setSelectedIds] = useState<string[]>([]);
-    const [activeId, setActiveId] = useState<string | null>(null);
+    const [activeId, setActiveId] = useState(() => getChatCrumb().id);
 
     const unreadIds = useSyncExternalStore(
         subscribeUnreadChats,
@@ -564,13 +591,18 @@ export function ChatList({
     }, [chats]);
 
     useEffect(() => {
+        let disposed = false;
         let unlisten: (() => void) | undefined;
         void listen("agent-subagent", (event) => {
             applySubagentEvent((event.payload ?? {}) as Parameters<typeof applySubagentEvent>[0]);
         }).then((fn) => {
-            unlisten = fn;
-        });
-        return () => unlisten?.();
+            if (disposed) fn();
+            else unlisten = fn;
+        }).catch(() => {});
+        return () => {
+            disposed = true;
+            unlisten?.();
+        };
     }, []);
 
     const persistSort = useCallback((next: ChatSort) => {
@@ -581,20 +613,6 @@ export function ChatList({
             /* ignore */
         }
     }, []);
-
-    const loadChats = useCallback(async () => {
-        if (!project_path) return;
-        const requested = project_path;
-        try {
-            const next = await commands.getConversations(requested);
-            if (requested !== project_path) return;
-            hydrateSubagentsFromConversations(next);
-            setChats(next);
-        } catch {
-            // A failed list is not an empty sidebar. Wiping it makes every
-            // chat look gone, and the next click opens a blank thread.
-        }
-    }, [project_path]);
 
     useEffect(() => {
         if (!mockOn) {
@@ -610,15 +628,34 @@ export function ChatList({
     }, [mockOn, project_path]);
 
     useEffect(() => {
+        if (!project_path || mockOn) return;
+        let request = 0;
+        const loadChats = async () => {
+            const attempt = ++request;
+            try {
+                const chats = await commands.getConversations(project_path);
+                if (attempt !== request) return;
+                hydrateSubagentsFromConversations(chats);
+                setChatList({ path: project_path, chats, failed: false });
+            } catch {
+                if (attempt !== request) return;
+                setChatList((previous) => ({
+                    path: project_path,
+                    chats: previous?.path === project_path ? previous.chats : emptyChats,
+                    failed: true,
+                }));
+            }
+        };
         void loadChats();
         const onRefresh = () => void loadChats();
         window.addEventListener("shape-chat-refresh", onRefresh);
         window.addEventListener("shape-chats-changed", onRefresh);
         return () => {
+            request++;
             window.removeEventListener("shape-chat-refresh", onRefresh);
             window.removeEventListener("shape-chats-changed", onRefresh);
         };
-    }, [loadChats]);
+    }, [project_path, mockOn, retry]);
 
     useEffect(() => {
         const onActive = (e: Event) => {
@@ -641,19 +678,6 @@ export function ChatList({
         window.addEventListener("shape-chat-generating", onGenerating as EventListener);
         return () => window.removeEventListener("shape-chat-generating", onGenerating as EventListener);
     }, [activeId]);
-
-    useEffect(() => {
-        let cancelled = false;
-        void commands
-            .getCurrentConversationId()
-            .then((id) => {
-                if (!cancelled && id) setActiveId(id);
-            })
-            .catch(() => {});
-        return () => {
-            cancelled = true;
-        };
-    }, [project_path]);
 
     const source = mockOn ? mockConversations(project_path || "") : chats;
 
@@ -678,9 +702,9 @@ export function ChatList({
     }, [source, sort]);
 
     const filtered = useMemo(() => {
-        if (filter === "unread") return visible.filter((c) => unreadIds.has(c.id));
+        if (filter === "unread") return visible.filter((c) => mockOn ? mockChatIsUnread(c.id) : unreadIds.has(c.id));
         return visible;
-    }, [visible, filter, unreadIds]);
+    }, [visible, filter, unreadIds, mockOn]);
 
     const selected = new Set(selectedIds);
     const toggleSelect = (id: string) => {
@@ -713,14 +737,12 @@ export function ChatList({
         const claimed = new Set<string>();
         const pinned = filtered.filter((chat) => pinnedIds.has(chat.id));
         for (const chat of pinned) claimed.add(chat.id);
-        const grouped = collections
-            .map((collection) => ({
-                name: collection.name,
-                chats: filtered.filter((chat) => collection.chatIds.includes(chat.id) && !claimed.has(chat.id)),
-            }))
-            .filter((section) => section.chats.length > 0);
-        for (const section of grouped) {
-            for (const chat of section.chats) claimed.add(chat.id);
+        const grouped = [];
+        for (const collection of collections) {
+            const chats = filtered.filter((chat) => collection.chatIds.includes(chat.id) && !claimed.has(chat.id));
+            if (!chats.length) continue;
+            grouped.push({ id: collection.id, name: collection.name, chats });
+            for (const chat of chats) claimed.add(chat.id);
         }
         const order = ["Today", "Yesterday", "Last 7 Days", "Last 30 Days", "Older"];
         const groups = new Map<string, typeof filtered>();
@@ -731,13 +753,15 @@ export function ChatList({
             list.push(chat);
             groups.set(bucket, list);
         }
-        const dated = order.filter((name) => groups.has(name)).map((name) => ({ name, chats: groups.get(name)! }));
+        const dated = (sort === "oldest" ? [...order].reverse() : order)
+            .filter((name) => groups.has(name)).map((name) => ({ id: name, name, chats: groups.get(name)! }));
+        const others = filtered.filter((chat) => !claimed.has(chat.id));
         return [
-            ...(pinned.length ? [{ name: "Pinned", chats: pinned }] : []),
+            ...(pinned.length ? [{ id: "pinned", name: "Pinned", chats: pinned }] : []),
             ...grouped,
-            ...dated,
+            ...(sort.startsWith("name-") ? others.length ? [{ id: "sessions", name: "Sessions", chats: others }] : [] : dated),
         ];
-    }, [filtered, pinnedIds, collections]);
+    }, [filtered, pinnedIds, collections, sort]);
 
     const listTools = (
         <div className="flex items-center">
@@ -745,12 +769,12 @@ export function ChatList({
                 <Search size={16} />
             </HeaderIconBtn>
             <DropdownMenu modal={false}>
-                <Tooltip content="Filter" side="bottom" delayDuration={80}>
+                <Tooltip content="Filter chats" side="bottom" delayDuration={80}>
                     <DropdownMenuTrigger asChild>
                         <button
                             type="button"
-                            aria-label="Filter"
-                            className="flex size-7 items-center justify-center rounded-md text-text-muted transition-colors duration-[var(--transition-fast)] ease-[var(--ease-out)] hover:bg-panel-hover hover:text-text-primary data-[state=open]:bg-panel-hover data-[state=open]:text-text-primary"
+                            aria-label="Filter chats"
+                            className={cn("flex size-7 items-center justify-center rounded-md text-text-muted transition-colors duration-[var(--transition-fast)] ease-[var(--ease-out)] hover:bg-panel-hover hover:text-text-primary data-[state=open]:bg-panel-hover data-[state=open]:text-text-primary", filter !== "all" && "text-text-primary")}
                         >
                             <Filter size={16} />
                         </button>
@@ -799,13 +823,26 @@ export function ChatList({
                     </button>
                 ) : (
                     <div className="relative flex flex-col">
+                        {!mockOn && currentList?.failed ? (
+                            <div className="flex flex-wrap items-center gap-2 px-2 py-1 text-sm text-text-muted">
+                                <span role="status">Couldn't load chats.</span>
+                                <Button type="button" variant="ghost" size="sm" onClick={() => setRetry((value) => value + 1)}>Try again</Button>
+                            </div>
+                        ) : null}
                         {filtered.length === 0 ? (
                             <>
                                 <div className="flex items-center justify-between px-2 pb-1 pt-2">
-                                    <span className="text-xs text-text-muted">Today</span>
+                                    <span className="text-xs text-text-muted">{filter === "unread" ? "Unread" : "Sessions"}</span>
                                     {listTools}
                                 </div>
-                                <button
+                                {(!mockOn && !currentList) ? (
+                                    <p className="px-2 py-2 text-sm text-text-muted" role="status">Loading chats…</p>
+                                ) : currentList?.failed && !mockOn ? null : filter === "unread" ? (
+                                    <div className="flex flex-wrap items-center gap-2 px-2 py-1 text-sm text-text-muted">
+                                        <span role="status">No unread chats.</span>
+                                        <Button type="button" variant="ghost" size="sm" onClick={() => setFilter("all")}>Show all</Button>
+                                    </div>
+                                ) : <button
                                     type="button"
                                     onClick={onNewChat}
                                     className={cn(
@@ -814,11 +851,11 @@ export function ChatList({
                                     )}
                                 >
                                     New chat
-                                </button>
+                                </button>}
                             </>
                         ) : (
                             sections.map((section, index) => (
-                                <div key={section.name} className="mb-2">
+                                <div key={section.id} className="mb-2">
                                     <div className="flex items-center justify-between px-2 pb-1 pt-2">
                                         <span className="text-xs text-text-muted">{section.name}</span>
                                         {index === 0 ? listTools : null}

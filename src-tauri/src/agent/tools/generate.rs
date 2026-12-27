@@ -84,13 +84,14 @@ async fn generate_media(kind: &str, args: &Value, ctx: &ToolCtx<'_>) -> ToolOutc
     if prompt.is_empty() {
         return fail(kind, "prompt is required.", false);
     }
+    let show_svg = kind != "svg" || args.get("show").and_then(|v| v.as_bool()).unwrap_or(false);
     if ctx.api_key.is_empty() {
-        return fail(kind, "Sign in to Shape to generate media.", false);
+        return fail_with_prompt(kind, "Sign in to Shape to generate media.", false, prompt, "", show_svg);
     }
 
     let model = match resolve_image_model(args, ctx) {
         Ok(m) => m,
-        Err(e) => return fail_with_prompt(kind, &e, false, prompt, ""),
+        Err(e) => return fail_with_prompt(kind, &e, false, prompt, "", show_svg),
     };
     let count = if kind == "image" {
         let asked = asked_image_count(ctx);
@@ -127,7 +128,7 @@ async fn generate_media(kind: &str, args: &Value, ctx: &ToolCtx<'_>) -> ToolOutc
     if kind == "edit" {
         match resolve_reference_image(args, ctx).await {
             Ok(img) => reference = Some(img),
-            Err(e) => return fail_with_prompt(kind, &e, false, prompt, &model),
+            Err(e) => return fail_with_prompt(kind, &e, false, prompt, &model, show_svg),
         }
     }
 
@@ -164,7 +165,7 @@ async fn generate_media(kind: &str, args: &Value, ctx: &ToolCtx<'_>) -> ToolOutc
             match item {
                 Ok((ordinal, data)) => {
                     if let Some(err) = data.get("error").and_then(|v| v.as_str()) {
-                        return fail_with_prompt(kind, err, !results.is_empty(), prompt, &model);
+                        return fail_with_prompt(kind, err, !results.is_empty(), prompt, &model, show_svg);
                     }
                     let url = data.get("url").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
                     if url.is_empty() {
@@ -174,6 +175,7 @@ async fn generate_media(kind: &str, args: &Value, ctx: &ToolCtx<'_>) -> ToolOutc
                             !results.is_empty(),
                             prompt,
                             &model,
+                            show_svg,
                         );
                     }
                     let credits = data.get("creditsCharged").and_then(|v| v.as_f64()).unwrap_or(0.0);
@@ -205,12 +207,14 @@ async fn generate_media(kind: &str, args: &Value, ctx: &ToolCtx<'_>) -> ToolOutc
                         })
                         .unwrap_or_default();
                     let body = if url.starts_with("data:") { String::new() } else { url.clone() };
-                    ui_chunk.push_str(&format!(
-                        "\n<{tag} credits=\"{credits:.2}\"{id_attr}>{body}</{tag}>\n"
-                    ));
+                    if show_svg {
+                        ui_chunk.push_str(&format!(
+                            "\n<{tag} credits=\"{credits:.2}\"{id_attr}>{body}</{tag}>\n"
+                        ));
+                    }
                     results.push((url, media_id, credits, ordinal + 1));
                 }
-                Err(e) => return fail_with_prompt(kind, &e, !results.is_empty(), prompt, &model),
+                Err(e) => return fail_with_prompt(kind, &e, !results.is_empty(), prompt, &model, show_svg),
             }
         }
         i += 2;
@@ -226,8 +230,13 @@ async fn generate_media(kind: &str, args: &Value, ctx: &ToolCtx<'_>) -> ToolOutc
         .filter_map(|(_, id, _, n)| id.as_ref().map(|id| format!("{n}:{id}")))
         .collect::<Vec<_>>()
         .join(", ");
+    let preview = if show_svg {
+        "Preview is in the chat UI."
+    } else {
+        "The chat does not show this SVG. Call generate_svg again with show true only if the user should see it."
+    };
     let result = format!(
-        "Generated {count} {label}(s) with {model} (billed {:.2} usage). media_id list: {ids}. Preview is in the chat UI. Do not dump binary. Mention ordinals when referring to an option.",
+        "Generated {count} {label}(s) with {model} (billed {:.2} usage). media_id list: {ids}. {preview} Do not dump binary. Mention ordinals when referring to an option.",
         total_credits
     );
     ToolOutcome {
@@ -426,7 +435,7 @@ fn mime_from_path(path: &std::path::Path) -> &'static str {
 }
 
 fn fail(kind: &str, message: &str, already_streamed_card: bool) -> ToolOutcome {
-    fail_with_prompt(kind, message, already_streamed_card, "", "")
+    fail_with_prompt(kind, message, already_streamed_card, "", "", kind != "svg")
 }
 
 fn fail_with_prompt(
@@ -435,6 +444,7 @@ fn fail_with_prompt(
     already_streamed_card: bool,
     prompt: &str,
     model: &str,
+    show_ui: bool,
 ) -> ToolOutcome {
     let name = match kind {
         "svg" => "generate_svg",
@@ -464,7 +474,7 @@ fn fail_with_prompt(
     } else {
         ""
     };
-    let ui = if already_streamed_card {
+    let ui = if already_streamed_card || (kind == "svg" && !show_ui) {
         String::new()
     } else if matches!(kind, "image" | "edit" | "svg") {
         let tag = if kind == "svg" { "generated_svg" } else { "generated_image" };

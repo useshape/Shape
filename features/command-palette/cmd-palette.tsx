@@ -5,23 +5,39 @@ import { Trash } from "@coolicons/react";
 
 
 import { providerIcon } from "@/lib/ui/provider-icon";
-import React, { useState, useEffect, useMemo, useRef, useCallback } from "react";
+import React, { useState, useEffect, useMemo, useRef, useCallback, useId, useSyncExternalStore } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { Icon } from "@/components/ui/icon";
 
 import { FileIcon } from "@/components/ui/file-icon";
-import { subagentFileName } from "@/features/agent/subagents/store";
+import {
+    closeSubagent,
+    extractSubagentsFromText,
+    getSubagents,
+    openSubagent,
+    upsertSubagent,
+    subagentDisplayTitle,
+    subagentFileName,
+    subscribeSubagents,
+} from "@/features/agent/subagents/store";
+import { useChatStreamOptional } from "@/features/chat/lib/chat-stream-store";
+import { getChatCrumb, subscribeChatCrumb } from "@/features/chat/lib/chat-crumb";
+import { isThreadConversationId } from "@/features/chat/lib/live-turn-key";
+import { parseUserAttachments } from "@/features/chat/lib/user-attachments";
+import { commands, useProjectState, type ChatMessage, type Conversation } from "@/lib/backend";
 import { FrameworkMark } from "@/features/chat/ui/shell/brand-marks";
 import { PROJECT_PRESETS } from "@/features/chat/ui/shell/project-catalog";
 import { SearchInput } from "@/components/ui/search";
+import { Tooltip } from "@/components/ui/tooltip";
+import { notify } from "@/features/notifications";
 
 import { getShortcutForLabel } from "@/lib/ui/shortcuts";
 import { SHAPE_MODAL_PANEL_CLASS, SHAPE_OVERLAY_CLASS, SHAPE_OVERLAY_CONTENT_CLASS } from "@/lib/ui/modal-overlay";
 import { useOverlayRoot } from "@/lib/ui/overlay-root";
 import { cn } from "@/lib/utils";
-import { isPopoutPath } from "@/lib/window/tauri-window";
 import { SETTINGS_CATEGORIES } from "@/features/settings/ui/shared/nav";
 import { openSettingsWindow } from "@/lib/window/open-settings";
+import { isPopoutPath } from "@/lib/window/tauri-window";
 import { toTimestampMs } from "@/lib/ui/timestamp";
 import {
     ContextMenu,
@@ -37,82 +53,64 @@ interface EditorAction {
     shortcut: string;
     /** Optional file name used with FileIcon (e.g. `python.py`). */
     icon?: string;
-    /** Brand mark for scaffold rows. */
     iconNode?: React.ReactNode;
     /** Optional section header when browsing (Recent Agents, etc.). */
     section?: string;
     /** Right-side muted meta (path, relative time) — preferred over shortcut badges for browse rows. */
     meta?: string;
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    run: () => any;
-    delete?: (e: React.MouseEvent) => void;
-    /** Reddit-style nested subagent under a parent agent row. */
-    reply?: boolean;
+    path?: string;
+    searchMatch?: boolean;
+    run: () => unknown;
+    palette?: CommandPaletteOpenDetail;
+    delete?: () => void;
     model?: string;
     /** Archived chats: still openable, drawn greyed out. */
     muted?: boolean;
     /** Toggle archive for chat rows. */
     archive?: () => void;
+    pending?: boolean;
 }
 
-type PaletteGroup = Pick<EditorAction, "id" | "label" | "section" | "model" | "meta"> & { group: true };
-type PaletteRow = EditorAction | PaletteGroup;
+const scopes = [
+    { name: "current", label: "Messages and subagents in this chat" },
+    { name: "global", label: "Chats, project files, actions, and settings" },
+    { name: "chats", label: "Chats and subagents across projects" },
+    { name: "files", label: "Files in this project" },
+    { name: "actions", label: "App actions" },
+    { name: "settings", label: "Settings" },
+] as const;
+const emptyMessages: ChatMessage[] = [];
 
-function isPaletteReply(row: PaletteRow | undefined): row is EditorAction {
-    return !!row && "reply" in row && !!row.reply;
+function parseSearch(input: string, fallback: "files" | "chats" | "global") {
+    const command = input.match(/^\/([^\s]*)(\s+)?([\s\S]*)$/);
+    if (!command) return { scope: fallback, query: input.trim(), prefix: null };
+    const name = command[1].toLowerCase();
+    const scope = scopes.find((entry) => entry.name === name);
+    return {
+        scope: scope?.name ?? "global",
+        query: command[3].trim(),
+        prefix: command[2] && scope ? null : name,
+    };
 }
 
-function paletteBlocks(rows: PaletteRow[]) {
-    const out: Array<
-        | { kind: "single"; action: PaletteRow }
-        | { kind: "thread"; parent: PaletteRow; replies: PaletteRow[] }
-    > = [];
-    for (let i = 0; i < rows.length; i++) {
-        const action = rows[i]!;
-        const isReply = isPaletteReply(action);
-        if (!isReply && action.id.startsWith("agent:")) {
-            const replies: PaletteRow[] = [];
-            let j = i + 1;
-            while (j < rows.length && isPaletteReply(rows[j])) {
-                replies.push(rows[j]!);
-                j++;
-            }
-            if (replies.length > 0) {
-                out.push({ kind: "thread", parent: action, replies });
-                i = j - 1;
-                continue;
-            }
-        }
-        out.push({ kind: "single", action });
-    }
-    return out;
-}
-
-
-type PaletteFilter = "all" | "files";
-
-const PALETTE_TAB_QUERIES = new Set(["all", "agents", "files", "actions", "settings"]);
-
-function paletteSearchQuery(filter?: string, mode?: string): string {
-    const value = (filter || "").trim();
-    if (!value) return "";
-    if (PALETTE_TAB_QUERIES.has(value.toLowerCase())) return "";
-    if (mode === "files" && value.toLowerCase() === "files") return "";
-    return value;
+function searchableMessage(message: ChatMessage) {
+    if (message.hidden || (message.role !== "user" && message.role !== "assistant")) return "";
+    return parseUserAttachments(message.content)
+        .text.replace(/<think\b[^>]*>[\s\S]*?(?:<\/think>|$)/gi, "")
+        .replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
 }
 
 interface CommandPaletteOpenDetail {
     mode?: string;
     filter?: string;
     placeholder?: string;
-    recent?: boolean;
     /** Bias results toward this file when opened from the titlebar omnibar. */
     activeFile?: string;
     actions?: EditorAction[];
 }
 
 function isBrowseMode(mode: string): boolean {
-    return !mode || mode === "files";
+    return !mode || mode === "files" || mode === "chats";
 }
 
 function formatRelativeAgo(timestamp: number): string {
@@ -133,16 +131,7 @@ function projectNameFromPath(path?: string | null): string {
 }
 
 function openAgentConversation(id: string, projectPath?: string | null) {
-    window.dispatchEvent(
-        new CustomEvent("shape-layout-toggle", {
-            detail: { id: "secondary-sidebar", value: true },
-        }),
-    );
-    void import("@/lib/backend").then(({ commands }) => {
-        void commands.loadConversation(id, projectPath ?? undefined).then(() => {
-            window.dispatchEvent(new CustomEvent("shape-chat-refresh"));
-        });
-    });
+    window.dispatchEvent(new CustomEvent("shape-chat-load", { detail: { id, projectPath } }));
 }
 
 function getSettingsPaletteActions(): EditorAction[] {
@@ -150,10 +139,10 @@ function getSettingsPaletteActions(): EditorAction[] {
         {
             id: "settings:open",
             label: "Open Settings",
-            shortcut: "",
+            shortcut: shortcut("Settings"),
             meta: "Settings",
             section: "Settings",
-            run: () => window.dispatchEvent(new Event("shape-open-settings")),
+            run: () => void openSettingsWindow(),
         },
         ...SETTINGS_CATEGORIES.map((cat) => ({
             id: `settings:${cat.id}`,
@@ -172,19 +161,8 @@ function shortcut(label: string) {
     return getShortcutForLabel(label) ?? "";
 }
 
-function toggleLayout(id: "primary-sidebar" | "secondary-sidebar" | "panel") {
+function toggleLayout(id: "primary-sidebar") {
     window.dispatchEvent(new CustomEvent("shape-layout-toggle", { detail: { id } }));
-}
-
-function openSearchSidebar(mode: "search" | "replace") {
-    window.dispatchEvent(new CustomEvent("shape-set-active-tab", { detail: "search" }));
-    window.dispatchEvent(new CustomEvent("shape-layout-toggle", { detail: { id: "primary-sidebar", value: true } }));
-    window.dispatchEvent(new CustomEvent("shape-search-mode", { detail: { mode } }));
-}
-
-function showSidebarTab(tab: string) {
-    window.dispatchEvent(new CustomEvent("shape-set-active-tab", { detail: tab }));
-    window.dispatchEvent(new CustomEvent("shape-layout-toggle", { detail: { id: "primary-sidebar", value: true } }));
 }
 
 function fuzzyScore(query: string, text: string): number {
@@ -221,459 +199,455 @@ function ShortcutBadge({ shortcut }: { shortcut: string }) {
 
 export function CommandPalette() {
     const overlayRoot = useOverlayRoot();
+    const resultsId = useId();
+    const { project_path: projectPath, open_files: openFiles } = useProjectState();
     const [open, setOpen] = useState(false);
-    const [query, setQuery] = useState("");
+    const openRef = useRef(false);
+    const returnFocus = useRef<{ element: HTMLElement | null; menuTrigger: HTMLElement | null } | null>(null);
+    const afterClose = useRef<(() => unknown) | null>(null);
+    const [input, setInput] = useState("");
     const [actions, setActions] = useState<EditorAction[]>([]);
-    const [agentActions, setAgentActions] = useState<PaletteRow[]>([]);
-    const [fileActions, setFileActions] = useState<EditorAction[]>([]);
-    const [selectedIndex, setSelectedIndex] = useState(0);
-    const [mode, setMode] = useState<string>("");
-    const [filterTab, setFilterTab] = useState<PaletteFilter>("all");
-    const [recentFiles, setRecentFiles] = useState(false);
-    const [placeholder, setPlaceholder] = useState("Search agents, files, actions...");
+    const [conversations, setConversations] = useState<Conversation[]>([]);
+    const [chatsState, setChatsState] = useState<"loading" | "ready" | "error">("loading");
+    const [chatsRevision, setChatsRevision] = useState(0);
+    const [fileResults, setFileResults] = useState<{ key: string; actions: EditorAction[]; failed?: boolean } | null>(null);
+    const [filesRevision, setFilesRevision] = useState(0);
+    const [selection, setSelection] = useState<{ key: string; id: string } | null>(null);
+    const pendingChats = useRef(new Set<string>());
+    const [busyChats, setBusyChats] = useState<ReadonlySet<string>>(() => new Set());
+    const [mode, setMode] = useState("");
+    const [placeholder, setPlaceholder] = useState<string>();
     const [activeFileBias, setActiveFileBias] = useState<string | null>(null);
     const listRef = useRef<HTMLDivElement>(null);
     const inputRef = useRef<HTMLInputElement>(null);
+    const [chatInputs, setChatInputs] = useState(() => new Map<string | null, string>());
+    const { id: chatId, title: chatTitle } = useSyncExternalStore(subscribeChatCrumb, getChatCrumb, getChatCrumb);
+    const stream = useChatStreamOptional();
+    const messages = stream.conversationId === chatId ? stream.messages : emptyMessages;
+    const live = useSyncExternalStore(subscribeSubagents, getSubagents, getSubagents);
 
     const browse = isBrowseMode(mode);
+    const value = mode ? input : chatInputs.get(chatId) ?? "";
+    const { scope, query, prefix } = browse
+        ? parseSearch(value, mode === "files" || mode === "chats" ? mode : "global")
+        : { scope: "global", query: value.trim(), prefix: null };
+    const changeInput = useCallback((next: string) => {
+        if (!mode) setChatInputs((previous) => new Map(previous).set(chatId, next));
+        setInput(next);
+        setSelection(null);
+    }, [chatId, mode]);
+    const loadChats = open && browse && (scope === "global" || scope === "chats") && prefix === null;
+    const loadFiles = Boolean(open && browse && projectPath && query && (scope === "global" || scope === "files") && prefix === null);
+    const fileKey = JSON.stringify([projectPath, query, filesRevision]);
+    const selectionKey = JSON.stringify([chatId, projectPath, value, mode]);
+
+    const openPalette = useCallback((detail?: CommandPaletteOpenDetail) => {
+        if (!openRef.current) {
+            if (returnFocus.current) return;
+            const element = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+            const triggerId = element?.closest('[role="menu"]')?.getAttribute("aria-labelledby");
+            returnFocus.current = { element, menuTrigger: triggerId ? document.getElementById(triggerId) : null };
+        }
+        const openMode = detail?.mode || (detail?.actions ? "picker" : detail?.filter === "agents" ? "chats" : "");
+        const initial = openMode === "files" || openMode === "chats" ? `/${openMode} ` : detail?.filter ?? "";
+        setMode(openMode);
+        setActiveFileBias(detail?.activeFile || null);
+        setPlaceholder(detail?.placeholder);
+        setSelection(null);
+        setInput(initial);
+        setActions(detail?.actions ?? (isBrowseMode(openMode) ? getAppCommands() : []));
+        openRef.current = true;
+        setOpen(true);
+        inputRef.current?.focus({ preventScroll: true });
+    }, []);
 
     useEffect(() => {
-        const handleOpen = (e?: Event) => {
-            const customEvent = e as CustomEvent<CommandPaletteOpenDetail>;
-            const detail = customEvent?.detail;
-            const openMode = detail?.mode || "";
-            setMode(openMode);
-            setRecentFiles(Boolean(detail?.recent));
-            setActiveFileBias(detail?.activeFile || null);
-            setFilterTab(openMode === "files" ? "files" : "all");
-            setPlaceholder(detail?.placeholder || browsePlaceholder(openMode, openMode === "files" ? "files" : "all"));
-
-            if (openMode === "goto_line") {
-                setActions([]);
-                setQuery(paletteSearchQuery(detail?.filter, openMode));
-                setOpen(true);
-            } else if (openMode === "language_mode" && detail?.actions?.length) {
-                setActions(detail.actions);
-                setQuery(paletteSearchQuery(detail.filter, openMode));
-                setOpen(true);
-            } else if (detail?.actions?.length && openMode && openMode !== "files") {
-                setActions(detail.actions);
-                setQuery(paletteSearchQuery(detail.filter, openMode));
-                setOpen(true);
-            } else {
-                setActions(getAppCommands());
-                setQuery(paletteSearchQuery(detail?.filter, openMode));
-                setOpen(true);
-            }
-        };
+        const handleOpen = (e: Event) => openPalette((e as CustomEvent<CommandPaletteOpenDetail>).detail);
+        const chatsChanged = () => setChatsRevision((revision) => revision + 1);
         window.addEventListener("shape-command-palette", handleOpen);
+        window.addEventListener("shape-chats-changed", chatsChanged);
 
         const handleKeyDown = (e: KeyboardEvent) => {
             const isPaletteChord =
                 ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === "p") ||
                 e.key === "F1";
-            if (isPaletteChord) {
+            if (isPaletteChord && !e.defaultPrevented && !e.repeat && !e.isComposing) {
                 e.preventDefault();
-                handleOpen();
+                openPalette();
             }
         };
         window.addEventListener("keydown", handleKeyDown);
 
         return () => {
             window.removeEventListener("shape-command-palette", handleOpen);
+            window.removeEventListener("shape-chats-changed", chatsChanged);
             window.removeEventListener("keydown", handleKeyDown);
         };
+    }, [openPalette]);
+
+    const closePalette = useCallback((run?: () => unknown) => {
+        if (!openRef.current) return;
+        openRef.current = false;
+        afterClose.current = run ?? null;
+        setOpen(false);
+        setSelection(null);
+        setFileResults(null);
     }, []);
 
-    const handleOpenChange = useCallback((value: boolean) => {
-        setOpen(value);
-        if (!value) {
-            setQuery("");
-            setSelectedIndex(0);
-            setMode("");
-            setFilterTab("all");
-            setRecentFiles(false);
-            setActiveFileBias(null);
-            setActions([]);
-            setAgentActions([]);
-            setFileActions([]);
-            setPlaceholder("Search agents, files, actions...");
-        }
-    }, []);
-
-    // Load agents when browsing
     useEffect(() => {
-        if (!open || !browse) return;
-        void import("@/lib/backend").then(({ commands }) => {
-            void Promise.all([
-                commands.getConversations(),
-                import("@/features/agent/subagents/store"),
-            ]).then(([convs, sub]) => {
-                const live = sub.getSubagents();
-                const actions: PaletteRow[] = [];
-                const ordered = [
-                    ...convs.filter((c) => !c.archived).slice(0, 12),
-                    ...convs.filter((c) => c.archived).slice(0, 8),
-                ];
-                for (const conv of ordered) {
-                    const project = projectNameFromPath(conv.project_path);
-                    const rel = formatRelativeAgo(conv.timestamp);
-                    const lastModel = [...(conv.history || [])]
-                        .reverse()
-                        .find((m) => m.model)?.model;
-                    actions.push({
-                        id: `agent:${conv.id}`,
-                        label: conv.title || "Untitled",
-                        shortcut: "",
-                        meta: [conv.archived ? "Archived" : "", project, rel].filter(Boolean).join(" · "),
-                        section: "Recent Agents",
-                        model: lastModel || "auto",
-                        muted: Boolean(conv.archived),
-                        archive: () => {
-                            void commands.setConversationArchived(conv.id, !conv.archived).then(() => {
-                                setAgentActions((prev) =>
-                                    prev.map((a) =>
-                                        a.id === `agent:${conv.id}`
-                                            ? { ...a, muted: !conv.archived, meta: [!conv.archived ? "Archived" : "", project, rel].filter(Boolean).join(" · ") }
-                                            : a,
-                                    ),
-                                );
-                                window.dispatchEvent(new CustomEvent("shape-chat-refresh"));
-                            });
-                        },
-                        run: () => openAgentConversation(conv.id, conv.project_path),
-                        delete: (e: React.MouseEvent) => {
-                            e.stopPropagation();
-                            e.preventDefault();
-                            void commands.deleteConversation(conv.id).then(() => {
-                                setAgentActions((prev) => prev.filter((a) => !a.id.startsWith(`agent:${conv.id}`)));
-                                window.dispatchEvent(new CustomEvent("shape-chat-refresh"));
-                            });
-                        },
-                    });
-                    const fromHistory = (conv.history || [])
-                        .flatMap((m) => sub.extractSubagentsFromText(typeof m.content === "string" ? m.content : "", conv.id));
-                    const fromLive = live.filter((c) => c.parentId === conv.id);
-                    const nested = new Map<string, { id: string; title: string; model?: string; icon: string }>();
-                    for (const item of fromHistory) {
-                        nested.set(item.id, { id: item.id, title: item.title, model: item.model, icon: subagentFileName(item) || "file" });
-                    }
-                    for (const item of fromLive) {
-                        nested.set(item.id, { id: item.id, title: item.title, model: item.model, icon: subagentFileName(item) || "file" });
-                    }
-                    for (const child of nested.values()) {
-                        actions.push({
-                            id: `agent:${conv.id}:sub:${child.id}`,
-                            label: child.title,
-                            shortcut: "",
-                            section: "Recent Agents",
-                            model: child.model || "auto",
-                            icon: child.icon,
-                            reply: true,
-                            run: () => {
-                                openAgentConversation(conv.id, conv.project_path);
-                                window.setTimeout(() => {
-                                    window.dispatchEvent(
-                                        new CustomEvent("shape-open-subagent", {
-                                            detail: { id: child.id, parentId: conv.id },
-                                        }),
-                                    );
-                                }, 80);
-                            },
-                        });
-                    }
-                }
-                const leftover = live.filter(
-                    (c) => !actions.some((a) => a.id.endsWith(`:sub:${c.id}`)),
-                );
-                if (leftover.length > 0) {
-                    actions.unshift(
-                        {
-                            id: "agent:live-parent",
-                            label: "Current chat",
-                            section: "Recent Agents",
-                            model: "auto",
-                            group: true,
-                        },
-                        ...leftover.map((child) => ({
-                            id: `agent:live-parent:sub:${child.id}`,
-                            label: child.title,
-                            shortcut: "",
-                            section: "Recent Agents",
-                            model: child.model || "auto",
-                            icon: subagentFileName(child) || "file",
-                            reply: true,
-                            run: () => {
-                                window.setTimeout(() => {
-                                    window.dispatchEvent(
-                                        new CustomEvent("shape-open-subagent", {
-                                            detail: { id: child.id, parentId: child.parentId },
-                                        }),
-                                    );
-                                }, 80);
-                            },
-                        })),
-                    );
-                }
-                setAgentActions(actions);
-            }).catch(() => setAgentActions([]));
+        if (!loadChats) return;
+        let cancelled = false;
+        setChatsState("loading");
+        void commands.getConversations(undefined, true).then((rows) => {
+            if (cancelled) return;
+            setConversations(rows);
+            setChatsState("ready");
+        }).catch(() => {
+            if (!cancelled) setChatsState("error");
         });
-    }, [open, browse]);
+        return () => { cancelled = true; };
+    }, [loadChats, chatsRevision]);
 
-    // Load files when browsing files / all
     useEffect(() => {
-        if (!open || !browse) return;
-        if (filterTab !== "all" && filterTab !== "files") {
-            setFileActions([]);
-            return;
-        }
-        const handle = window.setTimeout(() => {
-            if (query.length > 0 && query.length < 2 && filterTab === "files") {
-                setFileActions([]);
-                return;
-            }
-            void import("@/lib/backend").then(({ commands }) => {
-                if ((recentFiles || filterTab === "all") && !query.trim()) {
-                    void commands.getProjectState().then((state) => {
-                        const ordered = [...state.open_files].reverse().slice(0, 12);
-                        setFileActions(
-                            ordered.map((file) => ({
-                                id: `file:${file.path}`,
-                                label: file.name,
-                                shortcut: "",
-                                meta: file.path.replace(/\\/g, "/"),
-                                section: "Recent Files",
-                                icon: file.name,
-                                run: () => commands.setActiveFile(file.path),
-                            })),
-                        );
-                    }).catch(() => setFileActions([]));
-                    return;
-                }
-                void commands.searchProjectFiles(query, 80)
-                    .then((results) => {
-                        setFileActions(
-                            results.map((result) => ({
-                                id: `file:${result.path}`,
-                                label: result.name,
-                                shortcut: "",
-                                meta: result.relative_path,
-                                section: "Files",
-                                icon: result.name,
-                                run: () => commands.openFile(result.path, result.name),
-                            })),
-                        );
-                    })
-                    .catch(() => setFileActions([]));
+        if (!loadFiles) return;
+        let cancelled = false;
+        const timer = window.setTimeout(() => {
+            void commands.searchProjectFiles(query, 80).then((results) => {
+                if (cancelled) return;
+                const actions = results.map((file) => ({
+                    id: `file:${file.path}`,
+                    label: file.name,
+                    shortcut: "",
+                    meta: file.relative_path,
+                    path: file.path,
+                    section: "Files",
+                    icon: file.name,
+                    run: () => commands.openFile(file.path, file.name),
+                }));
+                setFileResults({ key: fileKey, actions });
+            }).catch(() => {
+                if (!cancelled) setFileResults({ key: fileKey, actions: [], failed: true });
             });
-        }, query.trim() ? 140 : 0);
-        return () => window.clearTimeout(handle);
-    }, [open, browse, filterTab, query, recentFiles]);
+        }, 140);
+        return () => {
+            cancelled = true;
+            window.clearTimeout(timer);
+        };
+    }, [loadFiles, query, fileKey]);
 
-    // Legacy mode: files-only when mode===files still uses fileActions via browse
-
-    const actionCommands = useMemo(() => {
-        if (!browse) return actions;
-        return actions.map((a) => ({ ...a, section: a.section || "Commands" }));
-    }, [browse, actions]);
+    const updateChat = useCallback(async (conv: Conversation, operation: "archive" | "delete") => {
+        if (pendingChats.current.has(conv.id)) return;
+        pendingChats.current.add(conv.id);
+        setBusyChats(new Set(pendingChats.current));
+        try {
+            if (operation === "delete") {
+                await commands.deleteConversation(conv.id);
+                setConversations((prev) => prev.filter((item) => item.id !== conv.id));
+                window.dispatchEvent(new CustomEvent("shape-chat-close-tab", { detail: { id: conv.id } }));
+            } else {
+                await commands.setConversationArchived(conv.id, !conv.archived);
+                setConversations((prev) => prev.map((item) => item.id === conv.id ? { ...item, archived: !conv.archived } : item));
+            }
+            window.dispatchEvent(new Event("shape-chats-changed"));
+        } catch {
+            const verb = operation === "archive" && conv.archived ? "unarchive" : operation;
+            notify.error(`Couldn't ${verb} chat`);
+        } finally {
+            pendingChats.current.delete(conv.id);
+            setBusyChats(new Set(pendingChats.current));
+        }
+    }, []);
 
     const settingsCommands = useMemo(() => getSettingsPaletteActions(), []);
 
-    const currentFileActions = useMemo((): EditorAction[] => {
-        if (!browse || !activeFileBias) return [];
-        const name = activeFileBias.split(/[\\/]/).pop() || activeFileBias;
-        const path = activeFileBias;
-        return [
-            {
-                id: `current-file:open:${path}`,
-                label: name,
+    const filtered = useMemo<EditorAction[]>(() => {
+        if (!open) return [];
+        if (prefix !== null) {
+            return scopes.filter((entry) => entry.name.startsWith(prefix)).map((entry) => ({
+                id: `scope:${entry.name}`,
+                label: `/${entry.name}`,
                 shortcut: "",
-                meta: path.replace(/\\/g, "/"),
-                section: "Current File",
-                icon: name,
+                meta: entry.label,
                 run: () => {
-                    void import("@/lib/backend").then(({ commands }) => commands.setActiveFile(path));
+                    changeInput(`/${entry.name} ${query}`);
+                    inputRef.current?.focus();
                 },
-            },
-            {
-                id: "current-file:goto-symbol",
-                label: "Go to Symbol in Editor…",
-                shortcut: shortcut("Go to Symbol in Editor..."),
-                meta: name,
-                section: "Current File",
-                run: () =>
-                    window.dispatchEvent(
-                        new CustomEvent("shape-command-palette", { detail: { mode: "editor_symbols" } }),
-                    ),
-            },
-            {
-                id: "current-file:goto-line",
-                label: "Go to Line/Column…",
-                shortcut: shortcut("Go to Line/Column..."),
-                meta: name,
-                section: "Current File",
-                run: () =>
-                    window.dispatchEvent(
-                        new CustomEvent("shape-command-palette", {
-                            detail: { mode: "goto_line", placeholder: "Line : Column" },
-                        }),
-                    ),
-            },
-            {
-                id: "current-file:reveal",
-                label: "Reveal in Explorer",
-                shortcut: "",
-                meta: name,
-                section: "Current File",
-                run: () => {
-                    window.dispatchEvent(
-                        new CustomEvent("shape-reveal-in-explorer", { detail: { path } }),
-                    );
-                },
-            },
-        ];
-    }, [browse, activeFileBias]);
+            }));
+        }
 
-    const filtered = useMemo(() => {
-        if (!browse) {
-            if (!query.trim()) return actions;
-            const q = query.toLowerCase();
-            return actions
+        const needle = query.toLowerCase();
+        const matchesHistory = (history: ChatMessage[]) => Boolean(needle) && history.some(
+            (message) => searchableMessage(message).toLowerCase().includes(needle),
+        );
+        const rank = (pool: EditorAction[]): EditorAction[] => {
+            if (!query) return pool;
+            return pool
                 .map((action) => ({
                     action,
-                    score: Math.max(fuzzyScore(q, action.label), fuzzyScore(q, action.id) * 0.8),
+                    score: Math.max(
+                        fuzzyScore(query, action.label),
+                        fuzzyScore(query, action.meta || "") * 0.7,
+                        action.searchMatch || action.path ? 60 : 0,
+                    ),
                 }))
                 .filter((entry) => entry.score > 0)
                 .sort((a, b) => b.score - a.score)
                 .map((entry) => entry.action);
+        };
+        if (!browse) return rank(actions);
+        const chats = new Map<string, Conversation>();
+        const threads = new Map<string, Conversation[]>();
+        for (const conv of conversations) {
+            if (conv.kind === "thread" || isThreadConversationId(conv.id)) {
+                if (conv.parent_id) {
+                    const group = threads.get(conv.parent_id) ?? [];
+                    group.push(conv);
+                    threads.set(conv.parent_id, group);
+                }
+            } else if (!chats.has(conv.id)) {
+                chats.set(conv.id, conv);
+            }
         }
 
-        let pool: PaletteRow[] = [];
-        if (filterTab === "all") {
-            const fileSlice = fileActions.slice(0, activeFileBias ? 6 : 8);
-            const actionSlice = query.trim()
-                ? actionCommands
-                : actionCommands.slice(0, 48);
-            pool = [
-                ...currentFileActions,
-                ...agentActions,
-                ...fileSlice,
-                ...actionSlice,
-                ...settingsCommands.slice(0, 8),
-            ];
-        } else if (filterTab === "files") {
-            pool = activeFileBias ? [...currentFileActions, ...fileActions] : fileActions;
+        const agents: EditorAction[] = [];
+        const addSubagents = (id: string, history: ChatMessage[], folder?: string) => {
+            const children = new Map(
+                history.flatMap((message) => extractSubagentsFromText(message.content, id))
+                    .map((child) => [child.id, child]),
+            );
+            const matchingThreads = new Set<string>();
+            for (const thread of threads.get(id) ?? []) {
+                if (!children.has(thread.id)) children.set(thread.id, {
+                    id: thread.id,
+                    title: thread.title || "Thread",
+                    task: "",
+                    model: thread.history?.findLast((message) => message.model)?.model,
+                    status: "done",
+                });
+                if (matchesHistory(thread.history ?? [])) matchingThreads.add(thread.id);
+            }
+            for (const child of live) {
+                if (child.parentId === id) {
+                    children.set(child.id, { ...child, task: child.task ?? child.activity });
+                } else {
+                    children.delete(child.id);
+                }
+            }
+            for (const child of children.values()) {
+                const section = scope === "current" ? "Subagents" : "Chats";
+                agents.push({
+                    id: `agent:${id}:sub:${child.id}`,
+                    label: subagentDisplayTitle(child),
+                    shortcut: "",
+                    section,
+                    meta: child.task,
+                    model: child.model,
+                    icon: subagentFileName(child) || "file",
+                    searchMatch: matchingThreads.has(child.id),
+                    run: () => {
+                        if (!getSubagents().some((card) => card.id === child.id)) {
+                            upsertSubagent({ ...child, parentId: id, activity: child.task || "Done" });
+                        }
+                        openSubagent(child.id);
+                        if (id !== chatId) openAgentConversation(id, folder);
+                    },
+                });
+            }
+        };
+
+        if (scope === "current") {
+            if (!chatId) return [];
+            addSubagents(chatId, messages);
+            const matches: EditorAction[] = [];
+            for (let index = messages.length - 1; index >= 0; index--) {
+                const message = messages[index];
+                const content = searchableMessage(message);
+                const match = content.toLowerCase().indexOf(needle);
+                if (!content || match < 0) continue;
+                const start = Math.max(0, match - 45);
+                const end = Math.min(content.length, Math.max(match + query.length, start + 110));
+                matches.push({
+                    id: `message:${chatId}:${index}`,
+                    label: `${start ? "…" : ""}${content.slice(start, end)}${end < content.length ? "…" : ""}`,
+                    shortcut: "",
+                    meta: message.role === "user" ? "You" : "Assistant",
+                    section: "Recent Messages",
+                    run: () => window.dispatchEvent(new CustomEvent("shape-chat-search-match", {
+                        detail: { id: chatId, index },
+                    })),
+                });
+                if (!query && matches.length >= 8) break;
+            }
+            return [...matches, ...rank(agents)];
         }
 
-        if (!query.trim()) return pool;
-        const q = query.toLowerCase();
-        return pool
-            .map((action) => ({
-                action,
-                score: Math.max(
-                    fuzzyScore(q, action.label),
-                    fuzzyScore(q, action.meta || "") * 0.7,
-                    fuzzyScore(q, action.id) * 0.5,
-                    // Boost current-file section when searching from omnibar
-                    action.section === "Current File" ? 30 : 0,
-                ),
-            }))
-            .filter((entry) => entry.score > 0)
-            .sort((a, b) => b.score - a.score)
-            .map((entry) => entry.action);
-    }, [
-        browse,
-        actions,
-        filterTab,
-        agentActions,
-        fileActions,
-        actionCommands,
-        settingsCommands,
-        currentFileActions,
-        activeFileBias,
-        query,
-    ]);
+        if (scope === "global" || scope === "chats") {
+            const rows = [...chats.values()].slice(0, query ? undefined : 20);
+            for (const conv of rows) {
+                const project = projectNameFromPath(conv.project_path);
+                const relative = formatRelativeAgo(conv.timestamp);
+                const meta = [conv.archived ? "Archived" : "", project, relative].filter(Boolean).join(" · ");
+                const history = conv.id === chatId && messages.length ? messages : conv.history ?? [];
+                const pending = busyChats.has(conv.id);
+                agents.push({
+                    id: `agent:${conv.id}`,
+                    label: conv.title || "Untitled",
+                    shortcut: "",
+                    meta,
+                    section: "Recent Chats",
+                    model: history.findLast((message) => message.model)?.model,
+                    muted: Boolean(conv.archived),
+                    pending,
+                    archive: () => void updateChat(conv, "archive"),
+                    run: () => {
+                        if (conv.id === chatId) closeSubagent(chatId);
+                        else openAgentConversation(conv.id, conv.project_path);
+                    },
+                    delete: () => void updateChat(conv, "delete"),
+                    searchMatch: matchesHistory(history),
+                });
+                addSubagents(conv.id, history, conv.project_path);
+            }
+            if (chatId && !rows.some((conv) => conv.id === chatId)) {
+                if (messages.length > 0) {
+                    agents.unshift({
+                        id: `agent:${chatId}`,
+                        label: chatTitle,
+                        shortcut: "",
+                        section: "Recent Chats",
+                        searchMatch: matchesHistory(messages),
+                        run: () => closeSubagent(chatId),
+                    });
+                }
+                addSubagents(chatId, messages);
+            }
+        }
 
-    const selectableActions = useMemo(
-        () => filtered.filter((row): row is EditorAction => "run" in row),
-        [filtered],
-    );
+        let files: EditorAction[] = [];
+        if (scope === "global" || scope === "files") {
+            files = query
+                ? fileResults?.key === fileKey ? fileResults.actions : []
+                : openFiles.slice(-12).reverse().map((file) => ({
+                    id: `file:${file.path}`,
+                    label: file.name,
+                    shortcut: "",
+                    meta: file.path.replace(/\\/g, "/"),
+                    path: file.path,
+                    section: "Recent Files",
+                    icon: file.name,
+                    run: () => commands.setActiveFile(file.path),
+                }));
+        }
+        const fileList = activeFileBias
+            ? [...files].sort((a, b) => Number(b.path === activeFileBias) - Number(a.path === activeFileBias))
+            : files;
+        const actionList = actions.map((action) => ({ ...action, section: action.section || "Actions" }));
+        if (scope === "chats") return rank(agents);
+        if (scope === "files") return fileList;
+        if (scope === "settings") return rank(settingsCommands);
+        if (scope === "actions") return rank(actionList);
+        return rank([
+            ...agents,
+            ...(query ? fileList : fileList.slice(0, 8)),
+            ...(query ? actionList : actionList.slice(0, 48)),
+            ...settingsCommands,
+        ]);
+    }, [open, browse, prefix, query, scope, chatId, chatTitle, messages, live, conversations, actions, settingsCommands, fileResults, fileKey, openFiles, activeFileBias, changeInput, busyChats, updateChat]);
 
-    useEffect(() => {
-        setSelectedIndex(0);
-    }, [filterTab, query, open]);
+    const selectableActions = filtered.filter((action) => !action.pending);
+    const selectedAction = (selection?.key === selectionKey
+        ? selectableActions.find((action) => action.id === selection.id)
+        : undefined) ?? selectableActions[0];
+    const selectedIndex = selectedAction ? filtered.indexOf(selectedAction) : -1;
 
     useEffect(() => {
         if (!listRef.current) return;
         const item = listRef.current.querySelector(`[data-palette-index="${selectedIndex}"]`) as HTMLElement | null;
-        item?.scrollIntoView({ block: "nearest" });
+        item?.scrollIntoView?.({ block: "nearest" });
     }, [selectedIndex]);
 
     const runAction = useCallback((action: EditorAction) => {
-        setOpen(false);
-        setTimeout(() => {
-            try {
-                action.run();
-            } catch (e) {
-                console.error("Command palette action failed:", e);
-            }
-        }, 50);
-    }, []);
+        if (action.pending) return;
+        if (action.palette) {
+            openPalette(action.palette);
+            return;
+        }
+        if (action.id.startsWith("scope:")) {
+            action.run();
+            return;
+        }
+        closePalette(action.run);
+    }, [closePalette, openPalette]);
 
     const onInputKeyDown = (e: React.KeyboardEvent) => {
-        if (e.key === "ArrowDown") {
+        if (e.nativeEvent.isComposing) return;
+        if (e.key === "ArrowDown" || e.key === "ArrowUp") {
             e.preventDefault();
-            setSelectedIndex((idx) => Math.min(idx + 1, Math.max(selectableActions.length - 1, 0)));
-        } else if (e.key === "ArrowUp") {
-            e.preventDefault();
-            setSelectedIndex((idx) => Math.max(idx - 1, 0));
+            const index = selectedAction ? selectableActions.indexOf(selectedAction) : 0;
+            const next = selectableActions[Math.max(0, Math.min(selectableActions.length - 1, index + (e.key === "ArrowDown" ? 1 : -1)))];
+            if (next) setSelection({ key: selectionKey, id: next.id });
         } else if (e.key === "Enter") {
             e.preventDefault();
+            if (e.repeat) return;
             if (mode === "goto_line") {
-                const trimmed = query.trim();
-                if (!trimmed) return;
-                const parts = trimmed.split(/[:\s,]+/).map((p) => parseInt(p, 10)).filter((n) => !Number.isNaN(n));
-                const line = parts[0] ?? 1;
-                const column = parts[1] ?? 1;
-                setOpen(false);
-                window.dispatchEvent(new CustomEvent("shape-editor-action", {
+                const position = query.match(/^(\d+)(?:\s*[:,]\s*(\d+)|\s+(\d+))?$/);
+                if (!position) return;
+                const line = Number(position[1]);
+                const column = Number(position[2] ?? position[3] ?? 1);
+                if (!Number.isSafeInteger(line) || !Number.isSafeInteger(column) || line < 1 || column < 1) return;
+                closePalette(() => window.dispatchEvent(new CustomEvent("shape-editor-action", {
                     detail: { action: "jumpToPosition", line, column },
-                }));
+                })));
                 return;
             }
-            if (selectableActions.length > 0 && selectedIndex < selectableActions.length) {
-                runAction(selectableActions[selectedIndex]);
-            }
+            if (selectedAction) runAction(selectedAction);
         }
     };
 
     // Group for section headers when query empty in browse
-    const showSections = browse && !query.trim();
+    const showSections = browse && prefix === null && !query.trim();
+    const fileError = loadFiles && fileResults?.key === fileKey && fileResults.failed;
+    const chatError = loadChats && chatsState === "error";
+    const isLoading = loadChats && chatsState === "loading" || loadFiles && fileResults?.key !== fileKey;
     let lastSection = "";
 
     return (
-        <Dialog.Root open={open} onOpenChange={handleOpenChange}>
+        <Dialog.Root open={open} onOpenChange={(next) => { if (!next) closePalette(); }}>
             <Dialog.Portal container={overlayRoot}>
                 <Dialog.Overlay className={SHAPE_OVERLAY_CLASS} />
-                <Dialog.Content className={cn(
+                <Dialog.Content
+                    onOpenAutoFocus={(event) => {
+                        event.preventDefault();
+                        inputRef.current?.focus({ preventScroll: true });
+                    }}
+                    onCloseAutoFocus={(event) => {
+                        event.preventDefault();
+                        const restore = returnFocus.current;
+                        const run = afterClose.current;
+                        returnFocus.current = null;
+                        afterClose.current = null;
+                        const target = restore?.element?.isConnected ? restore.element : restore?.menuTrigger;
+                        if (target?.isConnected) target.focus({ preventScroll: true });
+                        if (run) void Promise.resolve().then(run).catch(() => notify.error("Couldn't run that action"));
+                    }}
+                    className={cn(
                     SHAPE_OVERLAY_CONTENT_CLASS,
                     SHAPE_MODAL_PANEL_CLASS,
-                    "absolute top-[12%] left-1/2 z-50 -translate-x-1/2 flex squircle-2xl! w-[min(600px,calc(100%-2rem))] flex-col overflow-hidden focus:outline-none",
+                    "absolute top-[12%] left-1/2 z-50 -translate-x-1/2 flex squircle-2xl! w-[min(600px,calc(100%-2rem))] max-h-[80dvh] flex-col overflow-hidden focus:outline-none",
                 )}>
                     <Dialog.Title className="sr-only">Command Palette</Dialog.Title>
-                    <Dialog.Description className="sr-only">Search agents, files, and actions</Dialog.Description>
+                    <Dialog.Description className="sr-only">Search chats, files, actions, and settings. Type / for search scopes.</Dialog.Description>
                     <div className="px-1">
                         <SearchInput
                             borderless
                             stickyFade={false}
                             ref={inputRef}
-                            placeholder={placeholder}
-                            autoFocus
-                            value={query}
-                            onChange={(e) => {
-                                setQuery(e.target.value);
-                                setSelectedIndex(0);
-                            }}
+                            placeholder={placeholder ?? (mode === "language_mode" ? "Search languages…" : "Search or type / for scopes")}
+                            aria-label="Search command palette"
+                            aria-controls={resultsId}
+                            aria-activedescendant={selectedIndex >= 0 ? `${resultsId}-${selectedIndex}` : undefined}
+                            value={value}
+                            onChange={(event) => changeInput(event.target.value)}
                             onKeyDown={onInputKeyDown}
                             className="h-11"
                         />
@@ -681,41 +655,46 @@ export function CommandPalette() {
 
                     <div
                         ref={listRef}
+                        id={resultsId}
+                        aria-busy={isLoading}
                         className="max-h-[420px] min-h-0 flex-1 overflow-x-hidden overflow-y-auto custom-scrollbar py-1"
                     >
-                        {filtered.length === 0 && (
-                            <div className="px-4 py-6 text-center text-sm text-text-muted">
+                        {chatError || fileError ? (
+                            <div className="flex items-center justify-center gap-2 px-3 py-2 text-sm text-text-muted" role="status">
+                                {chatError && fileError ? "Couldn't load chats or files." : chatError ? "Couldn't load chats." : "Couldn't load files."}
+                                <button type="button" className="rounded px-2 py-1 text-text-primary hover:bg-panel-hover" onClick={() => {
+                                    inputRef.current?.focus();
+                                    if (chatError) {
+                                        setChatsState("loading");
+                                        setChatsRevision((value) => value + 1);
+                                    }
+                                    if (fileError) setFilesRevision((value) => value + 1);
+                                }}>Try again</button>
+                            </div>
+                        ) : null}
+                        {filtered.length === 0 && !chatError && !fileError && (
+                            <div className="px-4 py-6 text-center text-sm text-text-muted" role="status">
                                 {mode === "goto_line"
                                     ? "Line number, optional column (e.g. 42:10)"
-                                    : mode === "editor_symbols"
-                                      ? "No symbols in the current file"
-                                      : "No matching results"}
+                                    : prefix !== null
+                                      ? "Unknown command. Type / to see available scopes."
+                                      : scope === "current" && !chatId
+                                        ? "Open a chat to search it."
+                                        : scope === "current" && !query
+                                        ? "Type a query after /current to search this chat."
+                                        : scope === "files" && !projectPath
+                                          ? "Open a folder to search files."
+                                          : isLoading
+                                            ? "Searching…"
+                                            : scope === "files" && !query
+                                              ? "No recent files. Type a filename to search."
+                                              : "No matching results"}
                             </div>
                         )}
-                        {paletteBlocks(filtered).flatMap((block) => {
-                            const actions = block.kind === "thread" ? [block.parent, ...block.replies] : [block.action];
-                            const rows = actions.map((action) => {
+                        {filtered.map((action, idx) => {
                             const section = showSections ? action.section : undefined;
                             const showHeader = Boolean(section && section !== lastSection);
                             if (section) lastSection = section;
-                            if (!("run" in action)) {
-                                return (
-                                    <React.Fragment key={action.id}>
-                                        {showHeader ? (
-                                            <div className="px-3 pb-1 pt-2 text-sm font-medium text-text-muted">
-                                                {section}
-                                            </div>
-                                        ) : null}
-                                        <div className="mx-1 flex min-w-0 items-center gap-2 rounded-md px-3 py-1.5 text-text-secondary">
-                                            <span className="flex size-4 shrink-0 items-center justify-center">
-                                                {providerIcon(action.model || "auto", 14)}
-                                            </span>
-                                            <span className="min-w-0 truncate text-sm">{action.label}</span>
-                                        </div>
-                                    </React.Fragment>
-                                );
-                            }
-                            const idx = selectableActions.indexOf(action);
                             return (
                                 <React.Fragment key={action.id}>
                                     {showHeader ? (
@@ -726,8 +705,10 @@ export function CommandPalette() {
                                     <ContextMenu>
                                     <ContextMenuTrigger asChild>
                                     <div
+                                        id={`${resultsId}-${idx}`}
                                         data-palette-index={idx}
                                         role="button"
+                                        aria-label={action.label}
                                         tabIndex={0}
                                         className={cn(
                                             "relative mx-1 flex min-w-0 cursor-pointer items-center justify-between rounded-md px-3 py-1.5 text-left",
@@ -736,11 +717,19 @@ export function CommandPalette() {
                                                 : "text-text-secondary hover:bg-panel-hover",
                                             action.muted && "text-text-disabled [&_img]:opacity-50 [&_svg]:opacity-50",
                                         )}
-                                        onMouseEnter={() => setSelectedIndex(idx)}
+                                        aria-disabled={action.pending || undefined}
+                                        onMouseEnter={() => { if (!action.pending) setSelection({ key: selectionKey, id: action.id }); }}
+                                        onFocus={() => { if (!action.pending) setSelection({ key: selectionKey, id: action.id }); }}
                                         onClick={() => runAction(action)}
+                                        onKeyDown={(event) => {
+                                            if (event.target === event.currentTarget && (event.key === "Enter" || event.key === " ")) {
+                                                event.preventDefault();
+                                                runAction(action);
+                                            }
+                                        }}
                                     >
                                         <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden">
-                                            {(browse && (filterTab === "files" || action.id.startsWith("file:"))) || mode === "files" ? (
+                                            {action.id.startsWith("file:") ? (
                                                 <FileIcon name={action.icon || action.label} className="h-4 w-4 shrink-0 opacity-70" />
                                             ) : null}
                                             {browse && action.id.includes(":sub:") ? (
@@ -750,11 +739,10 @@ export function CommandPalette() {
                                                     {providerIcon(action.model || "auto", 14)}
                                                 </span>
                                             ) : null}
-                                            {!browse && action.iconNode ? (
-                                                <span className="flex size-4 shrink-0 items-center justify-center">
-                                                    {action.iconNode}
-                                                </span>
-                                            ) : !browse && action.icon && !action.reply ? (
+                                            {action.iconNode ? (
+                                                <span className="flex size-4 shrink-0 items-center justify-center">{action.iconNode}</span>
+                                            ) : null}
+                                            {!browse && action.icon ? (
                                                 <FileIcon name={action.icon} className="h-4 w-4 shrink-0 opacity-70" />
                                             ) : null}
                                             <span className="min-w-0 truncate text-sm">{action.label}</span>
@@ -768,40 +756,48 @@ export function CommandPalette() {
                                                 <ShortcutBadge shortcut={action.shortcut} />
                                             )}
                                             {action.delete ? (
-                                                <button
-                                                    type="button"
-                                                    onClick={action.delete}
-                                                    className="ml-2 shrink-0 rounded p-1 text-text-muted transition-colors hover:bg-error/10 hover:text-error"
-                                                    title="Delete"
-                                                >
-                                                    <Icon icon={Trash} />
-                                                </button>
+                                                <Tooltip content="Delete chat">
+                                                    <button
+                                                        type="button"
+                                                        disabled={action.pending}
+                                                        onClick={(event) => { event.stopPropagation(); action.delete?.(); }}
+                                                        className="ml-2 shrink-0 rounded p-1 text-text-muted transition-colors hover:bg-error/10 hover:text-error"
+                                                        aria-label={`Delete ${action.label}`}
+                                                    >
+                                                        <Icon icon={Trash} />
+                                                    </button>
+                                                </Tooltip>
                                             ) : null}
                                         </div>
                                     </div>
                                     </ContextMenuTrigger>
                                     <ContextMenuContent className="min-w-40">
-                                        <ContextMenuItem onClick={() => runAction(action)}>Open</ContextMenuItem>
+                                        <ContextMenuItem disabled={action.pending} onSelect={() => runAction(action)}>Open</ContextMenuItem>
                                         {action.id.startsWith("file:") ? (
-                                            <ContextMenuItem
-                                                onClick={() => {
-                                                    const p = action.meta;
-                                                    if (p) void navigator.clipboard.writeText(p);
-                                                }}
-                                            >
-                                                Copy Path
-                                            </ContextMenuItem>
+                                            <>
+                                                <ContextMenuItem onClick={() => {
+                                                    if (action.path) void commands.revealPath(action.path).catch(() => notify.error("Couldn't reveal file", action.label));
+                                                }}>
+                                                    Reveal in Explorer
+                                                </ContextMenuItem>
+                                                <ContextMenuItem onClick={() => {
+                                                    if (action.path) void navigator.clipboard.writeText(action.path).catch(() => notify.error("Couldn't copy path", action.label));
+                                                }}>
+                                                    Copy Path
+                                                </ContextMenuItem>
+                                            </>
                                         ) : null}
                                         {action.archive || action.delete ? <ContextMenuSeparator /> : null}
                                         {action.archive ? (
-                                            <ContextMenuItem onClick={() => action.archive?.()}>
+                                            <ContextMenuItem disabled={action.pending} onSelect={() => action.archive?.()}>
                                                 {action.muted ? "Unarchive" : "Archive"}
                                             </ContextMenuItem>
                                         ) : null}
                                         {action.delete ? (
                                             <ContextMenuItem
                                                 className="text-error"
-                                                onClick={(e) => action.delete?.(e as unknown as React.MouseEvent)}
+                                                disabled={action.pending}
+                                                onSelect={() => action.delete?.()}
                                             >
                                                 Delete
                                             </ContextMenuItem>
@@ -810,17 +806,6 @@ export function CommandPalette() {
                                     </ContextMenu>
                                 </React.Fragment>
                             );
-                            });
-                            if (block.kind === "thread") {
-                                const [parent, ...replies] = rows;
-                                return [
-                                    <React.Fragment key={`thread-${block.parent.id}`}>
-                                        {parent}
-                                        <div>{replies}</div>
-                                    </React.Fragment>,
-                                ];
-                            }
-                            return rows;
                         })}
                     </div>
 
@@ -833,10 +818,12 @@ export function CommandPalette() {
                                 <kbd className="text-xs bg-panel-hover text-text-secondary rounded-sm px-1.5 py-0.5">⏎</kbd> <span>Open</span>
                             </span>
                             <span>
-                                <kbd className="text-xs bg-panel-hover text-text-secondary rounded-sm px-1.5 py-0.5">Ctrl+[</kbd>
-                                {" or "}
-                                <kbd className="text-xs bg-panel-hover text-text-secondary rounded-sm px-1.5 py-0.5">Ctrl+]</kbd>
-                                {" Change Filter"}
+                                <kbd className="text-xs bg-panel-hover text-text-secondary rounded-sm px-1.5 py-0.5">/</kbd>
+                                {" Search scopes"}
+                            </span>
+                            <span className="ml-auto">
+                                <kbd className="text-xs bg-panel-hover text-text-secondary rounded-sm px-1.5 py-0.5">Esc</kbd>
+                                {" Close"}
                             </span>
                         </div>
                     ) : null}
@@ -846,61 +833,22 @@ export function CommandPalette() {
     );
 }
 
-function browsePlaceholder(mode: string, filter: string): string {
-    if (mode === "goto_line") return "Line : Column";
-    if (mode === "editor_symbols") return "Search symbols in file…";
-    if (mode === "workspace_symbols") return "Search symbols in workspace…";
-    if (filter === "files" || mode === "files") return "Search files by name...";
-    if (filter === "agents") return "Search agents…";
-    return "Search agents, files, actions...";
-}
-
 /** App-level workbench commands for the command palette. */
 function getAppCommands(): EditorAction[] {
     const commands: EditorAction[] = [
-        // ── Navigation ───────────────────────────────────────────────────────
         {
             id: "app.file.goToFile",
             label: "Go to File...",
             shortcut: shortcut("Go to File"),
-            run: () =>
-                window.dispatchEvent(
-                    new CustomEvent("shape-command-palette", { detail: { mode: "files" } }),
-                ),
+            palette: { mode: "files" },
+            run: () => {},
         },
         {
             id: "app.file.recentFiles",
             label: "Recent Files",
             shortcut: shortcut("Recent Files"),
-            run: () =>
-                window.dispatchEvent(
-                    new CustomEvent("shape-command-palette", {
-                        detail: { mode: "files", recent: true, placeholder: "Recent files..." },
-                    }),
-                ),
-        },
-        {
-            id: "app.nav.goToLine",
-            label: "Go to Line/Column...",
-            shortcut: shortcut("Go to Line/Column..."),
-            run: () =>
-                window.dispatchEvent(
-                    new CustomEvent("shape-command-palette", {
-                        detail: { mode: "goto_line", placeholder: "Line : Column" },
-                    }),
-                ),
-        },
-        {
-            id: "app.view.sourceControl",
-            label: "View: Show Source Control",
-            shortcut: shortcut("Source Control"),
-            run: () => showSidebarTab("source"),
-        },
-        {
-            id: "app.view.gitGraph",
-            label: "View: Show Git Graph",
-            shortcut: shortcut("Git Graph"),
-            run: () => showSidebarTab("graph"),
+            palette: { mode: "files", placeholder: "Recent files…" },
+            run: () => {},
         },
         {
             id: "app.view.togglePrimarySidebar",
@@ -909,19 +857,10 @@ function getAppCommands(): EditorAction[] {
             run: () => toggleLayout("primary-sidebar"),
         },
         {
-            id: "app.view.toggleChat",
-            label: "View: Toggle AI Chat",
-            shortcut: shortcut("AI Chat"),
-            run: () => toggleLayout("secondary-sidebar"),
-        },
-        {
             id: "app.view.terminal",
-            label: "View: Toggle Terminal Panel",
+            label: "View: Show Terminal",
             shortcut: shortcut("Terminal"),
-            run: () => {
-                toggleLayout("panel");
-                window.dispatchEvent(new CustomEvent("shape-terminal-shortcut", { detail: { action: "open" } }));
-            },
+            run: () => window.dispatchEvent(new CustomEvent("shape-terminal-shortcut", { detail: { action: "open" } })),
         },
         {
             id: "app.view.newTerminal",
@@ -939,23 +878,6 @@ function getAppCommands(): EditorAction[] {
             run: () => {
                 window.dispatchEvent(new CustomEvent("shape-layout-toggle", { detail: { id: "panel", value: true } }));
                 window.dispatchEvent(new CustomEvent("shape-terminal-shortcut", { detail: { action: "split" } }));
-            },
-        },
-        {
-            id: "app.view.zenMode",
-            label: "View: Toggle Zen Mode",
-            shortcut: shortcut("Zen Mode"),
-            run: () => window.dispatchEvent(new Event("shape-toggle-zen-mode")),
-        },
-        {
-            id: "app.view.resetLayout",
-            label: "View: Reset Layout",
-            shortcut: shortcut("Reset Layout"),
-            run: () => {
-                window.dispatchEvent(new CustomEvent("shape-layout-toggle", { detail: { id: "primary-sidebar", value: true } }));
-                window.dispatchEvent(new CustomEvent("shape-layout-toggle", { detail: { id: "panel", value: true } }));
-                window.dispatchEvent(new CustomEvent("shape-layout-toggle", { detail: { id: "secondary-sidebar", value: false } }));
-                window.dispatchEvent(new Event("shape-layout-reset"));
             },
         },
         {
@@ -978,27 +900,8 @@ function getAppCommands(): EditorAction[] {
             id: "app.view.chatHistory",
             label: "Chat: Show History",
             shortcut: "",
-            run: () => {
-                window.dispatchEvent(
-                    new CustomEvent("shape-layout-toggle", {
-                        detail: { id: "secondary-sidebar", value: true },
-                    }),
-                );
-                window.dispatchEvent(
-                    new CustomEvent("shape-command-palette", {
-                        detail: {
-                            placeholder: "Search agents…",
-                        },
-                    }),
-                );
-            },
-        },
-        // ── Editor settings ────────────────────────────────────────────────────
-        {
-            id: "app.settings.open",
-            label: "Preferences: Open Settings",
-            shortcut: shortcut("Settings"),
-            run: () => window.dispatchEvent(new Event("shape-open-settings")),
+            palette: { mode: "chats" },
+            run: () => {},
         },
         {
             id: "app.editor.wordWrap",
@@ -1010,359 +913,13 @@ function getAppCommands(): EditorAction[] {
                 ),
         },
         {
-            id: "app.editor.minimap",
-            label: "Editor: Toggle Minimap",
-            shortcut: "",
-            run: () =>
-                window.dispatchEvent(
-                    new CustomEvent("shape-editor-action", { detail: { action: "toggleMinimap" } })
-                ),
-        },
-        {
-            id: "app.editor.languageMode",
-            label: "Change Language Mode…",
-            shortcut: "",
-            run: () => {
-                import("@/features/editor/ui/main/ui/language-picker").then(({ openLanguageModePicker }) => {
-                    // Get active file from editor status
-                    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                    const path = (window as any).__shapeActivePath || "";
-                    openLanguageModePicker(path);
-                });
-            },
-        },
-        {
-            id: "app.editor.formatDoc",
-            label: "Format Document",
-            shortcut: "Shift+Alt+F",
-            run: () =>
-                window.dispatchEvent(
-                    new CustomEvent("shape-editor-action", { detail: { action: "editor.action.formatDocument" } })
-                ),
-        },
-        {
-            id: "app.editor.formatSel",
-            label: "Format Selection",
-            shortcut: "Ctrl+K Ctrl+F",
-            run: () =>
-                window.dispatchEvent(
-                    new CustomEvent("shape-editor-action", { detail: { action: "editor.action.formatSelection" } })
-                ),
-        },
-        {
-            id: "app.editor.rename",
-            label: "Rename Symbol",
-            shortcut: "F2",
-            run: () =>
-                window.dispatchEvent(
-                    new CustomEvent("shape-editor-action", { detail: { action: "editor.action.rename" } })
-                ),
-        },
-        {
-            id: "app.editor.quickFix",
-            label: "Quick Fix…",
-            shortcut: "Ctrl+.",
-            run: () =>
-                window.dispatchEvent(
-                    new CustomEvent("shape-editor-action", { detail: { action: "editor.action.quickFix" } })
-                ),
-        },
-        {
-            id: "app.editor.organizeImports",
-            label: "Organize Imports",
-            shortcut: "Shift+Alt+O",
-            run: () =>
-                window.dispatchEvent(
-                    new CustomEvent("shape-editor-action", {
-                        detail: { action: "editor.action.organizeImports" },
-                    })
-                ),
-        },
-        {
-            id: "app.editor.goToDefinition",
-            label: "Go to Definition",
-            shortcut: "F12",
-            run: () =>
-                window.dispatchEvent(
-                    new CustomEvent("shape-editor-action", { detail: { action: "editor.action.revealDefinition" } })
-                ),
-        },
-        {
-            id: "app.editor.findRefs",
-            label: "Find All References",
-            shortcut: "Shift+F12",
-            run: () =>
-                window.dispatchEvent(
-                    new CustomEvent("shape-editor-action", {
-                        detail: { action: "editor.action.referenceSearch.trigger" },
-                    })
-                ),
-        },
-        {
-            id: "app.editor.peekDef",
-            label: "Peek Definition",
-            shortcut: "Alt+F12",
-            run: () =>
-                window.dispatchEvent(
-                    new CustomEvent("shape-editor-action", {
-                        detail: { action: "editor.action.peekDefinition" },
-                    })
-                ),
-        },
-        {
-            id: "app.editor.inlayHints",
-            label: "Editor: Toggle Inlay Hints",
-            shortcut: "",
-            run: () =>
-                window.dispatchEvent(
-                    new CustomEvent("shape-editor-action", { detail: { action: "editor.action.inlayHints.toggle" } })
-                ),
-        },
-        {
-            id: "app.editor.foldAll",
-            label: "Fold All Regions",
-            shortcut: "Ctrl+K Ctrl+0",
-            run: () =>
-                window.dispatchEvent(
-                    new CustomEvent("shape-editor-action", { detail: { action: "editor.foldAll" } })
-                ),
-        },
-        {
-            id: "app.editor.unfoldAll",
-            label: "Unfold All Regions",
-            shortcut: "Ctrl+K Ctrl+J",
-            run: () =>
-                window.dispatchEvent(
-                    new CustomEvent("shape-editor-action", { detail: { action: "editor.unfoldAll" } })
-                ),
-        },
-        {
-            id: "app.editor.toggleComment",
-            label: "Toggle Line Comment",
-            shortcut: "Ctrl+/",
-            run: () =>
-                window.dispatchEvent(
-                    new CustomEvent("shape-editor-action", {
-                        detail: { action: "editor.action.commentLine" },
-                    })
-                ),
-        },
-        {
-            id: "app.editor.blockComment",
-            label: "Toggle Block Comment",
-            shortcut: "Shift+Alt+A",
-            run: () =>
-                window.dispatchEvent(
-                    new CustomEvent("shape-editor-action", {
-                        detail: { action: "editor.action.blockComment" },
-                    })
-                ),
-        },
-        {
-            id: "app.editor.trimTrailing",
-            label: "Delete Trailing Whitespace",
-            shortcut: "",
-            run: () =>
-                window.dispatchEvent(
-                    new CustomEvent("shape-editor-action", {
-                        detail: { action: "editor.action.trimTrailingWhitespace" },
-                    })
-                ),
-        },
-        {
-            id: "app.editor.indentLines",
-            label: "Indent Lines",
-            shortcut: "Ctrl+]",
-            run: () =>
-                window.dispatchEvent(
-                    new CustomEvent("shape-editor-action", { detail: { action: "editor.action.indentLines" } })
-                ),
-        },
-        {
-            id: "app.editor.outdentLines",
-            label: "Outdent Lines",
-            shortcut: "Ctrl+[",
-            run: () =>
-                window.dispatchEvent(
-                    new CustomEvent("shape-editor-action", { detail: { action: "editor.action.outdentLines" } })
-                ),
-        },
-        {
-            id: "app.editor.duplicateLine",
-            label: "Duplicate Line Down",
-            shortcut: "Shift+Alt+↓",
-            run: () =>
-                window.dispatchEvent(
-                    new CustomEvent("shape-editor-action", {
-                        detail: { action: "editor.action.copyLinesDownAction" },
-                    })
-                ),
-        },
-        {
-            id: "app.editor.moveLinesUp",
-            label: "Move Line Up",
-            shortcut: "Alt+↑",
-            run: () =>
-                window.dispatchEvent(
-                    new CustomEvent("shape-editor-action", {
-                        detail: { action: "editor.action.moveLinesUpAction" },
-                    })
-                ),
-        },
-        {
-            id: "app.editor.moveLinesDown",
-            label: "Move Line Down",
-            shortcut: "Alt+↓",
-            run: () =>
-                window.dispatchEvent(
-                    new CustomEvent("shape-editor-action", {
-                        detail: { action: "editor.action.moveLinesDownAction" },
-                    })
-                ),
-        },
-        {
             id: "app.editor.selectAll",
             label: "Select All",
             shortcut: "Ctrl+A",
             run: () =>
                 window.dispatchEvent(
-                    new CustomEvent("shape-editor-action", { detail: { action: "editor.action.selectAll" } })
+                    new CustomEvent("shape-editor-action", { detail: { action: "selectAll" } })
                 ),
-        },
-        {
-            id: "app.editor.selectHighlights",
-            label: "Select All Occurrences",
-            shortcut: "Ctrl+Shift+L",
-            run: () =>
-                window.dispatchEvent(
-                    new CustomEvent("shape-editor-action", {
-                        detail: { action: "editor.action.selectHighlights" },
-                    })
-                ),
-        },
-        {
-            id: "app.editor.sortLinesAsc",
-            label: "Sort Lines Ascending",
-            shortcut: "",
-            run: () =>
-                window.dispatchEvent(
-                    new CustomEvent("shape-editor-action", {
-                        detail: { action: "editor.action.sortLinesAscending" },
-                    })
-                ),
-        },
-        {
-            id: "app.editor.sortLinesDesc",
-            label: "Sort Lines Descending",
-            shortcut: "",
-            run: () =>
-                window.dispatchEvent(
-                    new CustomEvent("shape-editor-action", {
-                        detail: { action: "editor.action.sortLinesDescending" },
-                    })
-                ),
-        },
-        {
-            id: "app.editor.transformUppercase",
-            label: "Transform to Uppercase",
-            shortcut: "",
-            run: () =>
-                window.dispatchEvent(
-                    new CustomEvent("shape-editor-action", {
-                        detail: { action: "editor.action.transformToUppercase" },
-                    })
-                ),
-        },
-        {
-            id: "app.editor.transformLowercase",
-            label: "Transform to Lowercase",
-            shortcut: "",
-            run: () =>
-                window.dispatchEvent(
-                    new CustomEvent("shape-editor-action", {
-                        detail: { action: "editor.action.transformToLowercase" },
-                    })
-                ),
-        },
-        {
-            id: "app.editor.transformTitlecase",
-            label: "Transform to Title Case",
-            shortcut: "",
-            run: () =>
-                window.dispatchEvent(
-                    new CustomEvent("shape-editor-action", {
-                        detail: { action: "editor.action.transformToTitlecase" },
-                    })
-                ),
-        },
-        {
-            id: "app.editor.joinLines",
-            label: "Join Lines",
-            shortcut: "",
-            run: () =>
-                window.dispatchEvent(
-                    new CustomEvent("shape-editor-action", {
-                        detail: { action: "editor.action.joinLines" },
-                    })
-                ),
-        },
-        {
-            id: "app.editor.addCursorAbove",
-            label: "Add Cursor Above",
-            shortcut: "Ctrl+Alt+↑",
-            run: () =>
-                window.dispatchEvent(
-                    new CustomEvent("shape-editor-action", {
-                        detail: { action: "editor.action.insertCursorAbove" },
-                    })
-                ),
-        },
-        {
-            id: "app.editor.addCursorBelow",
-            label: "Add Cursor Below",
-            shortcut: "Ctrl+Alt+↓",
-            run: () =>
-                window.dispatchEvent(
-                    new CustomEvent("shape-editor-action", {
-                        detail: { action: "editor.action.insertCursorBelow" },
-                    })
-                ),
-        },
-        {
-            id: "app.editor.nextDiagnostic",
-            label: "Go to Next Problem",
-            shortcut: "F8",
-            run: () =>
-                window.dispatchEvent(
-                    new CustomEvent("shape-editor-action", {
-                        detail: { action: "editor.action.marker.next" },
-                    })
-                ),
-        },
-        {
-            id: "app.editor.prevDiagnostic",
-            label: "Go to Previous Problem",
-            shortcut: "Shift+F8",
-            run: () =>
-                window.dispatchEvent(
-                    new CustomEvent("shape-editor-action", {
-                        detail: { action: "editor.action.marker.prev" },
-                    })
-                ),
-        },
-        // ── File ───────────────────────────────────────────────────────────────
-        {
-            id: "app.file.new",
-            label: "File: New Text File",
-            shortcut: shortcut("New Text File"),
-            run: () =>
-                window.dispatchEvent(new CustomEvent("shape-explorer-create", { detail: { type: "file" } })),
-        },
-        {
-            id: "app.file.open",
-            label: "File: Open File",
-            shortcut: shortcut("Open File"),
-            run: () => window.dispatchEvent(new Event("open-file-request")),
         },
         {
             id: "app.file.openFolder",
@@ -1419,11 +976,5 @@ function getAppCommands(): EditorAction[] {
                 ),
         })),
     ];
-
-    // Focused popout has no sidebars/status — zen mode is not applicable.
-    if (isPopoutPath()) {
-        return commands.filter((c) => c.id !== "app.view.zenMode");
-    }
     return commands;
 }
-

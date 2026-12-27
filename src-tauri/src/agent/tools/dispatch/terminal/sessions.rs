@@ -183,6 +183,13 @@ pub(in crate::agent::tools::dispatch) async fn tool_wait(args: &Value, ctx: &Too
         };
     }
 
+    let watching_helpers = ctx.conversation_id.as_deref().is_some_and(|id| {
+        crate::agent::subagents::has_children(id)
+            || crate::agent::parent_resume::has_pending(id)
+            || crate::agent::subagents::has_mail(id)
+            || crate::agent::subagents::is_thread_id(id)
+    });
+    let started = std::time::Instant::now();
     let total = std::time::Duration::from_secs(seconds);
     let step = std::time::Duration::from_millis(250);
     let mut remaining = total;
@@ -193,6 +200,25 @@ pub(in crate::agent::tools::dispatch) async fn tool_wait(args: &Value, ctx: &Too
                 ui_chunk: "\n<status>Wait cancelled</status>\n".to_string(),
                 side_effect: None,
             };
+        }
+        if watching_helpers {
+            if let Some(id) = ctx.conversation_id.as_deref() {
+                let helpers_done = !crate::agent::subagents::is_thread_id(id)
+                    && !crate::agent::subagents::has_children(id);
+                let update_ready = crate::agent::parent_resume::has_pending(id)
+                    || crate::agent::subagents::has_mail(id);
+                if helpers_done || update_ready {
+                    let waited = started.elapsed().as_secs();
+                    return ToolOutcome {
+                        tool_result: "A helper finished or was stopped. Review that result and decide whether to continue, start the helper again, or stop.".to_string(),
+                        ui_chunk: format!(
+                            "\n<status>Waited {}s, helper update ready</status>\n",
+                            waited
+                        ),
+                        side_effect: None,
+                    };
+                }
+            }
         }
         let sleep_for = remaining.min(step);
         tokio::time::sleep(sleep_for).await;

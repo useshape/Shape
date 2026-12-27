@@ -549,7 +549,6 @@ pub struct ImageRead {
     pub mime: String,
     pub data_url: String,
     pub bytes: usize,
-    pub raw: Vec<u8>,
 }
 
 /// Project images the user did not attach. None when the path is not an image.
@@ -574,7 +573,6 @@ pub fn read_image_for_model(path: &str, project_path: &str) -> Option<ImageRead>
         mime: mime.to_string(),
         data_url: format!("data:{mime};base64,{b64}"),
         bytes: len,
-        raw: bytes,
     })
 }
 

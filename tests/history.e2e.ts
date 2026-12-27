@@ -1,4 +1,5 @@
-import { expect, test } from "e2e";
+import { expect } from "e2e";
+import { test } from "@e2e-dev/web";
 import { openDesktopSession } from "./desktop-harness";
 
 test.describe("history", () => {
@@ -7,14 +8,14 @@ test.describe("history", () => {
     await browser.setViewport({ width: 1600, height: 1000 });
     await app.open("/");
 
-    await screen.getByRole("button", "New chat").waitFor();
+    await screen.getByRole("navigation").getByRole("button", "New chat").waitFor();
     await screen.getByRole("button", "Search").tap();
-    const palette = screen.getByRole("searchbox", "Search…");
+    const palette = screen.getByRole("searchbox", "Search command palette");
     await palette.waitFor();
     await palette.fill("Show History");
     await palette.press("Enter");
 
-    await expect(screen.getByRole("searchbox", "Search agents…")).toBeVisible();
-    await expect(screen.getByText("Sessions")).toBeVisible();
+    await expect(palette).toHaveValue("/chats ");
+    await expect(screen.getByRole("button", "Chat: Show History")).toHaveCount(0);
   });
 });

@@ -5,6 +5,10 @@ import { ArrowDown, CloseSmall } from "@coolicons/react";
 import { cn } from "@/lib/utils";
 import { useChatSession } from "../lib/use-chat-session";
 import { groupChatMessages } from "../lib/chat-session-utils";
+import {
+    readComposerDraftText,
+    writeComposerDraftText,
+} from "../lib/composer-drafts";
 import { publishChatCrumb } from "../lib/chat-crumb";
 import { ChatTitlebar, resolveChatCrumbTitle } from "./shell/titlebar";
 import { ChatInput } from "./composer/input";
@@ -14,7 +18,6 @@ import { ChatEmptyState } from "./shell/empty";
 import { SphereOrbit } from "./shell/sphere-orbit";
 import { isTalkWorkspace, useWorkspaceMode } from "@/lib/ui/workspace-mode";
 import { parseMessageForChat, type Chunk } from "./md/renderer";
-import type { ComposerTaskItem } from "./composer/activity";
 import { ChatHistoryStepper, useChatTurnActive } from "./shell/history-stepper";
 import { useSyncChatGenerating } from "../lib/generating-chats";
 import { SubagentChatView } from "@/features/agent/subagents/view";
@@ -22,12 +25,8 @@ import {
     closeSubagent,
     extractSubagentsFromText,
     getActiveSubagent,
-    getSubagents,
-    openSubagent,
     setSubagentParentConversation,
-    subagentDisplayTitle,
     subscribeSubagents,
-    upsertSubagent,
 } from "@/features/agent/subagents/store";
 
 function stickyPromptText(content: string): string {
@@ -43,6 +42,9 @@ import { ChatSnapshots } from "../lib/snapshots";
 import { commands, type ChatMessage } from "@/lib/backend";
 import { publishReview } from "@/features/agent/workspace/review-store";
 import { EditedFilesCard, type PendingEdit } from "./composer/edits";
+import { toTimestampMs } from "@/lib/ui/timestamp";
+import { Button } from "@/components/ui/button";
+import { notify } from "@/features/notifications";
 
 const KeptThread = React.memo(function KeptThread({
     messages,
@@ -95,7 +97,7 @@ const KeptThread = React.memo(function KeptThread({
             talkName={talkName}
             conversationId={conversationId}
             footer={
-                edits.length > 0 ? (
+                edits.length > 0 && !isLoading ? (
                     <EditedFilesCard
                         edits={edits}
                         onRejectAll={() => handlers.current.rejectAllEdits?.()}
@@ -134,10 +136,11 @@ export default function Chat({
     const talk = isTalkWorkspace(workspaceModeId);
     const talkMark = null;
     const talkName = "Shape";
+    const parentChatId = session.conversationId ?? session.activeChatTabId;
     React.useEffect(() => {
-        setSubagentParentConversation(session.conversationId);
+        setSubagentParentConversation(parentChatId);
         return () => setSubagentParentConversation(null);
-    }, [session.conversationId]);
+    }, [parentChatId]);
 
     React.useEffect(() => {
         return () => {
@@ -145,82 +148,7 @@ export default function Chat({
         };
     }, [session.conversationId, session.activeChatTabId]);
 
-    React.useEffect(() => {
-        const onOpen = (e: Event) => {
-            const detail = (e as CustomEvent<{ id?: string; parentId?: string }>).detail;
-            const id = detail?.id;
-            if (!id) return;
-            void (async () => {
-                openSubagent(id);
-                if (detail.parentId && detail.parentId !== session.conversationId && detail.parentId !== session.activeChatTabId) {
-                    await session.handleSelectChatTab(detail.parentId);
-                    openSubagent(id);
-                }
-            })();
-        };
-        const onOpenForParent = (e: Event) => {
-            const parentId = (e as CustomEvent<{ parentId?: string }>).detail?.parentId;
-            const fromMessages = session.messages
-                .map((m) => extractSubagentsFromText(m.content || "", parentId))
-                .flat();
-            const first = fromMessages[0];
-            void (async () => {
-                if (parentId && parentId !== session.conversationId && parentId !== session.activeChatTabId) {
-                    await session.handleSelectChatTab(parentId);
-                }
-                if (first) {
-                    upsertSubagent({
-                        id: first.id,
-                        title: first.title,
-                        task: first.task,
-                        model: first.model,
-                        transcript: first.transcript,
-                        activity: first.task || "Working…",
-                        status: first.status,
-                        parentId,
-                    });
-                    openSubagent(first.id);
-                    return;
-                }
-                const liveFirst = parentId
-                    ? getSubagents().find((c) => c.parentId === parentId)
-                    : getSubagents()[0];
-                if (liveFirst) openSubagent(liveFirst.id);
-            })();
-        };
-        window.addEventListener("shape-open-subagent", onOpen as EventListener);
-        window.addEventListener("shape-open-subagents-for", onOpenForParent as EventListener);
-        return () => {
-            window.removeEventListener("shape-open-subagent", onOpen as EventListener);
-            window.removeEventListener("shape-open-subagents-for", onOpenForParent as EventListener);
-        };
-    }, [session.handleSelectChatTab, session.messages, session.conversationId, session.activeChatTabId]);
     useSyncChatGenerating(session.conversationId ?? session.activeChatTabId, session.isLoading);
-
-    const taskItems = useMemo((): ComposerTaskItem[] => {
-        let todos: Chunk | undefined;
-        for (let i = session.messages.length - 1; i >= 0; i--) {
-            const message = session.messages[i];
-            if (message?.role !== "assistant") continue;
-            const block = parseMessageForChat(message).find((chunk) => chunk.type === "todos" && chunk.todos?.length);
-            if (block) {
-                todos = block;
-                break;
-            }
-        }
-        if (!todos?.todos?.length) return [];
-        return todos.todos
-            .filter((item) => item.status !== "cancelled")
-            .map((item) => ({
-                id: item.id || item.label,
-                label: item.label,
-                status: item.status === "done"
-                    ? "done" as const
-                    : item.status === "active" && session.isLoading
-                        ? "running" as const
-                        : "pending" as const,
-            }));
-    }, [session.messages, session.isLoading]);
 
     const panelTodos = useMemo(() => {
         let block: Chunk | undefined;
@@ -308,11 +236,16 @@ export default function Chat({
     }, [session.messages]);
 
     const extractedSubagents = useMemo(() => {
+        if (session.historyLoading) return [];
         const parentId = session.conversationId ?? session.activeChatTabId ?? undefined;
-        const seen = new Map<string, ReturnType<typeof extractSubagentsFromText>[number]>();
+        const seen = new Map<string, ReturnType<typeof extractSubagentsFromText>[number] & { startedAt: number; updatedAt: number }>();
         for (const m of session.messages) {
             for (const item of extractSubagentsFromText(m.content || "", parentId)) {
-                seen.set(item.id, item);
+                seen.set(item.id, {
+                    ...item,
+                    startedAt: seen.get(item.id)?.startedAt ?? toTimestampMs(m.timestamp),
+                    updatedAt: toTimestampMs(m.timestamp),
+                });
             }
         }
         return [...seen.values()].map((item) => ({
@@ -324,9 +257,10 @@ export default function Chat({
             transcript: item.transcript,
             status: item.status,
             parentId,
-            updatedAt: Date.now(),
+            startedAt: item.startedAt,
+            updatedAt: item.updatedAt,
         }));
-    }, [session.messages, session.conversationId, session.activeChatTabId]);
+    }, [session.messages, session.conversationId, session.activeChatTabId, session.historyLoading]);
 
     const activeTab = session.openChatTabs.find((tab) => tab.id === session.activeChatTabId);
     const conv = (session.recentConvs ?? []).find((item) => item.id === session.activeChatTabId);
@@ -343,28 +277,54 @@ export default function Chat({
             title: crumbTitle,
         });
     }, [crumbTitle, session.conversationId, session.activeChatTabId]);
+    React.useEffect(() => () => publishChatCrumb({ id: null, title: "New chat" }), []);
 
-    const activeThread = React.useSyncExternalStore(subscribeSubagents, getActiveSubagent, getActiveSubagent);
-    const parentChatId = session.conversationId ?? session.activeChatTabId;
-    const viewingThread = activeThread && (!activeThread.parentId || activeThread.parentId === parentChatId)
-        ? activeThread
-        : null;
+    const viewingThread = React.useSyncExternalStore(
+        subscribeSubagents,
+        () => getActiveSubagent(parentChatId),
+        () => null,
+    );
+
+    const [searchMatch, setSearchMatch] = useState<{ id: string; index: number } | null>(null);
+    React.useEffect(() => {
+        const showMatch = (event: Event) => {
+            const { id, index } = (event as CustomEvent<{ id: string; index: number }>).detail;
+            if (id !== parentChatId || session.historyLoading) return;
+            closeSubagent(parentChatId);
+            setSearchMatch({ id, index });
+        };
+        window.addEventListener("shape-chat-search-match", showMatch);
+        return () => window.removeEventListener("shape-chat-search-match", showMatch);
+    }, [parentChatId, session.historyLoading]);
+
+    React.useEffect(() => {
+        if (!searchMatch) return;
+        const container = session.scrollContainerRef.current;
+        if (searchMatch.id !== parentChatId || !container || viewingThread) {
+            setSearchMatch(null);
+            return;
+        }
+        const reveal = () => {
+            const match = container.querySelector(`[data-chat-message-index="${searchMatch.index}"]`);
+            if (!match) return false;
+            match.scrollIntoView({ block: "center" });
+            setSearchMatch(null);
+            return true;
+        };
+        if (reveal()) return;
+        const observer = new MutationObserver(reveal);
+        observer.observe(container, { childList: true, subtree: true });
+        return () => observer.disconnect();
+    }, [parentChatId, searchMatch, session.scrollContainerRef, viewingThread]);
 
     const titlebar = (
         <ChatTitlebar
             title={crumbTitle}
             conversationId={parentChatId}
-            recentIds={(session.recentConvs ?? []).map((c) => c.id)}
-            timestamp={
-                conv?.timestamp
-                ?? session.messages.at(-1)?.timestamp
-                ?? null
-            }
-            subagentTitle={viewingThread ? subagentDisplayTitle(viewingThread) : null}
+            subagentId={viewingThread?.id}
             extractedSubagents={extractedSubagents}
             busy={session.isLoading}
-            subagentBusy={viewingThread?.status === "running" || viewingThread?.status === "pending"}
-            onCloseSubagent={() => closeSubagent()}
+            onCloseSubagent={() => closeSubagent(parentChatId)}
         />
     );
 
@@ -375,7 +335,7 @@ export default function Chat({
         { streaming: session.isLoading },
     );
 
-    const isEmpty = session.messages.length === 0 && !session.historyLoading;
+    const isEmpty = session.messages.length === 0 && !session.historyLoading && !session.historyFailed && !viewingThread;
     const emptyStage = isEmpty && !embedded && !talk;
     const seenMessageCount = useRef(session.messages.length);
     const [newBelow, setNewBelow] = useState(0);
@@ -472,19 +432,37 @@ export default function Chat({
         snaps.current.delete(activeKey);
     }
     const slotIds = [...snaps.current.keys()];
-    if (!slotIds.includes(activeKey) && (session.historyLoading || viewingThread)) slotIds.push(activeKey);
+    if (!slotIds.includes(activeKey) && (session.historyLoading || session.historyFailed || viewingThread)) slotIds.push(activeKey);
 
-    const [threadDraft, setThreadDraft] = React.useState("");
+    const [threadDrafts, setThreadDrafts] = React.useState<Record<string, string>>({});
+    const threadRequests = useRef(new Set<string>());
+    const [sendingThreads, setSendingThreads] = React.useState<ReadonlySet<string>>(() => new Set());
     const threadBusy = viewingThread?.status === "running" || viewingThread?.status === "pending";
+    const viewingThreadId = viewingThread?.id ?? null;
+    const threadDraft = viewingThreadId ? threadDrafts[viewingThreadId] ?? readComposerDraftText(viewingThreadId) : "";
+    const updateThreadDraft = (id: string, text: string) => {
+        setThreadDrafts((previous) => ({ ...previous, [id]: text }));
+        writeComposerDraftText(id, text);
+    };
     const sendToThread = () => {
         const text = threadDraft.trim();
         const thread = viewingThread;
-        if (!text || !thread) return;
-        setThreadDraft("");
+        if (!text || !thread || threadRequests.current.has(thread.id)) return;
+        threadRequests.current.add(thread.id);
+        setSendingThreads(new Set(threadRequests.current));
+        updateThreadDraft(thread.id, "");
         void commands.messageThread(thread.id, text, session.project_path).then(() => {
             window.dispatchEvent(new CustomEvent("shape-thread-refresh", { detail: { id: thread.id } }));
         }).catch(() => {
-            setThreadDraft(text);
+            setThreadDrafts((previous) => {
+                if (previous[thread.id]) return previous;
+                return { ...previous, [thread.id]: threadDraft };
+            });
+            if (!readComposerDraftText(thread.id)) writeComposerDraftText(thread.id, threadDraft);
+            notify.error("Couldn't send the subagent reply", "Try again.");
+        }).finally(() => {
+            threadRequests.current.delete(thread.id);
+            setSendingThreads(new Set(threadRequests.current));
         });
     };
     const composerInput = viewingThread ? threadDraft : session.inputValue;
@@ -494,8 +472,13 @@ export default function Chat({
         <ChatInput
             inputValue={composerInput}
             isLoading={composerLoading}
-            uploadedFiles={session.uploadedFiles}
-            onInputChange={viewingThread ? (event) => setThreadDraft(event.target.value) : session.handleInputChange}
+            uploadedFiles={viewingThread ? [] : session.uploadedFiles}
+            threadReply={!!viewingThread}
+            sendPending={viewingThreadId ? sendingThreads.has(viewingThreadId) : !session.draftReady || session.historyLoading || session.historyFailed}
+            onInputChange={viewingThread ? (event) => {
+                const next = event.target.value;
+                updateThreadDraft(viewingThread.id, next);
+            } : session.handleInputChange}
             onKeyDown={viewingThread ? (event) => {
                 if (event.key === "Enter" && !event.shiftKey) {
                     event.preventDefault();
@@ -512,7 +495,7 @@ export default function Chat({
             }}
             setUploadedFiles={session.setUploadedFiles}
             addUploadedFiles={session.addUploadedFiles}
-            selectedModel={session.selectedModel}
+            selectedModel={viewingThread?.model || session.selectedModel}
             setSelectedModel={session.setSelectedModel}
             selectedWorkerModels={session.selectedWorkerModels}
             setSelectedWorkerModels={session.setSelectedWorkerModels}
@@ -520,7 +503,7 @@ export default function Chat({
             talkName={talkName}
             talkMark={talkMark}
             activityLabel={session.activityLabel}
-            optimizingPrompt={session.optimizingPrompt}
+            optimizingPrompt={!viewingThread && session.optimizingPrompt}
             reasoningEffort={session.reasoningEffort}
             setReasoningEffort={session.setReasoningEffort}
             modelEfforts={session.modelEfforts}
@@ -531,11 +514,6 @@ export default function Chat({
             onRejectAllEdits={() => void session.handleRejectAll()}
             onAcceptEdit={(id) => void session.handleAcceptEdit(id)}
             onRejectEdit={(id) => void session.handleRejectEdit(id)}
-            taskItems={isEmpty ? [] : taskItems}
-            queuedMessages={session.messageQueue}
-            onEditQueuedMessage={session.handleEditQueuedMessage}
-            onRemoveQueuedMessage={session.handleRemoveQueuedMessage}
-            onSendQueuedNow={session.handleSendQueuedNow}
             projectRuleFiles={session.projectRuleFiles}
             onNewChat={() => {
                 void session.handleNewChat();
@@ -545,7 +523,7 @@ export default function Chat({
         />
     );
 
-    const insetX = embedded ? "px-2" : "px-5 md:px-6";
+    const sectionPadding = embedded ? "p-2" : "p-4";
     const columnWidth = embedded ? "w-full max-w-none" : "w-full max-w-4xl";
 
     const chatColumn = (
@@ -573,16 +551,23 @@ export default function Chat({
                                 sel?.removeAllRanges();
                                 sel?.addRange(range);
                             } : undefined}
-                            className={cn("absolute inset-0 z-0 flex flex-col overflow-y-auto overflow-x-clip no-scrollbar select-text", insetX)}
+                            className={cn("absolute inset-0 z-0 flex flex-col overflow-y-auto overflow-x-clip no-scrollbar select-text", sectionPadding)}
                         >
-                            <div className={cn("mx-auto flex min-h-full w-full min-w-0 flex-col", columnWidth, embedded ? "pb-16 pt-5" : "pb-80 pt-12")}>
+                            <div className={cn("mx-auto flex min-h-full w-full min-w-0 flex-col", columnWidth)}>
                                 {live && session.historyLoading ? (
                                     <div className="flex flex-1 items-center justify-center gap-2 text-sm text-text-muted">
                                         <span className="size-4 animate-spin rounded-full border-2 border-current border-t-transparent" />
                                         Loading conversation...
                                     </div>
+                                ) : live && session.historyFailed ? (
+                                    <div className="flex flex-1 flex-col items-center justify-center gap-2 text-sm text-text-muted">
+                                        <span role="status">Couldn't load this chat.</span>
+                                        <Button type="button" variant="ghost" size="sm" onClick={() => {
+                                            if (parentChatId) void session.handleLoadConversation(parentChatId, { force: true });
+                                        }}>Try again</Button>
+                                    </div>
                                 ) : live && viewingThread ? (
-                                    <SubagentChatView />
+                                    <SubagentChatView key={viewingThread.id} card={viewingThread} />
                                 ) : (
                                     <>
                                     <KeptThread
@@ -605,10 +590,10 @@ export default function Chat({
                     );
                 })}
                 <div
-                    className="pointer-events-none absolute inset-x-0 top-0 z-20 h-20 bg-linear-to-b from-panel to-transparent"
+                    className="pointer-events-none absolute inset-x-0 top-0 z-20 h-4 bg-linear-to-b from-panel to-transparent"
                     aria-hidden
                 />
-                {turnCount >= 2 && !embedded && !emptyStage ? (
+                {turnCount >= 2 && !embedded && !emptyStage && !viewingThread ? (
                     <div className="pointer-events-none absolute inset-y-0 right-1 z-10 hidden w-9 py-6 md:flex lg:right-3">
                         <div className="pointer-events-auto flex h-full w-full items-stretch justify-end">
                             <ChatHistoryStepper
@@ -631,7 +616,7 @@ export default function Chat({
                     <SphereOrbit bleedTop holeRef={emptyStackRef} query={session.inputValue} className="absolute inset-0 z-0" />
                     <div
                         ref={emptyStackRef}
-                        className={cn("relative z-10 flex w-full shrink-0 flex-col items-center gap-4", insetX, columnWidth)}
+                        className={cn("relative z-10 flex w-full shrink-0 flex-col items-center gap-4", sectionPadding, columnWidth)}
                         style={{
                             marginTop: emptyTop,
                             transition: emptyTopMotion.current
@@ -646,21 +631,21 @@ export default function Chat({
                     </div>
                 </div>
             ) : (
-                <div className={cn("relative z-20 w-full shrink-0 overflow-visible", insetX)}>
+                <div className={cn("relative z-20 w-full shrink-0 overflow-visible", sectionPadding)}>
                     <div className={cn("relative mx-auto w-full overflow-visible", columnWidth)}>
                         <div
-                            className="pointer-events-none absolute inset-x-0 bottom-full h-20 bg-linear-to-t from-panel to-transparent"
+                            className="pointer-events-none absolute inset-x-0 bottom-full h-4 bg-linear-to-t from-panel to-transparent"
                             aria-hidden
                         />
                         {session.scrolledFromBottom && newBelow > 0 && !hideNewBelow ? (
                             <div className="pointer-events-none absolute inset-x-0 bottom-full z-30 mb-3 flex justify-center">
-                                <div className="pointer-events-auto inline-flex items-center gap-1 rounded-full border border-border/60 bg-panel px-2 py-1 text-sm text-[#7eb6ff] shadow-sm">
+                                <div className="pointer-events-auto inline-flex items-center gap-1 rounded-full bg-[#1c3252] px-2 py-1 text-sm text-[#b5d5ff] shadow-sm">
                                     <button
                                         type="button"
                                         className="inline-flex items-center gap-1.5 px-1.5 py-0.5"
                                         onClick={jumpToLatest}
                                     >
-                                        <ArrowDown size={14} />
+                                        <ArrowDown size={17} />
                                         {newBelow} New Message{newBelow === 1 ? "" : "s"}
                                     </button>
                                     <button
@@ -669,7 +654,7 @@ export default function Chat({
                                         className="flex size-6 items-center justify-center rounded-full text-text-muted hover:text-text-primary"
                                         onClick={() => setHideNewBelow(true)}
                                     >
-                                        <CloseSmall size={14} />
+                                        <CloseSmall size={17} />
                                     </button>
                                 </div>
                             </div>

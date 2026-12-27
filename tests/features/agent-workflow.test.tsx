@@ -2,16 +2,21 @@ import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it } from "vitest";
 import { ChatMarkdown } from "@/features/chat/ui/md/view";
-import { applySubagentEvent, getActiveSubagentId, resetSubagents, syncSubagentsFromChunks, currentThread } from "@/features/agent/subagents/store";
+import { applySubagentEvent, getActiveSubagent, resetSubagents, setSubagentParentConversation, syncSubagentsFromChunks, currentThread } from "@/features/agent/subagents/store";
 import { parseUserAttachments, attachmentsToComposer } from "@/features/chat/lib/user-attachments";
 import { ChatSnapshots } from "@/features/chat/lib/snapshots";
 import { eventToKeyChord, normalizeChord, useKeyboardShortcuts } from "@/lib/ui/shortcuts";
 
-afterEach(resetSubagents);
+afterEach(() => {
+    resetSubagents();
+    setSubagentParentConversation(null);
+});
 
 it("opens a real thread from assistant markdown and preserves its completed state on replay", async () => {
     const id = "thread-review";
-    applySubagentEvent({ id, title: "Review", status: "running" });
+    const conversationId = "chat-review";
+    setSubagentParentConversation(conversationId);
+    applySubagentEvent({ id, conversationId, title: "Review", status: "running" });
     const host = document.createElement("div");
     const root = createRoot(host);
     await act(async () => root.render(<ChatMarkdown content="With [Review](agent:thread-review)" />));
@@ -20,9 +25,10 @@ it("opens a real thread from assistant markdown and preserves its completed stat
     expect(button.className).toContain("text-info");
     expect(button.querySelector(".agent-snake")).toBeNull();
     button.click();
-    expect(getActiveSubagentId()).toBe(id);
+    expect(getActiveSubagent(conversationId)?.id).toBe(id);
+    expect(getActiveSubagent("another-chat")).toBeNull();
     await act(async () => applySubagentEvent({ id, status: "done" }));
-    syncSubagentsFromChunks([{type:"subagent_ref",file:id,commandStatus:"running"}],true);
+    syncSubagentsFromChunks([{type:"subagent_ref",file:id,commandStatus:"running"}],true,conversationId);
     expect(currentThread(id)?.status).toBe("done");
     await act(async () => root.unmount());
 });

@@ -33,6 +33,7 @@ import {
     DropdownMenuTrigger,
 } from "@/components/ui/dropdown";
 import { Tooltip } from "@/components/ui/tooltip";
+import { openSettingsWindow } from "@/lib/window/open-settings";
 import TestPanel from "@/features/testing/ui/test-panel";
 import { Button } from "@/components/ui/button";
 import { getSettings, resolveDefaultTerminalShell } from "@/lib/settings";
@@ -575,10 +576,12 @@ function TerminalInstance({ tab, isActive }: { tab: TerminalTab, isActive: boole
 
 export default function Terminal({
     onClose,
+    onReady,
     isOpen,
     terminalOnly = false,
 }: {
     onClose?: () => void;
+    onReady?: () => void;
     isOpen?: boolean;
     /** Hide Problems/Output/Tests chrome — terminal tabs only. */
     terminalOnly?: boolean;
@@ -795,8 +798,11 @@ export default function Terminal({
         const resolved = shell ?? resolveAvailableDefaultShell();
         ensurePanelOpen();
         setActiveView("terminal");
+        if (!globalTerminalStore.tabs.some((tab) => tab.cwd === safeCwd && (tab.group ?? "left") === "left")) {
+            addTab(resolveAvailableDefaultShell(), "left");
+        }
         addTab(resolved, "right");
-    }, [addTab, ensurePanelOpen, resolveAvailableDefaultShell]);
+    }, [addTab, ensurePanelOpen, resolveAvailableDefaultShell, safeCwd]);
 
     // Listen for titlebar menu terminal commands
     useEffect(() => {
@@ -844,11 +850,12 @@ export default function Terminal({
             }
         };
         window.addEventListener("shape-terminal-view", handleTerminalView as EventListener);
+        onReady?.();
         return () => {
             window.removeEventListener("shape-terminal-shortcut", handleTerminalShortcut as EventListener);
             window.removeEventListener("shape-terminal-view", handleTerminalView as EventListener);
         };
-    }, [addTab, closeTab, onClose, safeCwd, activeTerminalId, secondaryTerminalId, focusedGroup, setActiveTerminalId, currentTabs, ensurePanelOpen, resolveAvailableDefaultShell, splitTerminal]);
+    }, [addTab, closeTab, onClose, onReady, safeCwd, activeTerminalId, secondaryTerminalId, focusedGroup, setActiveTerminalId, currentTabs, ensurePanelOpen, resolveAvailableDefaultShell, splitTerminal]);
 
     useEffect(() => {
         if (!isOpen || activeView !== "terminal" || closingRef.current) return;
@@ -946,16 +953,18 @@ export default function Terminal({
 
     const shellMenu = (
         <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-                <Button
-                    variant="ghost"
-                    size="icon"
-                    className={cn(WORKBENCH_TAB_ACTION_BUTTON_CLASS, "h-7 w-7")}
-                    title="Terminal profiles"
-                >
-                    <Icon icon={ChevronDown} />
-                </Button>
-            </DropdownMenuTrigger>
+            <Tooltip content="Terminal profiles">
+                <DropdownMenuTrigger asChild>
+                    <Button
+                        variant="ghost"
+                        size="icon"
+                        className={cn(WORKBENCH_TAB_ACTION_BUTTON_CLASS, "h-7 w-7")}
+                        aria-label="Terminal profiles"
+                    >
+                        <Icon icon={ChevronDown} />
+                    </Button>
+                </DropdownMenuTrigger>
+            </Tooltip>
             <DropdownMenuContent align="end" className="min-w-[220px]">
                 {availableShells.length === 0 ? (
                     <DropdownMenuItem disabled>No terminals found</DropdownMenuItem>
@@ -979,11 +988,7 @@ export default function Terminal({
                     </DropdownMenuSubContent>
                 </DropdownMenuSub>
                 <DropdownMenuSeparator />
-                <DropdownMenuItem
-                    onClick={() =>
-                        window.dispatchEvent(new Event("shape-open-settings"))
-                    }
-                >
+                <DropdownMenuItem onClick={() => void openSettingsWindow({ category: "terminal" })}>
                     Configure Terminal Settings
                 </DropdownMenuItem>
             </DropdownMenuContent>
@@ -1006,44 +1011,72 @@ export default function Terminal({
                 const ptyId = tab.boundPtyId ?? globalTerminalStore.instances.get(tab.id)?.ptyId;
                 const agentOn = typeof ptyId === "number" && ptyId >= 0 && agentControlled.includes(ptyId);
                 return (
-                    <div
-                        key={tab.id}
-                        onClick={() => onActivate(tab.id)}
-                        className={workbenchTabItemClass(isActive)}
-                    >
-                        <span className="max-w-[160px] truncate text-sm">{tab.title}</span>
-                        {agentOn ? (
-                            <span className="flex shrink-0 items-center gap-0.5 rounded-full bg-accent/15 px-1.5 text-[11px] text-text-secondary">
-                                Agent
-                                <button
-                                    type="button"
-                                    aria-label="Stop agent control"
-                                    className="inline-flex items-center text-text-muted hover:text-text-primary"
-                                    onClick={(event) => {
-                                        event.stopPropagation();
-                                        if (typeof ptyId !== "number") return;
-                                        globalTerminalStore.setAgentControlled(ptyId, false);
-                                        void commands.ptyReleaseAgent(ptyId).catch(() => {
-                                            globalTerminalStore.setAgentControlled(ptyId, true);
-                                        });
-                                    }}
-                                >
-                                    <Icon icon={CloseSmall} className="size-3" />
+                    <ContextMenu key={tab.id}>
+                        <ContextMenuTrigger asChild>
+                            <div
+                                onClick={() => onActivate(tab.id)}
+                                className={workbenchTabItemClass(isActive)}
+                            >
+                                <button type="button" aria-pressed={isActive} className="min-w-0 max-w-[160px] truncate text-sm">
+                                    {tab.title}
                                 </button>
-                            </span>
-                        ) : null}
-                        <button
-                            type="button"
-                            onClick={(e) => {
-                                e.stopPropagation();
-                                closeTab(tab.id);
-                            }}
-                            className={WORKBENCH_TAB_CLOSE_BUTTON_CLASS}
-                            aria-label={`Close ${tab.title}`}
-                        >
-                            <Icon icon={CloseSmall} />
-                        </button>
-                    </div>
+                                {agentOn ? (
+                                    <span className="flex shrink-0 items-center gap-0.5 rounded-full bg-accent/15 px-1.5 text-[11px] text-text-secondary">
+                                        Agent
+                                        <button
+                                            type="button"
+                                            aria-label="Stop agent control"
+                                            className="inline-flex items-center text-text-muted hover:text-text-primary"
+                                            onClick={(event) => {
+                                                event.stopPropagation();
+                                                if (typeof ptyId !== "number") return;
+                                                globalTerminalStore.setAgentControlled(ptyId, false);
+                                                void commands.ptyReleaseAgent(ptyId).catch(() => {
+                                                    globalTerminalStore.setAgentControlled(ptyId, true);
+                                                });
+                                            }}
+                                        >
+                                            <Icon icon={CloseSmall} className="size-3" />
+                                        </button>
+                                    </span>
+                                ) : null}
+                                <Tooltip content={`Close ${tab.title}`}>
+                                    <button
+                                        type="button"
+                                        onClick={(e) => {
+                                            e.stopPropagation();
+                                            closeTab(tab.id);
+                                        }}
+                                        className={WORKBENCH_TAB_CLOSE_BUTTON_CLASS}
+                                        aria-label={`Close ${tab.title}`}
+                                    >
+                                        <Icon icon={CloseSmall} />
+                                    </button>
+                                </Tooltip>
+                            </div>
+                        </ContextMenuTrigger>
+                        <ContextMenuContent>
+                            <ContextMenuItem onClick={() => {
+                                onActivate(tab.id);
+                                requestAnimationFrame(() => globalTerminalStore.instances.get(tab.id)?.term.focus());
+                            }}>
+                                Focus Terminal
+                            </ContextMenuItem>
+                            <ContextMenuItem
+                                disabled={!globalTerminalStore.instances.has(tab.id)}
+                                onClick={() => globalTerminalStore.instances.get(tab.id)?.term.clear()}
+                            >
+                                Clear Terminal
+                            </ContextMenuItem>
+                            {tab.cwd !== "global" ? (
+                                <ContextMenuItem onClick={() => void navigator.clipboard.writeText(tab.cwd)}>
+                                    Copy Starting Directory
+                                </ContextMenuItem>
+                            ) : null}
+                            <ContextMenuSeparator />
+                            <ContextMenuItem onClick={() => closeTab(tab.id)}>Close Terminal</ContextMenuItem>
+                        </ContextMenuContent>
+                    </ContextMenu>
                 );
             })}
         </div>
@@ -1076,13 +1109,13 @@ export default function Terminal({
                 </Tooltip>
                 {showShellMenu ? shellMenu : null}
                 {terminalOnly && onClose && group === "left" ? (
-                    <Tooltip content="Close terminal">
+                    <Tooltip content="Hide terminal">
                         <Button
                             variant="ghost"
                             size="icon"
                             className={cn(WORKBENCH_TAB_ACTION_BUTTON_CLASS, "h-7 w-7")}
                             onClick={() => onClose()}
-                            aria-label="Close terminal"
+                            aria-label="Hide terminal panel"
                         >
                             <Icon icon={CloseSmall} />
                         </Button>
@@ -1118,7 +1151,7 @@ export default function Terminal({
                     >
                         <TerminalInstance
                             tab={tab}
-                            isActive={view === "terminal" && tab.id === activeId}
+                            isActive={isOpen !== false && view === "terminal" && tab.id === activeId}
                         />
                     </div>
                 ))}

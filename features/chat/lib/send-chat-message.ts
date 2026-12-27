@@ -5,7 +5,6 @@ import { isZipFile, MAX_ZIP_ATTACH_BYTES } from "../ui/composer/files";
 import { listen } from "@tauri-apps/api/event";
 import type React from "react";
 import { commands } from "@/lib/backend";
-import type { ChatMessage } from "@/lib/backend/types";
 import { isMockChatId } from "@/lib/dev/mock-chats";
 import { applySlashWorkflow } from "@/lib/chat/workflows";
 import { getSettings } from "@/lib/settings";
@@ -25,6 +24,8 @@ import { loadProjectRules } from "@/lib/workspace/rules";
 import { clearTaskGrantIfSame, peekTaskGrant } from "./task-grant";
 import type { ComposerAttachment } from "@/features/chat/ui/composer/attachments";
 import { priorityTierForCredits } from "./chat-session-storage";
+import { clearComposerDraft, composerDraftKey, loadComposerDraft, saveComposerDraft } from "./composer-drafts";
+import { notify } from "@/features/notifications";
 
 type SendDeps = {
     tabsReadyRef: React.MutableRefObject<boolean>;
@@ -32,18 +33,17 @@ type SendDeps = {
     inputValue: string;
     isLoading: boolean;
     uploadedFiles: ComposerAttachment[];
-    editingQueueIdRef: React.MutableRefObject<string | null>;
-    setMessageQueue: React.Dispatch<React.SetStateAction<{ id: string; content: string }[]>>;
     setInputValue: React.Dispatch<React.SetStateAction<string>>;
+    inputValueRef: React.MutableRefObject<string>;
     conversationIdRef: React.MutableRefObject<string | null>;
-    forceSendRef: React.MutableRefObject<boolean>;
-    sendingInFlightRef: React.MutableRefObject<boolean>;
+    sendingInFlightRef: React.MutableRefObject<Set<string>>;
     stoppedChatsRef: React.MutableRefObject<Set<string>>;
     uploadedFilesRef: React.MutableRefObject<ComposerAttachment[]>;
     setSendError: (error: string | null) => void;
     appendUserOptimistic: (userMsg: string) => void;
+    rejectOptimisticSend: (conversationId: string | null) => void;
     appendLiveSteer: (userMsg: string) => void;
-    dropLastSteer: () => void;
+    dropLastSteer: (conversationId: string | null) => void;
     setUploadedFiles: React.Dispatch<React.SetStateAction<ComposerAttachment[]>>;
     shapeAuth: {
         loggedIn: boolean;
@@ -52,7 +52,6 @@ type SendDeps = {
         creditsIncluded: number;
         freeAutoPercent: number | null;
     };
-    setMessages: React.Dispatch<React.SetStateAction<ChatMessage[]>>;
     selectedMode: string;
     selectedModel: string;
     selectionContextRef: React.MutableRefObject<SelectionSnapshot | null>;
@@ -73,21 +72,19 @@ export async function sendChatMessage(
         inputValue,
         isLoading,
         uploadedFiles,
-        editingQueueIdRef,
-        setMessageQueue,
         setInputValue,
+        inputValueRef,
         conversationIdRef,
-        forceSendRef,
         sendingInFlightRef,
         stoppedChatsRef,
         uploadedFilesRef,
         setSendError,
         appendUserOptimistic,
+        rejectOptimisticSend,
         appendLiveSteer,
         dropLastSteer,
         setUploadedFiles,
         shapeAuth,
-        setMessages,
         selectedMode,
         selectedModel,
         selectionContextRef,
@@ -105,82 +102,90 @@ export async function sendChatMessage(
         }
         const messageContent = typeof overrideContent === "string" ? overrideContent : inputValue;
         const fromQueue = typeof overrideContent === "string";
+        const sendConversationId = conversationIdRef.current;
+        const draftKey = composerDraftKey(sendConversationId);
+        const isCurrent = () => conversationIdRef.current === sendConversationId;
+        const incognito = isIncognitoChat();
+        const updateText = (text: string) => {
+            inputValueRef.current = text;
+            setInputValue(text);
+        };
+        const restoreBackground = async (text: string, attachments: ComposerAttachment[]) => {
+            if (incognito) return;
+            const draft = await loadComposerDraft(draftKey);
+            if (isCurrent()) return;
+            const missing = attachments.filter((file) => !draft.attachments.some((saved) => saved.id === file.id));
+            await saveComposerDraft(draftKey, draft.text || text, [...draft.attachments, ...missing]);
+        };
+        let sendDespiteLoading = false;
 
         if (!fromQueue && isLoading) {
             if (!messageContent.trim() && uploadedFiles.length === 0) return false;
             if (uploadedFiles.length > 0) return false;
-            const editingId = editingQueueIdRef.current;
-            if (editingId) {
-                setMessageQueue((prev) =>
-                    prev.map((m) =>
-                        m.id === editingId ? { ...m, content: messageContent.trim() } : m,
-                    ),
-                );
-                setInputValue("");
-                editingQueueIdRef.current = null;
-                try {
-                    localStorage.removeItem("shape-chat-input");
-                } catch {
-                    /* ignore */
-                }
-                return true;
-            }
+            if (inputValueRef.current !== messageContent) return false;
             const text = messageContent.trim();
-            setInputValue("");
-            try {
-                localStorage.removeItem("shape-chat-input");
-            } catch {
-                /* ignore */
-            }
+            updateText("");
+            if (!incognito) void clearComposerDraft(draftKey);
             appendLiveSteer(text);
             try {
-                await commands.steerLiveTurn(text, conversationIdRef.current);
+                await commands.steerLiveTurn(text, sendConversationId);
                 return true;
             } catch (err) {
-                dropLastSteer();
+                dropLastSteer(sendConversationId);
                 const errMsg = err instanceof Error ? err.message : String(err);
-                if (!errMsg.includes("not generating")) {
-                    setSendError(errMsg);
+                if (!isCurrent()) {
+                    void restoreBackground(messageContent, []);
+                    notify.error("Couldn't send to the previous chat", errMsg);
                     return false;
                 }
-                const id = `q-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-                setMessageQueue((prev) => [...prev, { id, content: text }]);
-                return true;
+                if (!errMsg.includes("not generating")) {
+                    setSendError(errMsg);
+                    if (!inputValueRef.current) updateText(messageContent);
+                    return false;
+                }
+                sendDespiteLoading = true;
             }
         }
 
-        if (
-            (!messageContent.trim() && uploadedFiles.length === 0) ||
-            (!forceSendRef.current && (isLoading || sendingInFlightRef.current))
-        ) {
+        if (!messageContent.trim() && uploadedFiles.length === 0) {
             return false;
         }
-        if (isMockChatId(conversationIdRef.current)) return false;
-        sendingInFlightRef.current = true;
+        if (sendingInFlightRef.current.has(draftKey)) {
+            return false;
+        }
+        if (isLoading && !sendDespiteLoading) {
+            return false;
+        }
+        if (isMockChatId(sendConversationId)) return false;
+        sendingInFlightRef.current.add(draftKey);
         const systemResume =
             messageContent.includes("<agent_continue>")
             || (fromQueue
             && (messageContent.includes("<subagent_update>") || messageContent.includes("<scheduled_followup>")));
-        const liveChatId = conversationIdRef.current;
-        if (systemResume && liveChatId && stoppedChatsRef.current.has(liveChatId)) {
-            sendingInFlightRef.current = false;
+        if (systemResume && sendConversationId && stoppedChatsRef.current.has(sendConversationId)) {
+            sendingInFlightRef.current.delete(draftKey);
             return false;
         }
-        if (!systemResume && liveChatId) stoppedChatsRef.current.delete(liveChatId);
+        if (!systemResume && sendConversationId) stoppedChatsRef.current.delete(sendConversationId);
+        let draftCleared = sendDespiteLoading;
+        let sentFiles: ComposerAttachment[] = [];
+        let optimistic = false;
         const clearDraft = () => {
-            if (fromQueue || systemResume) return;
-            setInputValue("");
-            editingQueueIdRef.current = null;
-            try {
-                localStorage.removeItem("shape-chat-input");
-            } catch {
-                /* ignore */
-            }
+            if (fromQueue || systemResume || !isCurrent() || inputValueRef.current !== messageContent) return;
+            draftCleared = true;
+            updateText("");
+            if (!incognito) void saveComposerDraft(draftKey, "", uploadedFilesRef.current);
+        };
+        const switchedDuringSend = () => {
+            if (isCurrent()) return false;
+            if (draftCleared) void restoreBackground(messageContent, []);
+            if (!fromQueue) notify.info("Message stayed in the previous chat's draft");
+            return true;
         };
 
         const waitForAttachments = async () => {
             const deadline = Date.now() + 8000;
-            while (Date.now() < deadline) {
+            while (isCurrent() && Date.now() < deadline) {
                 const files = uploadedFilesRef.current;
                 if (!files.some((a) => a.status === "processing")) return files;
                 await new Promise((r) => setTimeout(r, 40));
@@ -193,6 +198,7 @@ export async function sendChatMessage(
                 return false;
             }
             const readyFiles = fromQueue ? [] : await waitForAttachments();
+            if (switchedDuringSend()) return false;
             const failed = readyFiles.find((file) => file.status !== "ready");
             if (failed) {
                 setSendError(failed.error || "Wait for attachments to finish processing.");
@@ -294,10 +300,6 @@ export async function sendChatMessage(
                 userMsg = `${attachmentBlocks.join("\n\n")}\n\n${userMsg}`;
             }
 
-        setSendError(null);
-        appendUserOptimistic(userMsg);
-        if (!fromQueue) setUploadedFiles((files) => files.filter((file) => !readyFiles.includes(file)));
-
             const token = shapeAuth.accessToken ?? undefined;
 
             const attachmentKinds = [
@@ -311,39 +313,18 @@ export async function sendChatMessage(
                 ),
             ];
 
-            if (!isIncognitoChat()) void captureTelemetry("chat_message_sent", {
-                mode: selectedMode,
-                model: selectedModel,
-                message_length_bucket: messageLengthBucket(userMsg.length),
-                attachment_count: readyFiles.length,
-                attachment_kinds: attachmentKinds,
-            });
-
             const settings = getSettings();
             const expandedMessage = await buildMessageWithMentions(
                 userMsg,
                 project_path ?? null,
                 selectionContextRef.current,
             );
-            try {
-                const { mentionRanges } = await import("@/lib/chat/mentions");
-                const { trySelectPendingDesignConcept } = await import("@/lib/agent-preview/store");
-                for (const range of mentionRanges(userMsg)) {
-                    if (range.mention.kind === "design") {
-                        const id = range.mention.id || range.mention.path || range.mention.label;
-                        if (id) await trySelectPendingDesignConcept(id);
-                    }
-                }
-            } catch {
-                /* pick already resolved or none pending */
-            }
             const projectRules = isWorkspaceTrusted(project_path)
                 ? await loadProjectRules(project_path ?? null)
                 : "";
             const mergedRules = [settings.ai.customRules, projectRules].filter(Boolean).join("\n\n") || undefined;
             const { armDirective, takeBuiltinDirective } = await import("@/lib/chat/builtin-commands");
             const directed = takeBuiltinDirective(expandedMessage);
-            if (directed.directive) armDirective(conversationIdRef.current, directed.directive);
             // Only the user's explicit command can activate a workflow. Never match attached content.
             const messageWithWorkflows = directed.directive
                 ? directed.text
@@ -364,7 +345,6 @@ export async function sendChatMessage(
             const modelToSend = selected && selected !== "auto" && selected !== "openrouter/auto"
                 ? selected
                 : included?.id || selected || "";
-            const sendConversationId = conversationIdRef.current;
             const mark = sendConversationId && !isPlaceholderView(sendConversationId)
                 ? chatMark(sendConversationId)
                 : null;
@@ -377,8 +357,8 @@ export async function sendChatMessage(
             let unlistenStatus: (() => void) | undefined;
             let sawTighten = false;
             if (tighten) {
-                setOptimizingPrompt(true);
-                unlistenStatus = await listen<{ phase?: string; label?: string }>("chat_status", (event) => {
+                unlistenStatus = await listen<{ phase?: string; label?: string; conversationId?: string }>("chat_status", (event) => {
+                    if (!sendConversationId || event.payload?.conversationId !== sendConversationId) return;
                     if (event.payload?.label === "Tightening the prompt") {
                         sawTighten = true;
                         return;
@@ -389,11 +369,32 @@ export async function sendChatMessage(
                         clearDraft();
                     }
                 });
-            } else if (!systemResume) {
-                clearDraft();
             }
+            if (switchedDuringSend()) {
+                unlistenStatus?.();
+                return false;
+            }
+            if (directed.directive) armDirective(sendConversationId, directed.directive);
+            setSendError(null);
+            appendUserOptimistic(userMsg);
+            optimistic = true;
+            sentFiles = readyFiles;
+            if (readyFiles.length > 0) {
+                const remaining = uploadedFilesRef.current.filter((file) => !readyFiles.some((sent) => sent.id === file.id));
+                uploadedFilesRef.current = remaining;
+                setUploadedFiles(remaining);
+            }
+            if (!incognito) void captureTelemetry("chat_message_sent", {
+                mode: selectedMode,
+                model: selectedModel,
+                message_length_bucket: messageLengthBucket(userMsg.length),
+                attachment_count: readyFiles.length,
+                attachment_kinds: attachmentKinds,
+            });
+            if (tighten) setOptimizingPrompt(true);
+            else clearDraft();
             let sent = false;
-            const taskGrant = peekTaskGrant(conversationIdRef.current);
+            const taskGrant = peekTaskGrant(sendConversationId);
             try {
             await commands.sendChatMessage(
                 messageWithWorkflows,
@@ -423,6 +424,8 @@ export async function sendChatMessage(
                     disabledTools: settings.ai.disabledTools,
                     confirmDoneEnabled: settings.ai.confirmDoneEnabled,
                     responseDetail: settings.ai.responseDetail,
+                    swarmMode: settings.ai.swarmMode,
+                    megaCook: settings.ai.megaCook,
                 },
                 talkSend ? "low" : reasoningEffort,
                 priorityTierForCredits(shapeAuth.creditsRemaining, shapeAuth.creditsIncluded),
@@ -449,44 +452,36 @@ export async function sendChatMessage(
             await refreshMetadata();
             return true;
             } finally {
-                if (sent) clearTaskGrantIfSame(conversationIdRef.current, taskGrant);
+                if (sent) clearTaskGrantIfSame(sendConversationId, taskGrant);
                 unlistenStatus?.();
                 setOptimizingPrompt(false);
-                if (sent && tighten) {
-                    setInputValue((current) => {
-                        if (current !== messageContent) return current;
-                        try {
-                            localStorage.removeItem("shape-chat-input");
-                        } catch {
-                            /* ignore */
-                        }
-                        return "";
-                    });
-                }
+                if (sent && tighten) clearDraft();
             }
         } catch (err) {
             console.error("Failed to send message:", err);
-            if (!isIncognitoChat()) void captureTelemetryError(err, {
+            if (!incognito) void captureTelemetryError(err, {
                 feature: "chat_send",
                 mode: selectedMode,
                 model: selectedModel,
             });
             const errMsg = err instanceof Error ? err.message : String(err);
-            if (errMsg.includes("already generating")) {
-                return true;
+            if (optimistic) rejectOptimisticSend(sendConversationId);
+            if (!isCurrent()) {
+                if (draftCleared || sentFiles.length) void restoreBackground(draftCleared ? messageContent : "", sentFiles);
+                if (!fromQueue) notify.error("Couldn't send to the previous chat", errMsg);
+                return false;
             }
             setSendError(errMsg);
-            setMessages((prev) => {
-                if (prev.length < 1) return prev;
-                const last = prev[prev.length - 1];
-                if (last?.role === "assistant" && !last.content.trim()) {
-                    return prev.slice(0, -1);
-                }
-                return prev;
-            });
+            if (draftCleared && !inputValueRef.current) updateText(messageContent);
+            if (sentFiles.length) {
+                const restored = [...uploadedFilesRef.current, ...sentFiles.filter((file) =>
+                    !uploadedFilesRef.current.some((current) => current.id === file.id))];
+                uploadedFilesRef.current = restored;
+                setUploadedFiles(restored);
+            }
             return false;
         } finally {
-            sendingInFlightRef.current = false;
+            sendingInFlightRef.current.delete(draftKey);
         }
     };
 

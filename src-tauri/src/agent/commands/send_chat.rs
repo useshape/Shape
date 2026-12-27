@@ -58,8 +58,20 @@ fn push_finished_turn(
     assistant: crate::agent::models::ChatMessage,
     marks: &[(usize, String)],
 ) {
+    let mut trailing_users = Vec::new();
+    while hist.last().is_some_and(|m| m.role == "user") {
+        if let Some(msg) = hist.pop() {
+            trailing_users.push(msg);
+        }
+    }
+    trailing_users.reverse();
     if marks.is_empty() {
         history::replace_or_push_assistant(hist, assistant);
+        for msg in trailing_users {
+            if !hist.iter().any(|m| m.role == "user" && m.content == msg.content) {
+                hist.push(msg);
+            }
+        }
         return;
     }
     let full = assistant.content.clone();
@@ -67,6 +79,11 @@ fn push_finished_turn(
         hist.pop();
     }
     hist.extend(history::messages_with_steers(&full, marks, assistant));
+    for msg in trailing_users {
+        if !hist.iter().any(|m| m.role == "user" && m.content == msg.content) {
+            hist.push(msg);
+        }
+    }
 }
 
 fn prepare_talk_turn(
@@ -75,13 +92,16 @@ fn prepare_talk_turn(
     resume: bool,
     policy: &TurnPolicy,
 ) -> schema::SteerPacks {
-    let packs = decide::packs_for_user_turn(state.session_packs(id), decide::Packs::talk(), resume)
+    let mut packs = decide::packs_for_user_turn(state.session_packs(id), decide::Packs::talk(), resume)
         .clamp(
             policy.browse_enabled,
             policy.shell_automation,
             policy.reverse_enabled,
             policy.web_search_enabled,
         );
+    if crate::agent::subagents::swarm_mode() {
+        packs.explore = true;
+    }
     // The turn loop and load_tools both rebuild their schemas from this session.
     state.set_session_packs(id, packs);
     packs.into()
@@ -130,6 +150,8 @@ pub async fn send_chat_message(
     disabled_tools: Option<Vec<String>>,
     confirm_done_enabled: Option<bool>,
     response_detail: Option<String>,
+    swarm_mode: Option<bool>,
+    mega_cook: Option<bool>,
     conversation_id: Option<String>,
     state: tauri::State<'_, AgentState>,
     app_state: tauri::State<'_, AppState>,
@@ -139,6 +161,9 @@ pub async fn send_chat_message(
     app_handle: tauri::AppHandle,
 ) -> Result<String, AppError> {
     tokio::task::yield_now().await;
+    if let Some(v) = swarm_mode {
+        crate::agent::subagents::set_swarm_mode(v);
+    }
     let review_adversarial_on = review_adversarial_enabled.unwrap_or(false);
     let goldfish_on = goldfish_enabled.unwrap_or(true);
     let prompt_optimize_on = prompt_optimize.unwrap_or(true);
@@ -341,7 +366,7 @@ pub async fn send_chat_message(
     let owned_conversation_id = {
         let mut guard = state.current_conversation_id.lock()?;
         if guard.is_none() {
-            *guard = Some(format!("{}", now_f64() as u64));
+            *guard = Some(uuid::Uuid::new_v4().to_string());
         }
         guard.clone().expect("conversation id just ensured")
     };
@@ -416,6 +441,7 @@ pub async fn send_chat_message(
         max_context_lines: max_context_lines.unwrap_or(200).clamp(40, 2000),
         disabled_tools: disabled_tools.unwrap_or_default(),
         confirm_done: confirm_done_enabled.unwrap_or(false),
+        mega_cook: mega_cook.unwrap_or(false),
         response_detail: ResponseDetail::from_setting(response_detail.as_deref()),
         // A new task starts closed. A grant earlier in this chat does not carry over,
         // and no setting can open environment files.
@@ -605,7 +631,7 @@ pub async fn send_chat_message(
             decision.skills.insert(0, "review");
             decision.skills.truncate(2);
         }
-        let packs = decide::packs_for_user_turn(
+        let mut packs = decide::packs_for_user_turn(
             state.session_packs(&owned_conversation_id),
             decision.packs,
             system_resume,
@@ -616,6 +642,9 @@ pub async fn send_chat_message(
                 policy_now.reverse_enabled,
                 policy_now.web_search_enabled,
             );
+        if crate::agent::subagents::swarm_mode() {
+            packs.explore = true;
+        }
         // Classify-1 can take up to 1.5s. Start it now and finish the project
         // snapshot while it runs. Kernel packs already include the everyday tools.
         let steer_task = if !decision.confident
@@ -905,7 +934,7 @@ pub async fn send_chat_message(
         let capability = state
             .sticky_capability(&owned_conversation_id)
             .unwrap_or(decide::Capability::Code);
-        let packs = crate::agent::steer::apply_unconfident(
+        let mut packs = crate::agent::steer::apply_unconfident(
             decide::Packs {
                 workspace: steer.workspace,
                 plugins: steer.plugins,
@@ -923,6 +952,9 @@ pub async fn send_chat_message(
             locks,
             reply.as_ref(),
         );
+        if crate::agent::subagents::swarm_mode() {
+            packs.explore = true;
+        }
         state.set_session_packs(&owned_conversation_id, packs);
         let hint = steer.hint.clone();
         steer = schema::SteerPacks {
@@ -987,6 +1019,13 @@ pub async fn send_chat_message(
             turn_context.push('\n');
         }
     }
+    if state.turn_policy_for(Some(&owned_conversation_id)).mega_cook
+        && !crate::agent::subagents::tiny_or_simple_request(&message)
+    {
+        turn_context.push_str(
+            "\nMega cook is on. Keep checking the work against the original request. After a few steps, name anything unfinished, untested, or claimed without evidence, then keep working. Do not stop at a first draft.",
+        );
+    }
     turn_context.push_str("\n");
     turn_context.push_str(&crate::agent::subagents::policy_line(&state));
     messages::append_turn_context(&mut api_messages, &turn_context);
@@ -1002,6 +1041,9 @@ pub async fn send_chat_message(
     }
     if review_adversarial_on || decide::wants_adversarial_review(&message) {
         schema::include_adversarial_review(&mut tools);
+    }
+    if state.turn_policy_for(Some(&owned_conversation_id)).mega_cook {
+        schema::include_check_done(&mut tools);
     }
     schema::strip_disabled_tools(
         &mut tools,
@@ -1156,7 +1198,12 @@ pub async fn send_chat_message(
         }
     };
 
-    let steer_marks = turn_outcome.steer_marks.clone();
+    let mut steer_marks = turn_outcome.steer_marks.clone();
+    for note in crate::agent::parent_resume::take_user_steers(&owned_conversation_id) {
+        if !steer_marks.iter().any(|(_, text)| text == &note) {
+            steer_marks.push((turn_outcome.response_text.len(), note));
+        }
+    }
     let mut final_full_response = crate::agent::tools::browse::scrub_transcript_screenshots(
         &crate::agent::tools::browse::finish_browse_markup(turn_outcome.response_text).await,
     );
@@ -1437,6 +1484,8 @@ pub fn update_turn_policy(
     disabled_tools: Option<Vec<String>>,
     confirm_done_enabled: Option<bool>,
     response_detail: Option<String>,
+    swarm_mode: Option<bool>,
+    mega_cook: Option<bool>,
 ) -> Result<(), String> {
     let mut policy = state.turn_policy();
     if let Some(mode) = auto_run_mode.as_deref() {
@@ -1478,11 +1527,17 @@ pub fn update_turn_policy(
     if let Some(v) = resume_existing_turn {
         crate::agent::parent_resume::set_resume_existing_turn(v);
     }
+    if let Some(v) = swarm_mode {
+        crate::agent::subagents::set_swarm_mode(v);
+    }
     if let Some(v) = disabled_tools {
         policy.disabled_tools = v;
     }
     if let Some(v) = confirm_done_enabled {
         policy.confirm_done = v;
+    }
+    if let Some(v) = mega_cook {
+        policy.mega_cook = v;
     }
     if let Some(v) = response_detail.as_deref() {
         policy.response_detail = ResponseDetail::from_setting(Some(v));

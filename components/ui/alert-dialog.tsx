@@ -4,7 +4,7 @@ import * as React from "react";
 import * as AlertDialogPrimitive from "@radix-ui/react-alert-dialog";
 import { cn } from "@/lib/utils";
 import { SHAPE_MODAL_PANEL_CLASS, SHAPE_OVERLAY_CLASS, SHAPE_OVERLAY_CONTENT_CLASS } from "@/lib/ui/modal-overlay";
-import { useOverlayRoot } from "@/lib/ui/overlay-root";
+import { useDialogFocusReturn, useOverlayRoot } from "@/lib/ui/overlay-root";
 
 const AlertDialog = AlertDialogPrimitive.Root;
 const AlertDialogTrigger = AlertDialogPrimitive.Trigger;
@@ -39,6 +39,7 @@ const AlertDialogCancel = React.forwardRef<
     <AlertDialogPrimitive.Cancel
         ref={ref}
         asChild={asChild}
+        data-alert-dialog-cancel=""
         className={cn(
             !asChild && dialogButtonClass,
             !asChild && "bg-surface-3 text-text-primary hover:bg-white/10",
@@ -67,8 +68,9 @@ const AlertDialogContent = React.forwardRef<
         /** Max width utility, e.g. max-w-[440px] */
         sizeClassName?: string;
     }
->(({ className, sizeClassName = "max-w-[440px]", children, ...props }, ref) => {
+>(({ className, sizeClassName = "max-w-[440px]", children, onOpenAutoFocus, onCloseAutoFocus, ...props }, ref) => {
     const overlayRoot = useOverlayRoot();
+    const focusReturn = useDialogFocusReturn();
     return (
     <AlertDialogPortal container={overlayRoot}>
         <AlertDialogOverlay />
@@ -81,6 +83,20 @@ const AlertDialogContent = React.forwardRef<
                 sizeClassName,
                 className,
             )}
+            onOpenAutoFocus={(event) => {
+                focusReturn.capture();
+                onOpenAutoFocus?.(event);
+                const dialog = event.currentTarget;
+                if (event.defaultPrevented || !(dialog instanceof HTMLElement)) return;
+                if (!dialog.querySelector("[data-alert-dialog-cancel]:not(:disabled)")) {
+                    event.preventDefault();
+                    dialog.focus({ preventScroll: true });
+                }
+            }}
+            onCloseAutoFocus={(event) => {
+                onCloseAutoFocus?.(event);
+                focusReturn.restore(event);
+            }}
             {...props}
         >
             {children}

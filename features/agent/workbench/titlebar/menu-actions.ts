@@ -5,6 +5,7 @@ import { notifyWorkspaceClosed, notifyWorkspaceOpened } from "@/lib/workspace/tr
 import { clearExtraWorkspaceFolders } from "@/lib/workspace/folders";
 import type { MenuActionContext } from "./types";
 import { getFileExtension, isImageExtension, isFontExtension } from "@/features/editor/lib/image-types";
+import { dispatchShortcutAction } from "@/lib/ui/shortcut-actions";
 
 function getFileName(path: string) {
     return path.split(/[\\/]/).pop() || path;
@@ -165,17 +166,6 @@ export function createMenuActionHandler(ctx: MenuActionContext) {
                 );
                 break;
             case "Reset Layout":
-                window.dispatchEvent(
-                    new CustomEvent("shape-layout-toggle", { detail: { id: "primary-sidebar", value: true } }),
-                );
-                window.dispatchEvent(
-                    new CustomEvent("shape-layout-toggle", { detail: { id: "panel", value: true } }),
-                );
-                window.dispatchEvent(
-                    new CustomEvent("shape-layout-toggle", {
-                        detail: { id: "secondary-sidebar", value: false },
-                    }),
-                );
                 window.dispatchEvent(new Event("shape-layout-reset"));
                 break;
             case "Git Graph":
@@ -230,13 +220,7 @@ export function createMenuActionHandler(ctx: MenuActionContext) {
                 window.dispatchEvent(new CustomEvent("shape-command-palette"));
                 break;
             case "Find in Files":
-                window.dispatchEvent(new CustomEvent("shape-set-active-tab", { detail: "search" }));
-                window.dispatchEvent(
-                    new CustomEvent("shape-layout-toggle", {
-                        detail: { id: "primary-sidebar", value: true },
-                    }),
-                );
-                window.dispatchEvent(new CustomEvent("shape-search-mode", { detail: { mode: "search" } }));
+                dispatchShortcutAction(label, "");
                 break;
             case "Replace in Files":
                 window.dispatchEvent(new CustomEvent("shape-set-active-tab", { detail: "search" }));

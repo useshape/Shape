@@ -26,6 +26,7 @@ pub struct PendingDesignPick {
 pub struct DesignPickConcept {
     pub id: String,
     pub name: String,
+    #[allow(dead_code)]
     pub style: String,
 }
 
@@ -132,6 +133,8 @@ pub struct TurnPolicy {
     pub disabled_tools: Vec<String>,
     /// After the model says it is done, inject one completion check.
     pub confirm_done: bool,
+    /// Sanity check the agent during the turn and keep it working until checked.
+    pub mega_cook: bool,
     /// Wording detail for user-visible progress updates and final replies.
     pub response_detail: ResponseDetail,
 }
@@ -159,6 +162,7 @@ impl Default for TurnPolicy {
             env_values: false,
             disabled_tools: Vec::new(),
             confirm_done: false,
+            mega_cook: false,
             response_detail: ResponseDetail::Balanced,
         }
     }
@@ -1200,13 +1204,6 @@ impl AgentState {
             guard.gate_active = false;
         }
         let _ = self.ensure_design_sandbox_session();
-    }
-
-    pub fn design_gate_blocks_writes(&self) -> bool {
-        self.design_preview
-            .lock()
-            .map(|g| g.gate_active)
-            .unwrap_or(false)
     }
 
     #[allow(dead_code)]

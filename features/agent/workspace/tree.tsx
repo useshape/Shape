@@ -4,6 +4,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { commands, type FileEntry } from "@/lib/backend";
 import { commandErrorText } from "@/lib/backend/command-error";
 import { FileIcon } from "@/components/ui/file-icon";
+import { Button } from "@/components/ui/button";
+import { notify } from "@/features/notifications";
 
 import { cn } from "@/lib/utils";
 import {
@@ -48,13 +50,16 @@ function TreeNode({
 }) {
     const [open, setOpen] = useState(false);
     const [children, setChildren] = useState<FileEntry[] | null>(null);
+    const [failed, setFailed] = useState(false);
 
     const load = useCallback(async () => {
         if (!entry.is_dir) return;
+        setFailed(false);
         try {
             setChildren(sortEntries(await commands.lsDir(entry.path)));
         } catch {
             setChildren([]);
+            setFailed(true);
         }
     }, [entry.is_dir, entry.path]);
 
@@ -71,10 +76,10 @@ function TreeNode({
     const needle = query.trim().toLowerCase();
 
     const reveal = () => {
-        void commands.revealPath(entry.path).catch(() => {});
+        void commands.revealPath(entry.path).catch(() => notify.error("Couldn't reveal the path", entry.name));
     };
     const copyPath = () => {
-        void navigator.clipboard.writeText(entry.path);
+        void navigator.clipboard.writeText(entry.path).catch(() => notify.error("Couldn't copy the path", entry.name));
     };
 
     if (entry.is_dir) {
@@ -82,7 +87,7 @@ function TreeNode({
             if (!needle || child.is_dir) return true;
             return child.name.toLowerCase().includes(needle);
         });
-        if (needle && !entry.name.toLowerCase().includes(needle) && visibleChildren && visibleChildren.length === 0 && children) {
+        if (!failed && needle && !entry.name.toLowerCase().includes(needle) && visibleChildren?.length === 0) {
             return null;
         }
         return (
@@ -91,6 +96,7 @@ function TreeNode({
                     <ContextMenuTrigger asChild>
                 <button
                     type="button"
+                    aria-expanded={open}
                     onClick={() => setOpen((v) => !v)}
                     className="flex h-8 w-full items-center gap-1.5 rounded-md pr-2 text-left text-[15px] text-text-secondary hover:bg-panel-hover hover:text-text-primary"
                     style={{ paddingLeft: pad }}
@@ -100,13 +106,23 @@ function TreeNode({
                 </button>
                     </ContextMenuTrigger>
                     <ContextMenuContent className="min-w-40">
-                        <ContextMenuItem onClick={() => setOpen(true)}>Open</ContextMenuItem>
+                        <ContextMenuItem onSelect={() => setOpen(!open)}>{open ? "Collapse" : "Expand"}</ContextMenuItem>
                         <ContextMenuItem onClick={reveal}>Reveal in Explorer</ContextMenuItem>
                         <ContextMenuItem onClick={copyPath}>Copy Path</ContextMenuItem>
                     </ContextMenuContent>
                 </ContextMenu>
                 {open ? (
                     <div>
+                        {failed ? (
+                            <div className="flex flex-wrap items-center gap-1 pl-6 text-sm text-text-muted">
+                                <span role="status">Couldn't read this folder.</span>
+                                <Button type="button" size="sm" variant="ghost" onClick={() => void load()}>Try again</Button>
+                            </div>
+                        ) : children === null ? (
+                            <p className="pl-6 text-sm text-text-muted" role="status">Loading…</p>
+                        ) : !needle && children.length === 0 ? (
+                            <p className="pl-6 text-sm text-text-muted">Empty folder</p>
+                        ) : null}
                         {visibleChildren?.map((child) => (
                         <TreeNode
                             key={child.path}
@@ -159,11 +175,11 @@ function TreeNode({
                 <ContextMenuItem
                     onClick={() => {
                         window.dispatchEvent(
-                            new CustomEvent("shape-open-workspace-terminal", { detail: { path: entry.path } }),
+                            new Event("shape-open-workspace-terminal"),
                         );
                     }}
                 >
-                    Open Terminal
+                    Open Project Terminal
                 </ContextMenuItem>
             </ContextMenuContent>
         </ContextMenu>
@@ -187,6 +203,8 @@ export function FileTree({
 }) {
     const [roots, setRoots] = useState<FileEntry[]>([]);
     const [error, setError] = useState<string | null>(null);
+    const [loading, setLoading] = useState(true);
+    const [retry, setRetry] = useState(0);
     const [localQuery, setLocalQuery] = useState("");
     const query = queryProp ?? localQuery;
     const setQuery = onQuery ?? setLocalQuery;
@@ -201,6 +219,8 @@ export function FileTree({
     useEffect(() => {
         let cancelled = false;
         setRoots([]);
+        setLoading(true);
+        setError(null);
         void (async () => {
             try {
                 const list = sortEntries(await commands.lsDir(projectPath));
@@ -213,12 +233,14 @@ export function FileTree({
                     setError(commandErrorText(e, "Couldn't read this folder."));
                     setRoots([]);
                 }
+            } finally {
+                if (!cancelled) setLoading(false);
             }
         })();
         return () => {
             cancelled = true;
         };
-    }, [projectPath]);
+    }, [projectPath, retry]);
 
     useEffect(() => {
         let cancelled = false;
@@ -251,10 +273,16 @@ export function FileTree({
         <div className="box-border flex h-full min-h-0 w-full flex-col bg-panel">
             <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
                 {hideFilter ? null : <div className="px-2 pb-1 pt-2">
-                    <div className="flex h-9 items-center rounded-full border border-border bg-surface-5 px-3">
+                    <div className="flex h-9 items-center rounded-full border border-border bg-surface-5 px-3 focus-within:border-border-focus">
                         <input
                             value={query}
                             onChange={(event) => setQuery(event.target.value)}
+                            onKeyDown={(event) => {
+                                if (event.key !== "Escape" || !query) return;
+                                event.preventDefault();
+                                event.stopPropagation();
+                                setQuery("");
+                            }}
                             placeholder="Filter files"
                             aria-label="Filter files"
                             className="h-8 min-w-0 flex-1 bg-transparent text-sm text-text-primary outline-none placeholder:text-text-muted"
@@ -263,7 +291,19 @@ export function FileTree({
                     <span className="sr-only">{title}</span>
                 </div>}
                 <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2 custom-scrollbar">
-                    {error ? <div className="p-2 text-sm text-error">{error}</div> : null}
+                    {loading ? <p className="p-2 text-sm text-text-muted" role="status">Loading files…</p> : error ? (
+                        <div className="flex flex-wrap items-center gap-2 p-2 text-sm text-text-muted">
+                            <span role="status">{error}</span>
+                            <Button type="button" size="sm" variant="ghost" onClick={() => setRetry((value) => value + 1)}>Try again</Button>
+                        </div>
+                    ) : shown.length === 0 ? (
+                        <div className="flex flex-wrap items-center gap-2 p-2 text-sm text-text-muted">
+                            <span role="status">{query.trim() ? "No files match your filter." : "This folder is empty."}</span>
+                            {query.trim() ? (
+                                <Button type="button" size="sm" variant="ghost" onClick={() => setQuery("")}>Clear filter</Button>
+                            ) : null}
+                        </div>
+                    ) : null}
                     {shown.map((entry) => (
                         <TreeNode
                             key={entry.path}

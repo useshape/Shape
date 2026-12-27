@@ -1,3 +1,5 @@
+import { toTimestampMs } from "@/lib/ui/timestamp";
+
 export type SubagentStatus = "pending" | "running" | "done" | "error" | "cancelled";
 export type SubagentPhase = "reviewing" | "editing" | "working";
 export type SubagentRead = { path: string; start?: number; end?: number };
@@ -17,13 +19,14 @@ export type SubagentCard = {
     tokens?: number;
     truncated?: boolean;
     startedAt?: number;
+    finishedAt?: number;
     updatedAt: number;
 };
 
 type Listener = () => void;
 
 let cards: SubagentCard[] = [];
-let activeId: string | null = null;
+const activeByParent = new Map<string, string>();
 let parentConversationId: string | null = null;
 const listeners = new Set<Listener>();
 
@@ -31,13 +34,9 @@ function emit() {
     for (const l of listeners) l();
 }
 
-export function getActiveSubagentId(): string | null {
-    return activeId;
-}
-
-export function getActiveSubagent(): SubagentCard | null {
-    if (!activeId) return null;
-    return cards.find((c) => c.id === activeId) ?? null;
+export function getActiveSubagent(parentId: string | null): SubagentCard | null {
+    const id = parentId && activeByParent.get(parentId);
+    return id ? cards.find((c) => c.id === id && c.parentId === parentId) ?? null : null;
 }
 
 const WORK_FILE = /(?:^|[\s"'`(])([\w./\\-]+\.[a-z0-9]{1,8})(?=$|[\s"'`),:;])/i;
@@ -63,15 +62,14 @@ export function subagentDisplayTitle(card: { title?: string; task?: string }): s
 }
 
 export function openSubagent(id: string) {
-    if (!id) return;
-    activeId = id;
+    const parent = cards.find((card) => card.id === id)?.parentId;
+    if (!parent) return;
+    activeByParent.set(parent, id);
     emit();
-    window.dispatchEvent(new CustomEvent("shape-subagent-open", { detail: { id } }));
 }
 
-export function closeSubagent() {
-    activeId = null;
-    emit();
+export function closeSubagent(parentId: string | null) {
+    if (parentId && activeByParent.delete(parentId)) emit();
 }
 
 export function setSubagentParentConversation(id: string | null) {
@@ -135,7 +133,8 @@ export function hydrateSubagentsFromConversations(
         title?: string;
         kind?: string;
         parent_id?: string | null;
-        history?: Array<{ content?: string }>;
+        timestamp?: number;
+        history?: Array<{ content?: string; timestamp?: number }>;
     }>,
 ) {
     const threads = new Map<string, {
@@ -146,6 +145,7 @@ export function hydrateSubagentsFromConversations(
         model?: string;
         transcript?: string;
         status: SubagentStatus;
+        updatedAt?: number;
     }>();
     const isThread = (row: { id: string; kind?: string }) =>
         row.kind === "thread" || row.id.startsWith("thread-") || row.id.startsWith("sub-run-");
@@ -157,6 +157,7 @@ export function hydrateSubagentsFromConversations(
             title: row.title?.trim() || "Thread",
             parentId: row.parent_id,
             status: "done",
+            updatedAt: row.timestamp,
         });
     }
     for (const row of rows) {
@@ -164,6 +165,7 @@ export function hydrateSubagentsFromConversations(
         for (const message of row.history ?? []) {
             for (const item of extractSubagentsFromText(message.content || "", row.id)) {
                 const saved = threads.get(item.id);
+                if (saved && saved.parentId !== row.id) continue;
                 const savedTitle = saved?.title?.trim() || "";
                 threads.set(item.id, {
                     id: item.id,
@@ -172,6 +174,7 @@ export function hydrateSubagentsFromConversations(
                     task: item.task,
                     model: item.model,
                     transcript: item.transcript,
+                    updatedAt: saved?.updatedAt ?? message.timestamp,
                     status: row.id.startsWith("mock-chat-")
                         ? item.status
                         : item.status === "error" || item.status === "cancelled"
@@ -193,6 +196,7 @@ export function hydrateSubagentsFromConversations(
             task: item.task ?? existing?.task,
             model: item.model ?? existing?.model,
             transcript: item.transcript ?? existing?.transcript,
+            updatedAt: existing?.updatedAt ?? (item.updatedAt ? toTimestampMs(item.updatedAt) : undefined),
         });
     }
 }
@@ -246,20 +250,25 @@ function parseReadsFromActivity(activity: string): SubagentRead[] {
 
 export function upsertSubagent(next: Omit<SubagentCard, "updatedAt"> & { updatedAt?: number }) {
     const existing = cards.find((c) => c.id === next.id);
+    if (existing?.parentId && next.parentId && existing.parentId !== next.parentId) return;
     const activity = next.activity || existing?.activity || "Working…";
+    const updatedAt = next.updatedAt ?? Date.now();
+    const running = next.status === "running" || next.status === "pending";
+    const wasRunning = existing?.status === "running" || existing?.status === "pending";
     const card: SubagentCard = {
         ...existing,
         ...next,
         activity,
         task: next.task ?? existing?.task,
         transcript: next.transcript ?? existing?.transcript,
-        parentId: next.parentId ?? existing?.parentId ?? parentConversationId ?? undefined,
+        parentId: next.parentId ?? existing?.parentId,
         phase: inferPhase(activity, next.phase ?? existing?.phase),
         reads: next.reads ?? existing?.reads ?? parseReadsFromActivity(activity),
         tokens: next.tokens ?? existing?.tokens,
         truncated: next.truncated ?? existing?.truncated,
-        startedAt: next.startedAt ?? existing?.startedAt ?? Date.now(),
-        updatedAt: next.updatedAt ?? Date.now(),
+        startedAt: next.startedAt ?? existing?.startedAt ?? updatedAt,
+        finishedAt: running ? undefined : wasRunning ? updatedAt : existing?.finishedAt,
+        updatedAt,
     };
     const idx = cards.findIndex((c) => c.id === card.id);
     if (idx >= 0) cards = cards.map((c, i) => (i === idx ? { ...c, ...card } : c));
@@ -274,7 +283,7 @@ export function clearFinishedSubagents() {
 
 export function resetSubagents() {
     cards = [];
-    activeId = null;
+    activeByParent.clear();
     emit();
 }
 
@@ -282,12 +291,11 @@ export function resetSubagents() {
 export function resetSubagentsForParent(parentId: string | null) {
     if (!parentId) {
         cards = cards.filter((c) => Boolean(c.parentId));
-        if (activeId && !cards.some((c) => c.id === activeId)) activeId = null;
         emit();
         return;
     }
     cards = cards.filter((c) => c.parentId && c.parentId !== parentId);
-    if (activeId && !cards.some((c) => c.id === activeId)) activeId = null;
+    activeByParent.delete(parentId);
     emit();
 }
 
@@ -307,6 +315,8 @@ export function applySubagentEvent(payload: {
 }) {
     if (!payload.id) return;
     const existing = cards.find((card) => card.id === payload.id);
+    const parentId = payload.conversationId || existing?.parentId;
+    if (!parentId || (existing?.parentId && existing.parentId !== parentId)) return;
     const raw = (payload.status || existing?.status || "running").toLowerCase();
     const status: SubagentStatus =
         raw === "cancelled" ? "cancelled" : raw === "error" || raw === "failed"
@@ -335,7 +345,7 @@ export function applySubagentEvent(payload: {
         reads: payload.reads,
         tokens: payload.tokens,
         truncated: payload.truncated,
-        parentId: payload.conversationId || existing?.parentId,
+        parentId,
     });
 }
 
@@ -352,6 +362,7 @@ export function syncSubagentsFromChunks(
     generating: boolean,
     parentId?: string | null,
 ) {
+    if (!parentId) return;
     for (const chunk of chunks) {
         if (chunk.type !== "subagent" && chunk.type !== "subagent_ref") continue;
         const id = chunk.file || chunk.query || chunk.content || `sub-${cards.length}`;
@@ -376,12 +387,12 @@ export function syncSubagentsFromChunks(
             activity: generating ? "Working." : "Done",
             task: chunk.type === "subagent_ref" ? chunk.content : undefined,
             transcript: chunk.type === "subagent" ? chunk.content : undefined,
-            parentId: parentId ?? parentConversationId ?? undefined,
+            parentId,
             status: !generating && (status === "running" || status === "pending") ? "done" : status,
         });
     }
 }
 
 export function currentThread(id: string) {
-    return cards.find((card) => card.id === id && (!parentConversationId || card.parentId === parentConversationId));
+    return cards.find((card) => card.id === id && card.parentId === parentConversationId);
 }

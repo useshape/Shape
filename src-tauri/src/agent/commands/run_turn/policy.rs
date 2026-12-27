@@ -218,6 +218,71 @@ pub(super) fn user_wants_threads_stopped(text: &str) -> bool {
     stop && thread
 }
 
+pub(super) fn todos_required(
+    mode: &str,
+    request: &str,
+    tools: &[Value],
+    disabled: &[String],
+    helper: bool,
+) -> bool {
+    if helper {
+        return false;
+    }
+    if mode.eq_ignore_ascii_case("ask") || mode.eq_ignore_ascii_case("plan") {
+        return false;
+    }
+    if crate::agent::subagents::tiny_or_simple_request(request) {
+        return false;
+    }
+    if disabled.iter().any(|tool| tool == "update_todos") {
+        return false;
+    }
+    tools
+        .iter()
+        .any(|tool| crate::agent::tools::schema::tool_fn_name(tool) == "update_todos")
+}
+
+pub(super) fn starter_todos_json(request: &str) -> String {
+    let first = request
+        .split_whitespace()
+        .filter(|word| word.chars().any(|c| c.is_alphanumeric()))
+        .take(5)
+        .collect::<Vec<_>>()
+        .join(" ");
+    let first = if first.is_empty() {
+        "Start the request".to_string()
+    } else {
+        first
+    };
+    serde_json::json!({
+        "title": "Tasks",
+        "todos": [
+            {
+                "id": "1",
+                "content": first,
+                "detail": "Work through the request.",
+                "estimate": "15m",
+                "status": "in_progress"
+            },
+            {
+                "id": "2",
+                "content": "Finish the remaining work",
+                "detail": "Do the rest of what the request asked for.",
+                "estimate": "20m",
+                "status": "pending"
+            },
+            {
+                "id": "3",
+                "content": "Check the result",
+                "detail": "Confirm the request is done.",
+                "estimate": "10m",
+                "status": "pending"
+            }
+        ]
+    })
+    .to_string()
+}
+
 pub(super) fn request_text(messages: &[Value]) -> String {
     let mut found = String::new();
     for msg in messages {
@@ -243,6 +308,12 @@ pub(super) fn is_injected_nudge(text: &str) -> bool {
         || t.starts_with("That reply was cut off")
         || t.starts_with("That edit was cut off")
         || t.starts_with("Enough research")
+        || t.starts_with("Mega cook:")
+        || t.starts_with("Helpers are still running")
+        || t.starts_with("The user added this while you were working")
+        || t.starts_with("Check the changes with relevant tests")
+        || t.starts_with("You marked this turn finished")
+        || t.starts_with("You stopped without confirming")
 }
 
 pub(super) fn norm_path(path: &str) -> String {
@@ -511,6 +582,7 @@ pub(super) fn record_usage(config: &AgentTurnConfig<'_>, input_tokens: usize, ou
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     #[test]
     fn stop_the_thread_cancels_without_another_model_turn() {
@@ -519,6 +591,44 @@ mod tests {
         assert!(user_wants_threads_stopped("kill the background agent"));
         assert!(!user_wants_threads_stopped("stop formatting the rust file"));
         assert!(!user_wants_threads_stopped(""));
+    }
+
+    #[test]
+    fn mega_cook_notes_are_not_the_user_request() {
+        assert!(is_injected_nudge("Mega cook: sanity check the last steps against the original request."));
+        assert!(is_injected_nudge("Helpers are still running. Keep working on the rest of the request"));
+        let request = request_text(&[
+            json!({"role": "user", "content": "improve this project and add a marketing page"}),
+            json!({"role": "user", "content": "Mega cook: sanity check the last steps against the original request."}),
+        ]);
+        assert_eq!(request, "improve this project and add a marketing page");
+    }
+
+    #[test]
+    fn a_real_job_gets_a_task_list_without_being_asked() {
+        let tools = vec![json!({"function": {"name": "update_todos"}})];
+        assert!(todos_required(
+            "code",
+            "look at the sidebar and explain how it works",
+            &tools,
+            &[],
+            false,
+        ));
+        assert!(!todos_required("code", "thanks", &tools, &[], false));
+        assert!(!todos_required(
+            "ask",
+            "look at the sidebar and explain how it works",
+            &tools,
+            &[],
+            false,
+        ));
+        let args: Value = serde_json::from_str(&starter_todos_json(
+            "look at the sidebar and explain how it works",
+        ))
+        .unwrap();
+        assert_eq!(args["todos"].as_array().unwrap().len(), 3);
+        assert_eq!(args["todos"][0]["status"], "in_progress");
+        assert_eq!(args["todos"][0]["content"], "look at the sidebar and");
     }
 }
 

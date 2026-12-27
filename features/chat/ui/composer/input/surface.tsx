@@ -36,11 +36,6 @@ import {
 import { providerIcon } from "@/lib/ui/provider-icon";
 import { MentionPicker } from "../mentions";
 import { composerGhost, composerSpell, loadComposerPrompts, rememberComposerPrompt } from "@/lib/chat/composer-complete";
-import {
-    ComposerTasksStrip,
-    type ComposerTaskItem,
-} from "../activity";
-import { QueuedMessagesPanel, type QueuedMessage } from "../queue";
 import { ComposerAttachments, type ComposerAttachment } from "../attachments";
 import { composerAcceptAttribute, isAllowedComposerFile } from "../files";
 import { MediaLightbox } from "../../blocks/lightbox";
@@ -120,7 +115,8 @@ type SurfaceProps = {
 };
 
 export function ComposerSurface(props: SurfaceProps) {
-    const { inputValue, isLoading, uploadedFiles, onInputChange, onSendMessage, onStopMessage, setUploadedFiles, selectedModel, setSelectedModel, selectedWorkerModels, setSelectedWorkerModels, multiSelectModels, reasoningEffort, setReasoningEffort, taskItems, queuedMessages, onEditQueuedMessage, onRemoveQueuedMessage, onSendQueuedNow, projectRuleFiles, variant, talkSurface, talkName, talkMark, folderLocked, settings, shapeAuth, catalogState, textareaRef, mentionOverlayRef, composerBoxRef, mentionOpen, setMentionOpen, mentionQuery, setMentionQuery, mentionCaret, setMentionCaret, slashOpen, setSlashOpen, slashQuery, setSlashQuery, handleInputChangeWithMentions, insertMention, insertSlash, setCaret, rememberPrompt, ghostText, ghostBase, onComposerKeyDown, handlePaste, dragOver, handleDrop, handleDragEnter, handleDragLeave, handleDragOver, handleFilteredFileUpload, modelQuery, setModelQuery, MODELS, modelInfo, tightening, sendEstimate, modelName, modelMatches, needsSignIn, acceptString, mediaViewer, setMediaViewer, hasQueue, hasTasks, sendDisabled, openFolder, runMode, setRunMode, sendActive } = props;
+    const { threadReply } = props;
+    const { inputValue, isLoading, uploadedFiles, onInputChange, onSendMessage, onStopMessage, setUploadedFiles, selectedModel, setSelectedModel, selectedWorkerModels, setSelectedWorkerModels, multiSelectModels, reasoningEffort, setReasoningEffort, projectRuleFiles, variant, talkSurface, talkName, talkMark, folderLocked, settings, shapeAuth, catalogState, textareaRef, mentionOverlayRef, composerBoxRef, mentionOpen, setMentionOpen, mentionQuery, setMentionQuery, mentionCaret, setMentionCaret, slashOpen, setSlashOpen, slashQuery, setSlashQuery, handleInputChangeWithMentions, insertMention, insertSlash, setCaret, rememberPrompt, ghostText, ghostBase, onComposerKeyDown, handlePaste, dragOver, handleDrop, handleDragEnter, handleDragLeave, handleDragOver, handleFilteredFileUpload, modelQuery, setModelQuery, MODELS, modelInfo, tightening, sendEstimate, modelName, modelMatches, needsSignIn, acceptString, mediaViewer, setMediaViewer, sendDisabled, openFolder, runMode, setRunMode, sendActive } = props;
     return (
         <div
             className={cn(
@@ -132,17 +128,17 @@ export function ComposerSurface(props: SurfaceProps) {
                 <div
                     ref={composerBoxRef}
                     className={cn(
-                        "relative flex w-full flex-col transition-colors p-1.5 border border-border",
+                        "relative flex w-full flex-col transition-colors px-2 py-2",
                         "bg-surface-4",
-                        "rounded-[22px]",
+                        "rounded-2xl",
                         dragOver && "bg-surface-3/80",
                         (needsSignIn || folderLocked) && "cursor-default",
                         folderLocked && "opacity-70",
                     )}
-                    onDrop={needsSignIn || folderLocked ? undefined : handleDrop}
-                    onDragEnter={needsSignIn || folderLocked ? undefined : handleDragEnter}
-                    onDragLeave={needsSignIn || folderLocked ? undefined : handleDragLeave}
-                    onDragOver={needsSignIn || folderLocked ? undefined : handleDragOver}
+                    onDrop={threadReply ? (event) => event.preventDefault() : needsSignIn || folderLocked ? undefined : handleDrop}
+                    onDragEnter={threadReply || needsSignIn || folderLocked ? undefined : handleDragEnter}
+                    onDragLeave={threadReply || needsSignIn || folderLocked ? undefined : handleDragLeave}
+                    onDragOver={threadReply || needsSignIn || folderLocked ? undefined : handleDragOver}
                 >
                     {folderLocked ? (
                         <button
@@ -181,7 +177,7 @@ export function ComposerSurface(props: SurfaceProps) {
                         <div className="relative min-w-0 pt-1.5 pr-3 pb-2">
                         <div className="relative">
                         {folderLocked && !inputValue ? (
-                            <div className="pointer-events-none absolute inset-0 z-0 flex items-start pl-3 text-sm font-normal leading-6 text-text-muted">
+                            <div className="pointer-events-none absolute inset-0 z-0 flex items-start pl-3 text-sm font-regular leading-6 text-text-muted">
                                 Open a folder to start coding.
                             </div>
                         ) : !needsSignIn && !inputValue ? (
@@ -368,6 +364,7 @@ export function ComposerSurface(props: SurfaceProps) {
                         </div>
                         </div>
                         <div className="flex min-w-0 items-center gap-2">
+                        {!threadReply ? <>
                         <input
                             type="file"
                             id="chat-media-upload"
@@ -376,6 +373,7 @@ export function ComposerSurface(props: SurfaceProps) {
                             accept={acceptString}
                             onChange={handleFilteredFileUpload}
                         />
+                        <Tooltip content="Add attachments">
                         <button
                             type="button"
                             className={cn(
@@ -383,12 +381,14 @@ export function ComposerSurface(props: SurfaceProps) {
                                 "text-text-muted hover:text-text-primary",
                                 "rounded-full bg-panel-hover hover:bg-panel-active",
                             )}
-                            aria-label="Add"
+                            aria-label="Add attachments"
                             disabled={needsSignIn}
                             onClick={() => document.getElementById("chat-media-upload")?.click()}
                         >
                             <Icon icon={Plus} />
                         </button>
+                        </Tooltip>
+                        </> : null}
                         <DropdownMenu>
                             <DropdownMenuTrigger asChild>
                                 <Button
@@ -649,15 +649,6 @@ export function ComposerSurface(props: SurfaceProps) {
                 {talkSurface ? null : (
                         <EdgeFadeRow className="order-first justify-between">
                         <div className="flex min-w-0 items-center gap-1.5">
-                            {hasQueue ? (
-                                <QueuedMessagesPanel
-                                    items={queuedMessages}
-                                    onEdit={onEditQueuedMessage ?? (() => {})}
-                                    onRemove={onRemoveQueuedMessage ?? (() => {})}
-                                    onSendNow={onSendQueuedNow}
-                                />
-                            ) : null}
-                            {hasTasks ? <ComposerTasksStrip items={taskItems} /> : null}
                             {projectRuleFiles.length > 0 ? (
                                 <Tooltip content={projectRuleFiles.join("\n")}>
                                     <span className="flex h-6 min-w-0 max-w-56 items-center gap-1.5 rounded-md px-1.5 text-sm text-text-secondary">

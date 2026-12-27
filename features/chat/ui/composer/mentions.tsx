@@ -19,7 +19,6 @@ import { formatMentionToken, type ChatMention } from "@/lib/chat/mentions";
 import { DESIGN_TOKEN_MENTIONS, designTokenById } from "@/lib/chat/design-mentions";
 import { workflowSlashToken, type AgentWorkflow } from "@/lib/chat/workflows";
 import { BUILTIN_COMMANDS } from "@/lib/chat/builtin-commands";
-import { listDesignPreviewSessions, trySelectPendingDesignConcept } from "@/lib/agent-preview/store";
 import { hostnameOf } from "@/lib/ui/favicon";
 import { getPreviewCurrentUrl } from "@/features/preview/store";
 import { fetchPlugins, peekPluginsCache, type PluginRow } from "@/lib/plugins/api";
@@ -223,23 +222,8 @@ export function MentionPicker({
             path: t.id,
             label: t.label,
         }));
-        const sessions = listDesignPreviewSessions();
-        const seen = new Set<string>(tokens.map((t) => t.id || ""));
-        for (const s of sessions) {
-            for (const item of s.items) {
-                const id = item.id || item.path;
-                if (!id || seen.has(id)) continue;
-                seen.add(id);
-                tokens.push({
-                    kind: "design",
-                    id: item.id,
-                    path: item.path,
-                    label: item.name,
-                });
-            }
-        }
         return tokens;
-    }, [open, mode]);
+    }, []);
 
     const fileMentions: ChatMention[] = useMemo(() => {
         return files
@@ -419,9 +403,6 @@ export function MentionPicker({
     }, [activeCategory, filter, rootItems.length, slashItems.length, mode]);
 
     const pickItem = (item: ChatMention) => {
-        if (item.kind === "design" && item.id) {
-            void trySelectPendingDesignConcept(item.id);
-        }
         onPick(`${formatMentionToken(item)} `);
         onClose();
     };

@@ -63,6 +63,14 @@ import type { ReasoningEffort } from "../ui/composer/reasoning-effort";
 
 import { sendChatMessage } from "./send-chat-message";
 import {
+    clearComposerDraft,
+    composerDraftKey,
+    loadComposerDraft,
+    moveComposerDraft,
+    saveComposerDraft,
+    writeComposerDraftText,
+} from "./composer-drafts";
+import {
     chatTabsStorageKey,
     isChatStoreSwitch,
     dropRetiredTabs,
@@ -75,9 +83,17 @@ import {
 
 export function useChatSession() {
     const [uploadedFiles, setUploadedFiles] = React.useState<ComposerAttachment[]>([]);
+    const [inputValue, setInputValue] = React.useState("");
+    const [loadedDraftKey, setLoadedDraftKey] = React.useState<string | null>(null);
+    const composerOwnerRef = React.useRef(composerDraftKey(null));
+    const draftReadyRef = React.useRef(false);
+    const draftSwitchingRef = React.useRef(false);
 
     const addUploadedFiles = React.useCallback((files: File[], peaks?: number[][]) => {
-        if (files.length === 0) return;
+        if (
+            files.length === 0 || !draftReadyRef.current || draftSwitchingRef.current
+            || composerOwnerRef.current !== composerDraftKey(conversationIdRef.current)
+        ) return;
         const pending = files.map((file, index) => createPendingAttachment(file, peaks?.[index]));
         setUploadedFiles((prev) => [...prev, ...pending]);
         for (const att of pending) {
@@ -88,20 +104,10 @@ export function useChatSession() {
     }, []);
     const uploadedFilesRef = React.useRef(uploadedFiles);
     uploadedFilesRef.current = uploadedFiles;
-    const [optimizingPrompt, setOptimizingPrompt] = React.useState(false);
-    const [inputValue, setInputValue] = React.useState(() => {
-        try {
-            return localStorage.getItem("shape-chat-input") || "";
-        } catch {
-            return "";
-        }
-    });
-    const [messageQueue, setMessageQueue] = React.useState<{ id: string; content: string }[]>([]);
+    const [optimizingDraft, setOptimizingDraft] = React.useState<string | null>(null);
     const [historyLoading, setHistoryLoading] = React.useState(false);
-    const messageQueueRef = React.useRef(messageQueue);
-    messageQueueRef.current = messageQueue;
+    const [historyFailed, setHistoryFailed] = React.useState(false);
     const [projectRuleFiles, setProjectRuleFiles] = React.useState<string[]>([]);
-    const editingQueueIdRef = React.useRef<string | null>(null);
     const {
         messages,
         setMessages,
@@ -114,6 +120,7 @@ export function useChatSession() {
         setContextSummarized,
         syncFromBackend,
         appendUserOptimistic,
+        rejectOptimisticSend,
         appendLiveSteer,
         dropLastSteer,
         setViewingConversation,
@@ -585,6 +592,7 @@ export function useChatSession() {
             } catch (e) {
                 console.error("Failed to revert edit for", edit.file, e);
                 failures.push(edit.file.split(/[\\/]/).pop() || edit.file);
+                continue;
             }
             await markEditResolved(edit.file, "rejected", edit.replacement);
             window.dispatchEvent(
@@ -614,6 +622,7 @@ export function useChatSession() {
     };
 
     const handleRejectEdit = async (editId: string) => {
+        const origin = conversationIdRef.current;
         const idx = pendingEdits.findIndex((e) => e.id === editId);
         if (idx < 0) return;
         const batch = pendingEdits.slice(idx);
@@ -627,6 +636,7 @@ export function useChatSession() {
             } catch (e) {
                 console.error("Failed to revert edit for", edit.file, e);
                 failures.push(edit.file.split(/[\\/]/).pop() || edit.file);
+                continue;
             }
             await markEditResolved(edit.file, "rejected", edit.replacement);
             window.dispatchEvent(
@@ -640,17 +650,18 @@ export function useChatSession() {
                 "Undo failed",
                 `Could not restore ${failures.length === 1 ? failures[0] : `${failures.length} files`}.`,
             );
+            return;
         }
+        if (conversationIdRef.current !== origin) return;
         const later = batch.length - 1;
         const notice =
             later > 0
                 ? `The user rejected the pending edit to \`${first.file}\` and dropped ${later} later pending edit${later === 1 ? "" : "s"} in this batch. Redo from that file.`
                 : `The user rejected the pending edit to \`${first.file}\`. Redo that change if it is still needed.`;
         if (isLoadingRef.current) {
-            setMessageQueue((prev) => [
-                { id: `q-reject-${Date.now()}`, content: notice },
-                ...prev,
-            ]);
+            void commands.steerLiveTurn(notice, origin).catch(() => {
+                if (conversationIdRef.current === origin) void handleSendMessageRef.current(notice);
+            });
         } else {
             void handleSendMessageRef.current(notice);
         }
@@ -692,19 +703,22 @@ export function useChatSession() {
     }, [activeChatTabId]);
 
     const conversationIdRef = React.useRef(conversationId);
+    const loadRequestRef = React.useRef(0);
+    const focusTail = React.useRef(Promise.resolve());
     const pendingResumeRef = React.useRef(new Map<string, string>());
     const tabsReadyRef = React.useRef(false);
     tabsReadyRef.current = tabsReady;
 
     const refreshMetadata = React.useCallback(async () => {
-        if (isMockChatId(conversationIdRef.current) && mockConversation(conversationIdRef.current)) return;
+        const viewAtStart = conversationIdRef.current;
+        if (isMockChatId(viewAtStart) && mockConversation(viewAtStart)) return;
         try {
             const convs = isTalkWorkspace(workspaceModeId)
                 ? await commands.getConversations(undefined, true)
                 : await commands.getConversations(storePath ?? undefined);
             const title = await commands.getChatTitle();
             const convId = await commands.getCurrentConversationId();
-            if (isMockChatId(conversationIdRef.current)) return;
+            if (conversationIdRef.current !== viewAtStart || isMockChatId(viewAtStart)) return;
             const viewing = conversationIdRef.current;
             const viewingElsewhere = Boolean(
                 viewing && !isPlaceholderView(viewing) && convId && viewing !== convId,
@@ -751,7 +765,7 @@ export function useChatSession() {
                 const title = await commands.getChatTitle();
                 const convId = await commands.getCurrentConversationId();
                 if (isMockChatId(conversationIdRef.current)) return;
-                if (!isPlaceholderView(viewAtStart) && conversationIdRef.current !== viewAtStart) return;
+                if (conversationIdRef.current !== viewAtStart) return;
                 if (!isPlaceholderView(viewAtStart) && viewAtStart && convId !== viewAtStart) return;
 
                 setRecentConvs(convs);
@@ -770,7 +784,9 @@ export function useChatSession() {
                 if (sameSessionLoaded) return;
 
                 await syncFromBackend();
+                if (conversationIdRef.current !== viewAtStart && conversationIdRef.current !== convId) return;
                 const currentHistory = await commands.getChatHistory();
+                if (conversationIdRef.current !== viewAtStart && conversationIdRef.current !== convId) return;
                 syncProposedEditsFromMessages(currentHistory, convId);
 
                 if (convId) {
@@ -838,15 +854,20 @@ export function useChatSession() {
         inputValueRef.current = inputValue;
     }, [inputValue]);
 
+    const persistCurrentDraft = React.useCallback(async () => {
+        if (!draftReadyRef.current || draftSwitchingRef.current) return;
+        await saveComposerDraft(
+            composerOwnerRef.current,
+            inputValueRef.current,
+            uploadedFilesRef.current,
+        );
+    }, []);
+
     React.useEffect(() => {
         const persist = () => {
-            try {
-                localStorage.setItem("shape-chat-input", inputValueRef.current);
-            } catch {
-                /* ignore */
-            }
+            writeComposerDraftText(composerOwnerRef.current, inputValueRef.current);
+            void persistCurrentDraft();
         };
-        // Keep draft durable across blur / close even if last keystroke missed storage.
         window.addEventListener("pagehide", persist);
         window.addEventListener("beforeunload", persist);
         const onVis = () => {
@@ -858,7 +879,43 @@ export function useChatSession() {
             window.removeEventListener("beforeunload", persist);
             document.removeEventListener("visibilitychange", onVis);
         };
-    }, []);
+    }, [persistCurrentDraft]);
+
+    React.useEffect(() => {
+        if (!draftReadyRef.current || draftSwitchingRef.current) return;
+        writeComposerDraftText(composerOwnerRef.current, inputValue);
+        void saveComposerDraft(composerOwnerRef.current, inputValue, uploadedFiles);
+    }, [inputValue, uploadedFiles]);
+
+    React.useEffect(() => {
+        if (!tabsReady) {
+            void persistCurrentDraft();
+            draftSwitchingRef.current = true;
+            return;
+        }
+        const nextKey = composerDraftKey(conversationId);
+        if (draftReadyRef.current && composerOwnerRef.current === nextKey) {
+            draftSwitchingRef.current = false;
+            return;
+        }
+        let cancelled = false;
+        void persistCurrentDraft();
+        draftSwitchingRef.current = true;
+        void loadComposerDraft(nextKey).then((draft) => {
+            if (cancelled || composerDraftKey(conversationIdRef.current) !== nextKey) return;
+            composerOwnerRef.current = nextKey;
+            inputValueRef.current = draft.text;
+            uploadedFilesRef.current = draft.attachments;
+            setInputValue(draft.text);
+            setUploadedFiles(draft.attachments);
+            setLoadedDraftKey(nextKey);
+            draftReadyRef.current = true;
+            draftSwitchingRef.current = false;
+        });
+        return () => {
+            cancelled = true;
+        };
+    }, [tabsReady, conversationId, persistCurrentDraft]);
 
     // Cycle Chat Mode via global keybinding registry (see config/keybindings.json).
     React.useEffect(() => {
@@ -888,61 +945,59 @@ export function useChatSession() {
     }, [recentConvs]);
 
     const handleInputChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
+        if (!draftReadyRef.current || draftSwitchingRef.current || composerOwnerRef.current !== composerDraftKey(conversationIdRef.current)) return;
         const val = e.target.value;
+        inputValueRef.current = val;
         setInputValue(val);
-        const editingId = editingQueueIdRef.current;
-        if (editingId) {
-            setMessageQueue((prev) =>
-                prev.map((m) => (m.id === editingId ? { ...m, content: val } : m)),
-            );
-        }
-        try {
-            localStorage.setItem("shape-chat-input", val);
-        } catch {
-            /* ignore */
-        }
+        writeComposerDraftText(composerOwnerRef.current, val);
         if (sendError) setSendError(null);
     };
 
     const handleSendMessageRef = React.useRef<(overrideContent?: string) => Promise<boolean>>(async () => false);
     const handleNewChatRef = React.useRef<() => Promise<void>>(async () => {});
-    const sendingInFlightRef = React.useRef(false);
-    const skipQueueDrainRef = React.useRef(false);
-    const forceSendRef = React.useRef(false);
+    const sendingInFlightRef = React.useRef(new Set<string>());
     const stoppedChatsRef = React.useRef<Set<string>>(new Set());
     const followupTimersRef = React.useRef<Map<string, number>>(new Map());
 
-    const handleSendMessage = (overrideContent?: string) =>
-        sendChatMessage(overrideContent, {
+    const draftReady = tabsReady && loadedDraftKey === composerDraftKey(conversationId);
+    const handleSendMessage = (overrideContent?: string) => {
+        const key = composerDraftKey(conversationIdRef.current);
+        if (typeof overrideContent !== "string" && (
+            !draftReady || draftSwitchingRef.current || historyLoading || historyFailed || composerOwnerRef.current !== key
+        )) {
+            return Promise.resolve(false);
+        }
+        return sendChatMessage(overrideContent, {
             tabsReadyRef,
             project_path,
             inputValue,
             isLoading,
             uploadedFiles,
-            editingQueueIdRef,
-            setMessageQueue,
             setInputValue,
+            inputValueRef,
             conversationIdRef,
-            forceSendRef,
             sendingInFlightRef,
             stoppedChatsRef,
             uploadedFilesRef,
             setSendError,
             appendUserOptimistic,
+            rejectOptimisticSend,
             appendLiveSteer,
             dropLastSteer,
             setUploadedFiles,
             shapeAuth,
-            setMessages,
             selectedMode,
             selectedModel,
             selectionContextRef,
             selectedModelRef,
             chatTitle,
-            setOptimizingPrompt,
+            setOptimizingPrompt: (next) => {
+                setOptimizingDraft((current) => next ? key : current === key ? null : current);
+            },
             reasoningEffort,
             refreshMetadata,
         });
+    };
 
     React.useEffect(() => {
         handleSendMessageRef.current = handleSendMessage;
@@ -995,54 +1050,6 @@ export function useChatSession() {
     }, []);
 
     React.useEffect(() => {
-        if (isLoading) return;
-        if (skipQueueDrainRef.current) {
-            skipQueueDrainRef.current = false;
-            return;
-        }
-        const q = messageQueueRef.current;
-        if (q.length === 0) return;
-        const [next, ...rest] = q;
-        setMessageQueue(rest);
-        void handleSendMessageRef.current(next.content);
-    }, [isLoading]);
-
-    const handleEditQueuedMessage = React.useCallback((id: string) => {
-        setMessageQueue((prev) => {
-            const item = prev.find((m) => m.id === id);
-            if (item) {
-                setInputValue(item.content);
-                editingQueueIdRef.current = id;
-                try {
-                    localStorage.setItem("shape-chat-input", item.content);
-                } catch {
-                    /* ignore */
-                }
-            }
-            return prev;
-        });
-    }, []);
-
-    const handleRemoveQueuedMessage = React.useCallback((id: string) => {
-        if (editingQueueIdRef.current === id) {
-            editingQueueIdRef.current = null;
-            setInputValue("");
-            try {
-                localStorage.removeItem("shape-chat-input");
-            } catch {
-                /* ignore */
-            }
-        }
-        setMessageQueue((prev) => prev.filter((m) => m.id !== id));
-    }, []);
-
-    const handleUpdateQueuedMessage = React.useCallback((id: string, content: string) => {
-        setMessageQueue((prev) =>
-            prev.map((m) => (m.id === id ? { ...m, content: content.trim() } : m)),
-        );
-    }, []);
-
-    React.useEffect(() => {
         const handleBuildPlan = (e: Event) => {
             const custom = e as CustomEvent<{ path: string; title?: string }>;
             if (!custom.detail?.path) return;
@@ -1059,13 +1066,10 @@ export function useChatSession() {
     React.useEffect(() => {
         const handleInsertPrompt = (e: Event) => {
             const detail = (e as CustomEvent<{ prompt?: string; send?: boolean }>).detail;
-            if (!detail?.prompt) return;
+            if (!detail?.prompt || !draftReadyRef.current || draftSwitchingRef.current) return;
+            inputValueRef.current = detail.prompt;
             setInputValue(detail.prompt);
-            try {
-                localStorage.setItem("shape-chat-input", detail.prompt);
-            } catch {
-                /* ignore */
-            }
+            writeComposerDraftText(composerOwnerRef.current, detail.prompt);
             window.dispatchEvent(
                 new CustomEvent("shape-layout-toggle", { detail: { id: "secondary-sidebar", value: true } }),
             );
@@ -1126,11 +1130,7 @@ export function useChatSession() {
                     await handleNewChatRef.current();
                     setInputValue(parsed.text);
                     setUploadedFiles(files);
-                    try {
-                        localStorage.setItem("shape-chat-input", parsed.text);
-                    } catch {
-                        /* ignore */
-                    }
+                    writeComposerDraftText(composerOwnerRef.current, parsed.text);
                     return;
                 }
 
@@ -1144,11 +1144,7 @@ export function useChatSession() {
                 clearAllDesignPreviewSessions();
                 setInputValue(parsed.text);
                 setUploadedFiles(await attachmentsToComposer(parsed.attachments));
-                try {
-                    localStorage.setItem("shape-chat-input", parsed.text);
-                } catch {
-                    /* ignore */
-                }
+                writeComposerDraftText(composerOwnerRef.current, parsed.text);
                 await refreshHistory();
                 setTimeout(() => {
                     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -1397,6 +1393,9 @@ export function useChatSession() {
             await commands.newChat(store);
             const convId = await commands.getCurrentConversationId();
             if (convId) conversationIdRef.current = convId;
+            if (convId && composerOwnerRef.current === composerDraftKey(null)) {
+                await moveComposerDraft(composerOwnerRef.current, convId);
+            }
             const seededTitle = convId ? sealNextChat(convId) : null;
             if (convId && seededTitle) {
                 await commands.renameConversation(convId, seededTitle).catch(() => {});
@@ -1409,9 +1408,6 @@ export function useChatSession() {
                 setMessages([]);
                 setContextSummarized(false);
             }
-            void import("@/features/agent/subagents/store").then(({ resetSubagentsForParent }) => {
-                resetSubagentsForParent(conversationIdRef.current);
-            });
             const title = seededTitle || "New Chat";
             setChatTitle(title);
             setConversationId(convId);
@@ -1565,84 +1561,65 @@ export function useChatSession() {
     }, [messages, isLoading]);
 
     const handleLoadConversation = React.useCallback(
-        async (id: string, options?: { force?: boolean }) => {
+        async (id: string, options?: { force?: boolean; projectPath?: string | null }) => {
+            const isSameConversation = id === conversationIdRef.current;
+            if (!options?.force && isSameConversation && messagesRef.current.length > 0) return;
+            const request = ++loadRequestRef.current;
+            const stillViewing = () => loadRequestRef.current === request && conversationIdRef.current === id;
             const sample = mockConversation(id, project_path || "");
+            const known = recentConvs.find((c) => c.id === id);
+            const title = sample?.title || known?.title?.trim() || "Chat";
+            const projectForFocus = options?.projectPath ?? known?.project_path ?? project_path;
+            clearNextChat();
+            conversationIdRef.current = id;
+            setConversationId(id);
+            setCurrentConversationId(id);
+            setChatTitle(title);
+            syncOpenTabs(id, title);
+            setHistoryFailed(false);
+            setSendError(null);
+            scrollInstantRef.current = true;
+            isNearBottomRef.current = true;
+
             if (sample) {
-                clearNextChat();
-                conversationIdRef.current = id;
-                setConversationId(id);
-                setCurrentConversationId(id);
                 setViewingConversation(id);
-                setChatTitle(sample.title);
-                syncOpenTabs(id, sample.title);
-                scrollInstantRef.current = true;
-                isNearBottomRef.current = true;
                 setMessages(sample.history);
                 setHistoryLoading(false);
                 return;
             }
-            clearNextChat();
-            const isSameConversation = id === conversationIdRef.current;
-            const hasVisibleMessages = messagesRef.current.length > 0;
+            // Only the most recent requested focus should remain in the backend.
+            const focus = focusTail.current.then(async () => {
+                if (stillViewing()) await commands.focusConversation(id, projectForFocus);
+            });
+            focusTail.current = focus.catch(() => {});
             if (!options?.force && resumeLiveConversation(id)) {
-                setConversationId(id);
-                setCurrentConversationId(id);
-                const liveConv = recentConvs.find((c) => c.id === id);
-                const liveTitle = liveConv?.title?.trim() || "Chat";
-                setChatTitle(liveTitle);
-                syncOpenTabs(id, liveTitle);
+                setHistoryLoading(false);
                 return;
             }
             const cached = peekSnapshot(id);
+            setViewingConversation(id);
             if (!options?.force && cached && cached.length > 0) {
-                conversationIdRef.current = id;
-                setConversationId(id);
-                setCurrentConversationId(id);
-                setViewingConversation(id);
-                const knownTitle = recentConvs.find((c) => c.id === id)?.title?.trim() || "Chat";
-                setChatTitle(knownTitle);
-                syncOpenTabs(id, knownTitle);
-                scrollInstantRef.current = true;
-                isNearBottomRef.current = true;
                 setMessages(cached);
                 setHistoryLoading(false);
-                const projectForFocus = recentConvs.find((c) => c.id === id)?.project_path ?? project_path;
-                void commands.focusConversation(id, projectForFocus).catch(() => {});
-                return;
-            }
-            if (!options?.force && isSameConversation && hasVisibleMessages) {
                 return;
             }
 
             setHistoryLoading(true);
-            const known = recentConvs.find((c) => c.id === id) ?? null;
-            const knownTitle = known?.title?.trim() || "Chat";
-            conversationIdRef.current = id;
-            setConversationId(id);
-            setCurrentConversationId(id);
-            setViewingConversation(id);
-            setChatTitle(knownTitle);
-            syncOpenTabs(id, knownTitle);
-            scrollInstantRef.current = true;
-            isNearBottomRef.current = true;
-            const projectForFocus = known?.project_path ?? project_path;
 
             try {
-                await commands.focusConversation(id, projectForFocus);
-                if (conversationIdRef.current !== id) {
-                    return;
-                }
+                await focus;
+                if (!stillViewing()) return;
+                const conversation = await commands.getConversation(id, projectForFocus);
+                if (!stillViewing()) return;
                 clearAllDesignPreviewSessions();
                 setContextSummarized(false);
-                const history = await commands.getChatHistory(40);
-                if (conversationIdRef.current !== id) {
-                    return;
+                if (conversation.title?.trim()) {
+                    setChatTitle(conversation.title);
+                    syncOpenTabs(id, conversation.title);
                 }
-                scrollInstantRef.current = true;
-                if (history.length > 0) setMessages(history);
-                else {
-                    const remembered = peekSnapshot(id);
-                    setMessages(remembered && remembered.length > 0 ? remembered : history);
+                if (!resumeLiveConversation(id)) {
+                    const history = conversation.history ?? [];
+                    setMessages(history.length ? history : peekSnapshot(id) ?? history);
                 }
                 setHistoryLoading(false);
                 const queued = pendingResumeRef.current.get(id);
@@ -1650,27 +1627,23 @@ export function useChatSession() {
                     pendingResumeRef.current.delete(id);
                     void handleSendMessageRef.current(queued);
                 }
-            } catch (err) {
-                const message = err instanceof Error ? err.message : String(err);
-                if (!message.includes("Conversation not found")) {
-                    console.error("Failed to load conversation:", err);
-                }
-                await refreshMetadata();
+            } catch {
+                if (stillViewing()) setHistoryFailed(true);
             } finally {
-                if (conversationIdRef.current === id) setHistoryLoading(false);
+                if (stillViewing()) setHistoryLoading(false);
             }
         },
-        [recentConvs, project_path, refreshMetadata, setMessages, setContextSummarized, resumeLiveConversation, setViewingConversation, syncOpenTabs, peekSnapshot],
+        [recentConvs, project_path, setMessages, setSendError, setContextSummarized, resumeLiveConversation, setViewingConversation, syncOpenTabs, peekSnapshot],
     );
 
     loadConversationRef.current = handleLoadConversation;
 
     React.useEffect(() => {
         const onLoad = (e: Event) => {
-            const id = (e as CustomEvent<{ id?: string }>).detail?.id;
+            const { id, projectPath } = (e as CustomEvent<{ id?: string; projectPath?: string | null }>).detail ?? {};
             if (!id || (id === conversationIdRef.current && messagesRef.current.length > 0)) return;
             if (id === RETIRED_UI_TAB_ID) return;
-            void handleLoadConversation(id);
+            void handleLoadConversation(id, { projectPath });
         };
         const onReload = (event: Event) => {
             const detail = (event as CustomEvent<{ id?: string | null; path?: string | null }>).detail;
@@ -1715,16 +1688,16 @@ export function useChatSession() {
             const title = detail?.title?.trim();
             if (!id || !title) return;
             void commands.renameConversation(id, title).then(() => {
-                syncOpenTabs(id, title);
+                setOpenChatTabs((tabs) => tabs.map((tab) => tab.id === id ? { ...tab, title } : tab));
                 if (conversationIdRef.current === id) setChatTitle(title);
                 window.dispatchEvent(new CustomEvent("shape-chats-changed"));
-            }).catch((err) => {
-                console.error("Failed to rename chat:", err);
+            }).catch(() => {
+                notify.error("Couldn't rename chat", "Try again.");
             });
         };
         window.addEventListener("shape-chat-rename", onRename as EventListener);
         return () => window.removeEventListener("shape-chat-rename", onRename as EventListener);
-    }, [syncOpenTabs]);
+    }, []);
 
     const handleViewAllHistory = React.useCallback(() => {
         openChatHistoryMenu();
@@ -1742,7 +1715,6 @@ export function useChatSession() {
         if (stoppingRef.current) return;
         stoppingRef.current = true;
         stopLiveTurn();
-        skipQueueDrainRef.current = true;
         try {
             const convId = conversationIdRef.current;
             if (convId) {
@@ -1769,38 +1741,23 @@ export function useChatSession() {
         }
     };
 
-    const handleSendQueuedNow = async (id: string) => {
-        const item = messageQueueRef.current.find((m) => m.id === id);
-        if (!item) return;
-        setMessageQueue((prev) => prev.filter((m) => m.id !== id));
-        skipQueueDrainRef.current = true;
-        forceSendRef.current = true;
-        if (isLoadingRef.current) {
-            await handleStopMessage();
-        }
-        try {
-            await handleSendMessageRef.current(item.content);
-        } finally {
-            forceSendRef.current = false;
-            skipQueueDrainRef.current = false;
-        }
-    };
-
     const messageGroups = groupChatMessages(messages);
 
     return {
         messages,
         historyLoading,
+        historyFailed,
+        draftReady,
         isLoading,
         activityLabel,
         statusText,
-        optimizingPrompt,
+        optimizingPrompt: optimizingDraft === composerDraftKey(conversationId),
         sendError,
         setSendError,
         contextSummarized,
-        inputValue,
+        inputValue: draftReady ? inputValue : "",
         setInputValue,
-        uploadedFiles,
+        uploadedFiles: draftReady ? uploadedFiles : [],
         setUploadedFiles,
         addUploadedFiles,
         selectedModel,
@@ -1847,11 +1804,6 @@ export function useChatSession() {
         handleStopMessage,
         messageGroups,
         refreshHistory,
-        messageQueue,
-        handleEditQueuedMessage,
-        handleRemoveQueuedMessage,
-        handleSendQueuedNow,
-        handleUpdateQueuedMessage,
         projectRuleFiles,
     };
 }

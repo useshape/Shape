@@ -47,11 +47,6 @@ const PromoCardHost = dynamic(
     () => import("@/features/promo/host").then((mod) => mod.PromoCardHost),
     { ssr: false },
 );
-const DesignPreviewCaptureHost = dynamic(
-    () => import("@/features/chat/ui/design-capture").then((mod) => mod.DesignPreviewCaptureHost),
-    { ssr: false },
-);
-
 function pathMatches(pathname: string | null, base: string) {
     if (!pathname) return false;
     return pathname === base || pathname === `${base}/` || pathname.startsWith(`${base}/`);
@@ -294,7 +289,7 @@ export default function ClientLayout({ children }: { children: React.ReactNode }
         <LoadingProvider>
             <NotificationProvider>
                 <SuppressNativeTooltips />
-                <GlobalContextMenu>
+                <GlobalContextMenu workspace>
                     <Content>{children}</Content>
                 </GlobalContextMenu>
             </NotificationProvider>
@@ -375,7 +370,6 @@ function AuthenticatedContent({
                 <UpdateBootstrap />
                 <CommandPaletteBridge />
                 <PromoCardHost />
-                <DesignPreviewCaptureHost />
             </div>
             <WebviewReconnect />
             {needsLogin ? (

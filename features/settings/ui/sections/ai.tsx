@@ -547,6 +547,30 @@ export function AiSettingsPanel({
                     />
                 </SettingRow>
                 <SettingRow
+                    title="Swarm mode"
+                    description="Delegate independent parts to helpers unless the request is tiny or a simple message. Larger work can use more helpers."
+                >
+                    <SettingSwitch
+                        checked={Boolean(a.swarmMode)}
+                        onChange={(on) => {
+                            updateSettingSection("ai", { swarmMode: on });
+                            void commands.updateTurnPolicy({ swarmMode: on });
+                        }}
+                    />
+                </SettingRow>
+                <SettingRow
+                    title="Mega cook"
+                    description="Sanity check the agent during the turn and keep it working until the request is actually checked."
+                >
+                    <SettingSwitch
+                        checked={Boolean(a.megaCook)}
+                        onChange={(on) => {
+                            updateSettingSection("ai", { megaCook: on });
+                            void commands.updateTurnPolicy({ megaCook: on });
+                        }}
+                    />
+                </SettingRow>
+                <SettingRow
                     title="Resume idle chats"
                     description="Allow late background results to restart an idle chat. Active tasks already collect their agents’ results."
                 >

@@ -153,11 +153,67 @@ pub fn silence_parent(conversation_id: &str) {
     if let Ok(mut g) = PENDING.lock() {
         g.remove(conversation_id);
     }
-    if let Ok(mut g) = STEER.lock() {
-        g.remove(conversation_id);
-    }
     if let Ok(mut g) = SILENCED.lock() {
         g.insert(conversation_id.to_string());
+    }
+}
+
+/// Save comments typed during the turn so Stop does not erase them.
+pub fn persist_user_steers(state: &crate::agent::models::AgentState, conversation_id: &str) {
+    let notes = take_user_steers(conversation_id);
+    if notes.is_empty() {
+        return;
+    }
+    let current = state
+        .current_conversation_id
+        .lock()
+        .ok()
+        .and_then(|g| g.clone());
+    let mut hist = if current.as_deref() == Some(conversation_id) {
+        state.history.lock().ok().map(|g| g.clone()).unwrap_or_default()
+    } else {
+        state
+            .conversations
+            .lock()
+            .ok()
+            .and_then(|map| {
+                map.values()
+                    .flatten()
+                    .find(|c| c.id == conversation_id)
+                    .map(|c| c.history.clone())
+            })
+            .unwrap_or_default()
+    };
+    for note in notes {
+        let text = note.trim();
+        if text.is_empty() {
+            continue;
+        }
+        if hist.iter().rev().take(6).any(|m| m.role == "user" && m.content.trim() == text) {
+            continue;
+        }
+        hist.push(crate::agent::models::ChatMessage {
+            role: "user".to_string(),
+            content: text.to_string(),
+            timestamp: crate::agent::commands::history::now_f64(),
+            stats: None,
+            model: None,
+            feedback: None,
+            hidden: false,
+        });
+    }
+    if current.as_deref() == Some(conversation_id) {
+        if let Ok(mut live) = state.history.lock() {
+            *live = hist.clone();
+        }
+    }
+    if let Ok(mut map) = state.conversations.lock() {
+        for list in map.values_mut() {
+            if let Some(conv) = list.iter_mut().find(|c| c.id == conversation_id) {
+                conv.history = hist;
+                break;
+            }
+        }
     }
 }
 

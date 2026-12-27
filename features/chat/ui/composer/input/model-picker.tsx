@@ -35,11 +35,6 @@ import {
 } from "@/components/ui/context";
 import { MentionPicker } from "../mentions";
 import { composerGhost, composerSpell, loadComposerPrompts, rememberComposerPrompt } from "@/lib/chat/composer-complete";
-import {
-    ComposerTasksStrip,
-    type ComposerTaskItem,
-} from "../activity";
-import { QueuedMessagesPanel, type QueuedMessage } from "../queue";
 import { ComposerAttachments, type ComposerAttachment } from "../attachments";
 import { composerAcceptAttribute, isAllowedComposerFile } from "../files";
 import { MediaLightbox } from "../../blocks/lightbox";

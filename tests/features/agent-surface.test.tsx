@@ -1,9 +1,9 @@
 import React from "react";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
-import { BrowseChatCard } from "@/features/chat/ui/blocks/browse-frame";
+import { MessageRenderer } from "@/features/chat/ui/md/renderer";
 
 class ResizeObserverStub {
     observe() {}
@@ -22,7 +22,7 @@ async function render(node: React.ReactNode): Promise<{ host: HTMLDivElement; ro
     return { host, root };
 }
 
-describe("browser cards the user can see", () => {
+describe("browse stays off the chat surface", () => {
     let root: Root | null = null;
     let host: HTMLDivElement | null = null;
 
@@ -33,36 +33,30 @@ describe("browser cards the user can see", () => {
         host = null;
     });
 
-    it("hides an old browser that has no picture", async () => {
+    it("does not show a live browser preview card", async () => {
         const view = await render(
-            <BrowseChatCard
-                url="https://useshape.org"
-                title="Shape"
-                status="stopped"
-                image=""
-                mediaId="missing-shot"
-                followLive={false}
+            <MessageRenderer
+                content={'<browse_session id="live" status="controlling" url="https://useshape.org" title="Shape">{"image":"data:image/png;base64,abc"}</browse_session>'}
+                skipSubagentSync
             />,
         );
         root = view.root;
         host = view.host;
-        expect(host.querySelector("[data-beam]")).toBeNull();
-        expect(host.textContent?.trim() ?? "").toBe("");
+        expect(host.querySelector("img")).toBeNull();
+        expect(host.textContent || "").not.toContain("useshape.org");
+        expect(host.innerHTML).not.toContain("browse_session");
     });
 
-    it("does not spin the gradient after the agent has left the page", async () => {
+    it("does not show a project svg that was only read", async () => {
         const view = await render(
-            <BrowseChatCard
-                url="https://useshape.org"
-                title="Shape"
-                status="stopped"
-                image="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
-                followLive={false}
+            <MessageRenderer
+                content={'<generated_image media_id="fav-1" name="favicon.svg"></generated_image>'}
+                skipSubagentSync
             />,
         );
         root = view.root;
         host = view.host;
-        expect(host.querySelector("img")).not.toBeNull();
-        expect(host.querySelector("[data-beam]")).toBeNull();
+        expect(host.querySelector("img")).toBeNull();
+        expect(host.innerHTML).not.toContain("favicon.svg");
     });
 });

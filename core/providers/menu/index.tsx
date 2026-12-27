@@ -20,13 +20,10 @@ async function toggleFullscreen() {
 }
 
 function resetLayout() {
-    window.dispatchEvent(new CustomEvent("shape-layout-toggle", { detail: { id: "primary-sidebar", value: true } }));
-    window.dispatchEvent(new CustomEvent("shape-layout-toggle", { detail: { id: "panel", value: true } }));
-    window.dispatchEvent(new CustomEvent("shape-layout-toggle", { detail: { id: "secondary-sidebar", value: false } }));
     window.dispatchEvent(new Event("shape-layout-reset"));
 }
 
-export function GlobalContextMenu({ children }: { children: React.ReactNode }) {
+export function GlobalContextMenu({ children, workspace = false }: { children: React.ReactNode; workspace?: boolean }) {
     const settings = useSettings();
     const showDevTools = settings.developer?.enableDevTools === true;
 
@@ -42,9 +39,11 @@ export function GlobalContextMenu({ children }: { children: React.ReactNode }) {
                 <ContextMenuItem onClick={() => void toggleFullscreen()}>
                     Toggle Fullscreen
                 </ContextMenuItem>
-                <ContextMenuItem onClick={resetLayout}>
-                    Reset Layout
-                </ContextMenuItem>
+                {workspace ? (
+                    <ContextMenuItem onClick={resetLayout}>
+                        Reset Layout
+                    </ContextMenuItem>
+                ) : null}
                 {showDevTools ? (
                     <>
                         <ContextMenuSeparator />

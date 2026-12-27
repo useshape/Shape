@@ -40,7 +40,6 @@ import { joinThoughtLines } from "@/lib/chat/thought-text";
 import { PluginLogo } from "@/components/ui/plugin-logo";
 import { ApprovalCard } from "./approval";
 import { humanizeToolName } from "@/lib/mcp/oauth";
-import { BrowseChatCard } from "./browse-frame";
 import { upsertSubagent } from "@/features/agent/subagents/store";
 import {
     DropdownMenu,
@@ -92,7 +91,10 @@ export function workflowIsVisible(blocks: Chunk[], isActive?: boolean): boolean 
 
 export function turnSummary(blocks: Chunk[], stats: ReturnType<typeof computeTurnStats>, isActive?: boolean, activityLabel?: string | null) {
     const status = [...blocks].reverse().find((b) => b.type === "status" && b.content?.trim());
-    if (status?.content?.trim()) return clipStatusText(status.content) || status.content.trim();
+    if (status?.content?.trim()) {
+        const accepted = clipStatusText(status.content);
+        if (accepted) return accepted;
+    }
     if (isActive && activityLabel?.trim() && !/^(working|thinking)$/i.test(activityLabel.trim())) {
         return clipStatusText(activityLabel) || activityLabel.trim();
     }

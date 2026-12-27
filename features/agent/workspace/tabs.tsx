@@ -131,7 +131,16 @@ function SortableWorkspaceTab({
                     style={style}
                     {...attributes}
                     {...listeners}
+                    aria-label={tab.title}
                     onClick={() => onSelect(tab.id)}
+                    onKeyDown={(event) => {
+                        if (event.target === event.currentTarget && event.key === "Enter") {
+                            event.preventDefault();
+                            onSelect(tab.id);
+                        } else {
+                            listeners?.onKeyDown?.(event);
+                        }
+                    }}
                     className={cn(
                         workbenchTabItemClass(isActive, isDragging, true),
                         "h-8 w-auto min-w-[72px] max-w-[200px] rounded-lg px-2.5",
@@ -168,7 +177,7 @@ function SortableWorkspaceTab({
                                 }}
                                 className={cn(
                                     "ml-0.5 flex size-5 shrink-0 items-center justify-center rounded-sm text-text-muted hover:bg-white/10 hover:text-text-primary",
-                                    isActive ? "opacity-100" : "opacity-0 group-hover:opacity-100",
+                                    isActive ? "opacity-100" : "opacity-0 group-hover:opacity-100 focus-visible:opacity-100",
                                 )}
                             >
                                 <Icon icon={CloseSmall} className="icon-sm" />

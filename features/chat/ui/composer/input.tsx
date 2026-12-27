@@ -3,6 +3,8 @@
 import { Plus, ChevronUp, Calendar, Chat, Check, ChevronDown, Palette, File, FileText, Eye, FileEdit, Shield, Image } from "@coolicons/react";
 
 import { insertComposerToken } from "@/lib/chat/composer-token";
+import { registerElementMention } from "@/lib/chat/element-mentions";
+import type { BrowserPickedElement } from "@/lib/backend/types";
 
 
 
@@ -37,11 +39,6 @@ import {
 import { providerIcon } from "@/lib/ui/provider-icon";
 import { MentionPicker } from "./mentions";
 import { composerGhost, composerSpell, loadComposerPrompts, rememberComposerPrompt } from "@/lib/chat/composer-complete";
-import {
-    ComposerTasksStrip,
-    type ComposerTaskItem,
-} from "./activity";
-import { QueuedMessagesPanel, type QueuedMessage } from "./queue";
 import { ComposerAttachments, type ComposerAttachment } from "./attachments";
 import { composerAcceptAttribute, isAllowedComposerFile } from "./files";
 import { MediaLightbox } from "../blocks/lightbox";
@@ -114,11 +111,6 @@ type ChatInputProps = {
     onRejectAllEdits?: () => void;
     onAcceptEdit?: (id: string) => void;
     onRejectEdit?: (id: string) => void;
-    taskItems?: ComposerTaskItem[];
-    queuedMessages?: QueuedMessage[];
-    onEditQueuedMessage?: (id: string) => void;
-    onRemoveQueuedMessage?: (id: string) => void;
-    onSendQueuedNow?: (id: string) => void;
     projectRuleFiles?: string[];
     onNewChat?: () => void;
     /** Tighter chrome for empty-chat centered layout */
@@ -128,6 +120,8 @@ type ChatInputProps = {
     talkMark?: { shape: "circle" | "square" | "triangle" | "cloud"; color: string } | null;
     /** Code mode with no folder: composer is a folder-open prompt. */
     folderLocked?: boolean;
+    threadReply?: boolean;
+    sendPending?: boolean;
 };
 
 export function ChatInput({
@@ -154,11 +148,6 @@ export function ChatInput({
     onRejectAllEdits,
     onAcceptEdit,
     onRejectEdit,
-    taskItems = [],
-    queuedMessages = [],
-    onEditQueuedMessage,
-    onRemoveQueuedMessage,
-    onSendQueuedNow,
     projectRuleFiles = [],
     onNewChat,
     variant = "default",
@@ -166,6 +155,8 @@ export function ChatInput({
     talkName = "Shape",
     talkMark = null,
     folderLocked = false,
+    threadReply = false,
+    sendPending = false,
     activityLabel = null,
     optimizingPrompt = false,
 }: Omit<ChatInputProps, "webSearch" | "setWebSearch" | "handleFileUpload"> & {
@@ -257,6 +248,18 @@ export function ChatInput({
             setCaret(next.caret);
         });
     }, [inputValue, onInputChange]);
+    React.useEffect(() => {
+        const onAttachElement = (event: Event) => {
+            const element = (event as CustomEvent<BrowserPickedElement>).detail;
+            const textarea = textareaRef.current;
+            if (!textarea || textarea.disabled || !element?.tag) return;
+            textarea.setSelectionRange(textarea.selectionEnd, textarea.selectionEnd);
+            insertToken(registerElementMention(element));
+        };
+        window.addEventListener("shape-chat-attach-element", onAttachElement);
+        return () => window.removeEventListener("shape-chat-attach-element", onAttachElement);
+    }, [insertToken]);
+
     const insertMention = (token: string) => insertToken(token, "@");
     const insertSlash = (token: string) => insertToken(token, "/");
     const appendToken = (token: string) => insertToken(token);
@@ -348,6 +351,7 @@ export function ChatInput({
 
     // Files stay files. Huge text, terminal copies, and editor selections become attachments.
     const handlePaste = React.useCallback((e: React.ClipboardEvent) => {
+        if (threadReply) return;
         const items = e.clipboardData?.items;
         if (!items) return;
 
@@ -393,7 +397,7 @@ export function ChatInput({
             e.preventDefault();
             addUploadedFiles([pastedTextFile(text)]);
         }
-    }, [addUploadedFiles]);
+    }, [addUploadedFiles, threadReply]);
 
     const [dragOver, setDragOver] = React.useState(false);
     const dragDepth = React.useRef(0);
@@ -586,12 +590,10 @@ export function ChatInput({
         };
     }, []);
 
-    const hasQueue = queuedMessages.length > 0 && Boolean(onEditQueuedMessage && onRemoveQueuedMessage);
-    const hasTasks = taskItems.length > 0;
-
     const sendDisabled =
         needsSignIn ||
         folderLocked ||
+        sendPending ||
         uploadedFiles.some((a) => a.status === "processing") ||
         (!isLoading && !inputValue.trim() && uploadedFiles.length === 0);
 
@@ -638,17 +640,13 @@ export function ChatInput({
             onRejectAllEdits={onRejectAllEdits}
             onAcceptEdit={onAcceptEdit}
             onRejectEdit={onRejectEdit}
-            taskItems={taskItems}
-            queuedMessages={queuedMessages}
-            onEditQueuedMessage={onEditQueuedMessage}
-            onRemoveQueuedMessage={onRemoveQueuedMessage}
-            onSendQueuedNow={onSendQueuedNow}
             projectRuleFiles={projectRuleFiles}
             variant={variant}
             talkSurface={talkSurface}
             talkName={talkName}
             talkMark={talkMark}
             folderLocked={folderLocked}
+            threadReply={threadReply}
             settings={settings}
             shapeAuth={shapeAuth}
             catalogState={catalogState}
@@ -696,8 +694,6 @@ export function ChatInput({
             acceptString={acceptString}
             mediaViewer={mediaViewer}
             setMediaViewer={setMediaViewer}
-            hasQueue={hasQueue}
-            hasTasks={hasTasks}
             sendDisabled={sendDisabled}
             openFolder={openFolder}
             runMode={runMode}

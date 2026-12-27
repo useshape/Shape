@@ -340,6 +340,8 @@ async fn send_one(
         None,
         None,
         None, // response_detail
+        None, // swarm_mode
+        None, // mega_cook
         None, // conversation_id
         app.state::<AgentState>(),
         app.state::<AppState>(),

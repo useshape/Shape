@@ -4,6 +4,7 @@ import { Copy } from "@coolicons/react";
 
 import { Icon } from "@/components/ui/icon";
 import { Button } from "@/components/ui/button";
+import { Tooltip } from "@/components/ui/tooltip";
 import { useEditorView } from "@/core/providers/editor";
 import { useProjectState } from "@/lib/backend";
 import { Breadcrumbs } from "@/features/editor/ui/main/ui/breadcrumb";
@@ -24,18 +25,20 @@ export function FileBar({ path }: { path: string }) {
                 className="h-7 min-w-0 flex-1 !pt-0"
             />
             <div className="flex shrink-0 items-center gap-1">
-                <Button
-                    type="button"
-                    variant="ghost"
-                    size="xs"
-                    className="h-6 px-1.5 text-text-muted"
-                    aria-label="Copy path"
-                    onClick={() => {
-                        void navigator.clipboard.writeText(path);
-                    }}
-                >
-                    <Icon icon={Copy} />
-                </Button>
+                <Tooltip content="Copy path">
+                    <Button
+                        type="button"
+                        variant="ghost"
+                        size="xs"
+                        className="h-6 px-1.5 text-text-muted"
+                        aria-label="Copy path"
+                        onClick={() => {
+                            void navigator.clipboard.writeText(path);
+                        }}
+                    >
+                        <Icon icon={Copy} />
+                    </Button>
+                </Tooltip>
                 {markdown ? (
                     <Button
                         type="button"

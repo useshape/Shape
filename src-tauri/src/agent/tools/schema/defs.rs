@@ -587,7 +587,7 @@ pub(super) fn spawn_subagent() -> Value {
 pub(super) fn message_subagent() -> Value {
     tool(
         "message_subagent",
-        "Send a follow-up to a thread you already started. It keeps its own history and sees the note on its next step. Do not spawn a second thread for the same work.",
+        "Send a follow-up to a helper in this chat network, including a sibling helper. It keeps its own history and sees the note on its next step. Do not spawn a second thread for the same work.",
         json!({
             "type": "object",
             "properties": {
@@ -595,6 +595,20 @@ pub(super) fn message_subagent() -> Value {
                 "text": {"type": "string", "description": "Instruction or question for that thread."}
             },
             "required": ["id", "text"],
+            "additionalProperties": false
+        }),
+    )
+}
+
+pub(super) fn list_subagents() -> Value {
+    tool(
+        "list_subagents",
+        "List helpers in this chat network, including what they are doing. Pass id to inspect one helper. Use this instead of guessing or polling with wait.",
+        json!({
+            "type": "object",
+            "properties": {
+                "id": {"type": "string", "description": "Optional thread id. Omit to list every helper in this chat."}
+            },
             "additionalProperties": false
         }),
     )
@@ -630,7 +644,7 @@ pub(super) fn report_progress() -> Value {
 pub(super) fn update_todos() -> Value {
     tool(
         "update_todos",
-        "When the user asks for a checklist or to track steps, call this, even for a short list. Skip it only when they did not ask and the job is a single edit. Send the full list on every call, one in_progress. Every item needs a short label, a one-sentence detail of what done looks like, and a rough estimate (for example 10m, 45m, 2h).",
+        "Keep a task list for any job that is more than a single small edit, even if the user did not ask for a checklist. Call this before the work starts, then again when a step finishes or the active step changes. Skip it only for a one-line change or a short question. Send the full list on every call, one in_progress. Every item needs a short label, a one-sentence detail of what done looks like, and a rough estimate (for example 10m, 45m, 2h).",
         json!({
             "type": "object",
             "properties": {
@@ -703,39 +717,6 @@ pub(super) fn read_chat() -> Value {
                 "max_messages": {"type": "integer", "description": "How many recent messages to include (default 40, max 80)."}
             },
             "required": ["conversation_id"],
-            "additionalProperties": false
-        }),
-    )
-}
-
-pub(super) fn render_design_previews() -> Value {
-    tool(
-        "render_design_previews",
-        "Visual mode only. Show 1–3 style variants of ONE component in chat (e.g. three buttons, or three dropdowns — never mix types), then WAIT for the user to pick one (or @mention it). Call ONLY when they explicitly ask to see options, mock a component, or generate a small design-system of a single control before you add it. Do NOT call for routine 'build/add this'. Never full pages. Prefer jsx with function App(). Match the project's UI kit; otherwise Radix + Tailwind. No remote images. After this tool returns the chosen id, implement that variant.",
-        json!({
-            "type": "object",
-            "properties": {
-                "concepts": {
-                    "type": "array",
-                    "minItems": 1,
-                    "maxItems": 3,
-                    "items": {
-                        "type": "object",
-                        "properties": {
-                            "id": {"type": "string"},
-                            "name": {"type": "string", "description": "Short label shown on the card (e.g. Soft, Solid)."},
-                            "style": {"type": "string", "description": "One-line difference vs the other variants."},
-                            "jsx": {"type": "string", "description": "React source defining App (function App() { return (...); }). No export/import. Tailwind className only. One component, not a page."},
-                            "html": {"type": "string", "description": "Legacy fallback: raw body HTML only (prefer jsx)."},
-                            "width": {"type": "integer", "description": "Logical viewport width (default 640)."},
-                            "height": {"type": "integer", "description": "Preview frame height (default 360)."}
-                        },
-                        "required": ["id", "name", "style"],
-                        "additionalProperties": false
-                    }
-                }
-            },
-            "required": ["concepts"],
             "additionalProperties": false
         }),
     )
@@ -820,11 +801,12 @@ pub(super) fn plugin_connect() -> Value {
 pub(super) fn generate_svg() -> Value {
     tool(
         "generate_svg",
-        "Generate a vector SVG via the svg tool (not a chat model). Use for icons, logos, illustrations, charts, and graphs. Preview appears in chat at the tool call. Asking to generate an SVG is not a request to write a project file. If this tool errors as not configured or unavailable, tell the user generation is unavailable; do not retry generate_image; do not write an SVG with create_file or edit.",
+        "Generate a vector SVG via the svg tool (not a chat model). Use for icons, logos, illustrations, charts, and graphs. The chat stays hidden unless show is true. Set show true only when the user should see the graphic. Asking to generate an SVG is not a request to write a project file. If this tool errors as not configured or unavailable, tell the user generation is unavailable; do not retry generate_image; do not write an SVG with create_file or edit.",
         json!({
             "type": "object",
             "properties": {
-                "prompt": {"type": "string", "description": "What to draw. Be specific about style, colors, and use (icon, logo, illustration)."}
+                "prompt": {"type": "string", "description": "What to draw. Be specific about style, colors, and use (icon, logo, illustration)."},
+                "show": {"type": "boolean", "description": "True only when the user should see this SVG in chat. Default false."}
             },
             "required": ["prompt"],
             "additionalProperties": false

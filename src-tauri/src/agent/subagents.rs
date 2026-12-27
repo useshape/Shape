@@ -24,7 +24,42 @@ use crate::commands::pty::PtyState;
 use crate::core::workspace_trust::WorkspaceTrustState;
 
 const MAX_SUBAGENTS: usize = 4;
+const SWARM_SUBAGENTS: usize = 16;
 const DEFAULT_SUBAGENT_MODEL: &str = crate::agent::model_router::MODEL_FAST;
+static SWARM: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn set_swarm_mode(enabled: bool) {
+    SWARM.store(enabled, Ordering::SeqCst);
+}
+
+pub fn swarm_mode() -> bool {
+    SWARM.load(Ordering::SeqCst)
+}
+
+/// Greetings, thanks, and other short messages stay in this chat even in swarm mode.
+pub fn tiny_or_simple_request(user: &str) -> bool {
+    let t = user.trim();
+    if t.is_empty() {
+        return true;
+    }
+    let lower = t.to_ascii_lowercase();
+    if matches!(
+        lower.as_str(),
+        "hi" | "hello" | "hey" | "yo" | "thanks" | "thank you" | "ok" | "okay" | "yes" | "no" | "sure"
+    ) {
+        return true;
+    }
+    let words = t.split_whitespace().count();
+    words <= 4 && t.len() <= 48 && !t.contains('\n')
+}
+
+pub fn max_subagents() -> usize {
+    if swarm_mode() {
+        SWARM_SUBAGENTS
+    } else {
+        MAX_SUBAGENTS
+    }
+}
 
 fn is_auto_model(id: &str) -> bool {
     let t = id.trim();
@@ -122,9 +157,14 @@ pub fn policy_line(state: &AgentState) -> String {
         .map(|g| g.clone())
         .unwrap_or_else(|| DEFAULT_SUBAGENT_MODEL.to_string());
     format!(
-        "Thread models allowed: {}. Default: {}. Do not pass any other model to spawn_subagent — disallowed ids are ignored and never inherit the parent chat model.",
+        "Thread models allowed: {}. Default: {}. Do not pass any other model to spawn_subagent — disallowed ids are ignored and never inherit the parent chat model.{}",
         allowed.join(", "),
-        default
+        default,
+        if swarm_mode() {
+            " Swarm mode is on. Unless this is a tiny request or a simple message, delegate independent parts to helpers. A small project may only need a few. A larger project can use more. Keep working yourself, and coordinate them with list_subagents, message_subagent, and stop_subagent."
+        } else {
+            ""
+        }
     )
 }
 
@@ -232,9 +272,10 @@ impl Drop for SlotGuard {
 pub fn try_reserve_slot() -> Result<SlotGuard, String> {
     let mut current = RUNNING.load(Ordering::SeqCst);
     loop {
-        if current >= MAX_SUBAGENTS {
+        let cap = max_subagents();
+        if current >= cap {
             return Err(format!(
-                "At most {MAX_SUBAGENTS} threads can run at once. Wait for one to finish or keep working yourself."
+                "At most {cap} threads can run at once. Wait for one to finish or keep working yourself."
             ));
         }
         match RUNNING.compare_exchange(current, current + 1, Ordering::SeqCst, Ordering::SeqCst) {
@@ -278,10 +319,10 @@ pub fn requested_spawn_budget(user: &str) -> usize {
             .next()
             .unwrap_or("");
         if let Some(n) = word_number(last) {
-            return n.clamp(1, MAX_SUBAGENTS);
+            return n.clamp(1, max_subagents());
         }
     }
-    MAX_SUBAGENTS
+    max_subagents()
 }
 
 /// Reserve one spawn for this turn. Refuses once the request's budget is used.
@@ -289,7 +330,7 @@ pub fn claim_turn_spawn(turn_id: &str, budget: usize) -> Result<(), String> {
     if turn_id.is_empty() {
         return Ok(());
     }
-    let budget = budget.clamp(1, MAX_SUBAGENTS);
+    let budget = budget.clamp(1, max_subagents());
     let mut map = TURN_SPAWNS
         .lock()
         .map_err(|_| "Could not track threads for this turn.".to_string())?;
@@ -322,9 +363,10 @@ pub fn clear_turn_spawns(turn_id: &str) {
 }
 
 pub fn can_spawn() -> Result<(), String> {
-    if RUNNING.load(Ordering::SeqCst) >= MAX_SUBAGENTS {
+    let cap = max_subagents();
+    if RUNNING.load(Ordering::SeqCst) >= cap {
         Err(format!(
-            "At most {MAX_SUBAGENTS} threads can run at once. Wait for one to finish or keep working yourself."
+            "At most {cap} threads can run at once. Wait for one to finish or keep working yourself."
         ))
     } else {
         Ok(())
@@ -348,6 +390,83 @@ pub fn has_children(parent_id: &str) -> bool {
         .ok()
         .map(|g| g.values().any(|t| t.parent == parent_id))
         .unwrap_or(false)
+}
+
+/// The parent chat that owns this helper network.
+pub fn network_root(state: &AgentState, project_path: &str, id: &str) -> String {
+    if !is_thread_id(id) {
+        return id.to_string();
+    }
+    if let Some(parent) = LIVE.lock().ok().and_then(|g| g.get(id).map(|t| t.parent.clone())) {
+        if !parent.is_empty() {
+            return network_root(state, project_path, &parent);
+        }
+    }
+    if let Some((_, conv)) = history::find_conversation_by_id(id, Some(project_path)) {
+        if let Some(parent) = conv.parent_id.filter(|p| !p.is_empty()) {
+            return network_root(state, project_path, &parent);
+        }
+    }
+    let _ = state;
+    id.to_string()
+}
+
+pub fn same_network(state: &AgentState, project_path: &str, a: &str, b: &str) -> bool {
+    network_root(state, project_path, a) == network_root(state, project_path, b)
+}
+
+pub fn network_snapshot(
+    state: &AgentState,
+    project_path: &str,
+    root: &str,
+    focus: Option<&str>,
+) -> String {
+    history::hydrate_project_conversations(state, project_path);
+    let convs = state
+        .conversations
+        .lock()
+        .ok()
+        .and_then(|map| map.get(project_path).cloned())
+        .unwrap_or_else(|| history::load_conversations(project_path));
+    let mut lines = Vec::new();
+    for conv in convs.iter().filter(|c| c.kind == "thread") {
+        let parent = conv.parent_id.as_deref().unwrap_or("");
+        if parent != root && network_root(state, project_path, &conv.id) != root {
+            continue;
+        }
+        if let Some(id) = focus {
+            if conv.id != id {
+                continue;
+            }
+        }
+        let live = thread_is_live(&conv.id);
+        let status = if live { "running" } else { "idle" };
+        let last = conv
+            .history
+            .iter()
+            .rev()
+            .find(|m| m.role == "assistant")
+            .map(|m| m.content.as_str())
+            .unwrap_or("");
+        let excerpt: String = last.chars().rev().take(if focus.is_some() { 1200 } else { 240 }).collect::<String>().chars().rev().collect();
+        lines.push(format!(
+            "{} | {} | {} | {}\n{}",
+            conv.id,
+            conv.title,
+            status,
+            parent,
+            excerpt.trim()
+        ));
+    }
+    if lines.is_empty() {
+        if focus.is_some() {
+            "No helper with that id is in this chat.".to_string()
+        } else {
+            "No helpers in this chat.".to_string()
+        }
+    } else {
+        lines.join("\n\n")
+    }
 }
 
 pub fn cancel_thread(id: &str) -> bool {
@@ -424,6 +543,16 @@ fn user_message(content: &str) -> ChatMessage {
         model: None,
         feedback: None,
         hidden: false,
+    }
+}
+
+fn parent_thread_update(status: &str, body: &str) -> String {
+    if status == "cancelled" {
+        format!(
+            "{body}\n\nThe user stopped this helper. Decide whether the original request still needs this work. If it does, start the helper again. If the user stopped it because the task should end, stop and say so."
+        )
+    } else {
+        body.to_string()
     }
 }
 
@@ -636,13 +765,11 @@ pub fn spawn(
                 status,
             );
         }
-        if status != "cancelled" {
-            crate::agent::parent_resume::notify_parent_finished(
-                &app,
-                parent_for_task.as_deref(),
-                clipped,
-            );
-        }
+        crate::agent::parent_resume::notify_parent_finished(
+            &app,
+            parent_for_task.as_deref(),
+            parent_thread_update(status, &clipped),
+        );
         unregister_live(&spawn_id);
     });
 
@@ -725,14 +852,23 @@ async fn run_thread_inner(
     if talk && ask_like {
         tools = schema::apply_talk_tools(tools);
     }
+    schema::include_helper_network(&mut tools);
     if spawn_depth(Some(&id)) >= 2 || is_thread_id(&parent_id) {
         schema::strip_spawn_subagent(&mut tools);
     }
     let parent_policy = agent_state.turn_policy_for(Some(&parent_id));
+    if parent_policy.mega_cook {
+        schema::include_check_done(&mut tools);
+    }
     schema::strip_disabled_tools(&mut tools, &parent_policy.disabled_tools);
 
+    let cook = if parent_policy.mega_cook {
+        "\n\nMega cook is on. Keep checking your task against the evidence. Do not report done until the assigned work is actually checked."
+    } else {
+        ""
+    };
     let system = format!(
-        "{}\n\n{}\n\n{}\n\nYou are named \"{title}\" (id {id}).",
+        "{}\n\n{}\n\n{}\n\nYou are named \"{title}\" (id {id}).{cook}",
         prompts::SUBAGENT_MD.trim(),
         prompts::family_prompt(family).trim(),
         prompts::response_detail_instruction(parent_policy.response_detail),
@@ -964,11 +1100,14 @@ pub fn resume_finished_thread(
                 "content": transcript,
             }),
         );
-        if !parent_owned.is_empty() && status != "cancelled" {
+        if !parent_owned.is_empty() {
             crate::agent::parent_resume::notify_parent_finished(
                 &app,
                 Some(parent_owned.as_str()),
-                format!("Thread \"{title_owned}\" ({id_owned}) {status}.\n\n{transcript}"),
+                parent_thread_update(
+                    status,
+                    &format!("Thread \"{title_owned}\" ({id_owned}) {status}.\n\n{transcript}"),
+                ),
             );
         }
         unregister_live(&id_owned);
@@ -1103,9 +1242,29 @@ mod tests {
     }
 
     #[test]
+    fn tiny_requests_stay_out_of_swarm() {
+        assert!(tiny_or_simple_request("hi"));
+        assert!(tiny_or_simple_request("thanks"));
+        assert!(tiny_or_simple_request("what is this?"));
+        assert!(!tiny_or_simple_request("Audit the app and website for regressions"));
+        assert!(!tiny_or_simple_request("fix the login bug in the settings page"));
+    }
+
+    #[test]
+    fn swarm_raises_the_helper_cap_without_forcing_a_count() {
+        set_swarm_mode(false);
+        assert_eq!(max_subagents(), 4);
+        set_swarm_mode(true);
+        assert_eq!(max_subagents(), 16);
+        set_swarm_mode(false);
+        assert!(tiny_or_simple_request("hi"));
+        assert!(!tiny_or_simple_request("improve this project, add a frontend marketing page"));
+    }
+
+    #[test]
     fn independent_work_can_fan_out_but_explicit_counts_are_respected() {
-        assert_eq!(requested_spawn_budget("Audit the app and website"), MAX_SUBAGENTS);
-        assert_eq!(requested_spawn_budget("swarm with 30 subagents"), MAX_SUBAGENTS);
+        assert_eq!(requested_spawn_budget("Audit the app and website"), max_subagents());
+        assert_eq!(requested_spawn_budget("swarm with 30 subagents"), max_subagents());
         assert_eq!(requested_spawn_budget("use a subagent to audit the repo"), 1);
         assert_eq!(requested_spawn_budget("make a thread that writes a fable"), 1);
         assert_eq!(requested_spawn_budget("spawn 3 threads to review this"), 3);
@@ -1190,6 +1349,50 @@ mod tests {
         let (result, _) = tokio::join!(timeout(Duration::from_secs(1), wait_for_update("join-test", &next)), release);
         result.unwrap();
         assert!(!needs_attention("join-test"));
+    }
+
+    #[test]
+    fn finishing_a_worker_during_parallel_streams_keeps_parent_state_isolated() {
+        let state = AgentState::new();
+        let alpha = "parallel-worker-alpha";
+        let beta = "parallel-worker-beta";
+        let alpha_worker = "thread-parallel-worker-alpha";
+        let beta_worker = "thread-parallel-worker-beta";
+        let beta_cancel = CancellationToken::new();
+
+        assert!(state.try_begin_in_flight("parallel-alpha-turn".into(), Some(alpha.into())));
+        assert!(state.try_begin_in_flight("parallel-beta-turn".into(), Some(beta.into())));
+        register_live(alpha_worker, alpha, CancellationToken::new());
+        register_live(beta_worker, beta, beta_cancel.clone());
+
+        state.append_in_flight("alpha response", None, None, Some(alpha));
+        state.append_in_flight("beta response", None, None, Some(beta));
+        unregister_live(alpha_worker);
+        let parents_after_completion = (has_children(alpha), has_children(beta));
+        let beta_was_cancelled = beta_cancel.is_cancelled();
+        let mut transcripts = Vec::new();
+        for parent in [beta, alpha, beta] {
+            *state.current_conversation_id.lock().unwrap() = Some(parent.into());
+            let messages = state.history_for_persistence().unwrap();
+            transcripts.push(
+                messages
+                    .into_iter()
+                    .map(|message| message.content)
+                    .collect::<Vec<_>>(),
+            );
+        }
+        unregister_live(beta_worker);
+
+        assert_eq!(parents_after_completion, (false, true));
+        assert!(!beta_was_cancelled);
+        assert_eq!(
+            transcripts,
+            vec![
+                vec!["beta response"],
+                vec!["alpha response"],
+                vec!["beta response"],
+            ],
+        );
     }
 
     #[test]

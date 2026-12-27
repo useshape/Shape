@@ -1,6 +1,6 @@
 //! In-app browser control. Launches a headless Chromium the user never sees as a
-//! desktop window. Shape shows the screenshot and cursor in chat and in the
-//! Browser tab. This does not drive the rest of the desktop.
+//! desktop window. The agent drives the page with tool calls. This does not
+//! drive the rest of the desktop.
 
 #![allow(dead_code, unused_imports)]
 

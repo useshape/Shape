@@ -1,16 +1,12 @@
 "use client";
 
-import { Camera, Code, CloseSmall, MoreHorizontal, Terminal } from "@coolicons/react";
-
-
-
+import { Camera, Code, CloseSmall, File, Terminal } from "@coolicons/react";
 
 import React from "react";
 import { type IconGlyph, Icon } from "@/components/ui/icon";
-
-
 import { cn } from "@/lib/utils";
 import { Tooltip } from "@/components/ui/tooltip";
+import { LightboxOrigin, MediaLightbox, useLightboxHandle } from "../blocks/lightbox";
 import { fileExtension, isAudioFile, isImageFile, zipAttachError } from "./files";
 
 export type AttachmentKind = "image" | "audio" | "file" | "terminal" | "code";
@@ -188,27 +184,16 @@ function useObjectUrl(file: File | null, dataUrl?: string): string | null {
     return url;
 }
 
-const KIND_ICON: Record<Exclude<AttachmentKind, "file">, IconGlyph> = {
+const KIND_ICON: Record<AttachmentKind, IconGlyph> = {
     image: Camera,
-    audio: MoreHorizontal,
+    audio: File,
     terminal: Terminal,
     code: Code,
+    file: File,
 };
 
-function FileSkeletonIcon() {
-    return (
-        <span className="flex w-5 shrink-0 flex-col justify-center gap-[3px]" aria-hidden>
-            <span className="h-px w-full rounded-full bg-text-muted/70" />
-            <span className="h-px w-4/5 rounded-full bg-text-muted/45" />
-            <span className="h-px w-3/5 rounded-full bg-text-muted/30" />
-        </span>
-    );
-}
-
 function KindIcon({ kind }: { kind: AttachmentKind; name: string }) {
-    if (kind === "file") return <FileSkeletonIcon />;
-    const Glyph = KIND_ICON[kind];
-    return <Icon icon={Glyph} className="text-text-muted" />;
+    return <Icon icon={KIND_ICON[kind]} className="text-text-muted" />;
 }
 
 function RemoveButton({ name, onRemove }: { name: string; onRemove: () => void }) {
@@ -218,25 +203,27 @@ function RemoveButton({ name, onRemove }: { name: string; onRemove: () => void }
                 type="button"
                 aria-label={`Remove ${name}`}
                 onClick={onRemove}
-                className="absolute -right-1.5 -top-1.5 z-10 flex size-5 items-center justify-center rounded-full bg-surface-1 text-text-secondary opacity-0 shadow-sm hover:text-text-primary group-hover:opacity-100"
+                className="absolute -right-1.5 -top-1.5 z-10 flex size-9 items-center justify-center rounded-full bg-surface-4 border border-border-subtle text-text-secondary opacity-0 shadow-sm hover:text-text-primary group-hover:opacity-100"
             >
-                <Icon icon={CloseSmall} />
+                <Icon icon={CloseSmall} className="size-7" />
             </button>
         </Tooltip>
     );
 }
 
 const TILE =
-    "relative flex size-24 shrink-0 flex-col overflow-hidden rounded-2xl bg-surface-3 text-text-primary";
+    "relative flex size-24 shrink-0 flex-col overflow-hidden squircle-2xl bg-white/5 text-text-primary";
 
 /** Composer tile: square preview, filename along the bottom. */
 export function ComposerFileTile({
     kind,
     name,
     src,
-    peaks,
     busy,
     failed,
+    lightbox,
+    itemId,
+    onOpen,
 }: {
     kind: AttachmentKind;
     name: string;
@@ -245,22 +232,51 @@ export function ComposerFileTile({
     peaks?: number[];
     busy?: boolean;
     failed?: boolean;
+    lightbox?: ReturnType<typeof useLightboxHandle>;
+    itemId?: string;
+    onOpen?: () => void;
 }) {
     if (!busy && !failed && kind === "image" && src) {
-        return (
+        const preview = (
             // eslint-disable-next-line @next/next/no-img-element
-            <img src={src} alt="" className="size-24 rounded-2xl object-cover" />
+            <img src={src} alt="" className="size-24 squircle-2xl object-cover" />
+        );
+        if (lightbox && itemId) {
+            return (
+                <LightboxOrigin
+                    handle={lightbox}
+                    itemId={itemId}
+                    onClick={onOpen}
+                    className="block size-24 cursor-zoom-in overflow-hidden squircle-2xl p-0"
+                >
+                    {(imageRef) => (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img
+                            ref={imageRef}
+                            src={src}
+                            alt=""
+                            className="size-24 squircle-2xl object-cover"
+                        />
+                    )}
+                </LightboxOrigin>
+            );
+        }
+        return (
+            <span className="block size-24 overflow-hidden rounded-2xl" aria-label={name}>
+                {preview}
+            </span>
         );
     }
     return (
         <div className={cn(TILE, failed && "text-error")} title={name}>
-            <div className="flex min-h-0 flex-1 items-center justify-center px-2 pt-2">
+            <div className={cn(
+                "flex min-h-0 flex-1 px-2",
+                busy ? "items-center justify-center" : "items-end justify-start pb-1",
+            )}>
                 {busy ? (
                     <span className="size-5 shrink-0 animate-spin rounded-full border-2 border-current border-t-transparent" />
-                ) : kind === "audio" ? (
-                    <Waveform peaks={peaks ?? []} />
                 ) : (
-                    <KindIcon kind={kind === "image" ? "file" : kind} name={name} />
+                    <KindIcon kind={kind} name={name} />
                 )}
             </div>
             <span className="truncate px-2 pb-2 text-xs text-text-secondary">
@@ -285,9 +301,13 @@ export function MessageAttachmentPill({ name }: { kind?: AttachmentKind; name: s
 function AttachmentPill({
     attachment,
     onRemove,
+    lightbox,
+    onOpen,
 }: {
     attachment: ComposerAttachment;
     onRemove: () => void;
+    lightbox: ReturnType<typeof useLightboxHandle>;
+    onOpen: () => void;
 }) {
     const preview = useObjectUrl(
         attachment.kind === "image" ? attachment.file : null,
@@ -296,7 +316,7 @@ function AttachmentPill({
     const busy = attachment.status === "processing";
     const failed = attachment.status === "error";
     return (
-        <div className="group relative shrink-0">
+        <div className="group relative shrink-0 pb-4">
             <ComposerFileTile
                 kind={attachment.kind}
                 name={attachment.name}
@@ -305,6 +325,9 @@ function AttachmentPill({
                 peaks={attachment.peaks}
                 busy={busy}
                 failed={failed}
+                lightbox={lightbox}
+                itemId={preview ?? attachment.id}
+                onOpen={onOpen}
             />
             <RemoveButton name={attachment.name} onRemove={onRemove} />
         </div>
@@ -318,17 +341,38 @@ export function ComposerAttachments({
     attachments: ComposerAttachment[];
     onRemove: (id: string) => void;
 }) {
+    const lightbox = useLightboxHandle();
+    const [open, setOpen] = React.useState(false);
+    const images = attachments.flatMap((att) => {
+        if (att.kind !== "image" || att.status !== "ready") return [];
+        const src = att.dataUrl;
+        return src ? [{ src, title: att.name }] : [];
+    });
+
     if (attachments.length === 0) return null;
 
     return (
-        <div className="flex flex-wrap gap-2 overflow-visible px-3 pt-3">
-            {attachments.map((att) => (
-                <AttachmentPill
-                    key={att.id}
-                    attachment={att}
-                    onRemove={() => onRemove(att.id)}
+        <>
+            <div className="flex flex-wrap gap-2 overflow-visible px-3 pt-3">
+                {attachments.map((att) => (
+                    <AttachmentPill
+                        key={att.id}
+                        attachment={att}
+                        onRemove={() => onRemove(att.id)}
+                        lightbox={lightbox}
+                        onOpen={() => setOpen(true)}
+                    />
+                ))}
+            </div>
+            {images.length > 0 ? (
+                <MediaLightbox
+                    handle={lightbox}
+                    open={open}
+                    onOpen={() => setOpen(true)}
+                    onClose={() => setOpen(false)}
+                    images={images}
                 />
-            ))}
-        </div>
+            ) : null}
+        </>
     );
 }

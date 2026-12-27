@@ -112,6 +112,10 @@ export interface ShapeSettings {
         subagentModels: string[];
         /** Used when spawn_subagent omits model or the requested id is not allowed. */
         subagentDefaultModel: string;
+        /** Launch many helpers for any request that is not tiny or a simple message. Off by default. */
+        swarmMode: boolean;
+        /** Sanity check the agent during the turn and keep it working until the request is checked. Off by default. */
+        megaCook: boolean;
         /** @deprecated Folded into customRules on load. Kept for storage compat. */
         customSystemPrompt: string;
         customRules: string;
@@ -324,6 +328,8 @@ export const DEFAULT_SETTINGS: ShapeSettings = {
         defaultModel: "auto",
         subagentModels: ["auto"],
         subagentDefaultModel: "auto",
+        swarmMode: false,
+        megaCook: false,
         customSystemPrompt: "",
         customRules: "",
         mcpServers: [],
@@ -497,6 +503,8 @@ function mergeAiSettings(
         patch?.subagentDefaultModel
         ?? base?.subagentDefaultModel
         ?? DEFAULT_SETTINGS.ai.subagentDefaultModel;
+    merged.swarmMode = patch?.swarmMode ?? base?.swarmMode ?? DEFAULT_SETTINGS.ai.swarmMode;
+    merged.megaCook = patch?.megaCook ?? base?.megaCook ?? DEFAULT_SETTINGS.ai.megaCook;
     // Legacy "System Instructions" fold into Rules — one concept for user guidance.
     const legacy = merged.customSystemPrompt?.trim();
     if (legacy) {
@@ -733,6 +741,8 @@ export async function initSettings(): Promise<void> {
         commands.updateTurnPolicy({
             resumeExistingTurn: currentSettings.ai.resumeExistingTurn,
             responseDetail: currentSettings.ai.responseDetail,
+            swarmMode: currentSettings.ai.swarmMode,
+            megaCook: currentSettings.ai.megaCook,
         }).catch(() => {
             /* desktop bridge may not be ready yet */
         });

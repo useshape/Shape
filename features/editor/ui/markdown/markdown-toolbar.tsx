@@ -215,31 +215,37 @@ export function MarkdownToolbar({
 
             <div className="w-px h-5 bg-border-subtle mx-0.5" />
 
-            <Button type="button" variant="ghost" size="icon" className="h-8 w-8" title="Bold" onClick={() => onFormat("bold")}>
-                <Icon icon={Bold} />
-            </Button>
-            <Button type="button" variant="ghost" size="icon" className="h-8 w-8" title="Italic" onClick={() => onFormat("italic")}>
-                <Icon icon={Italic} />
-            </Button>
-            <Button type="button" variant="ghost" size="icon" className="h-8 w-8" title="Strikethrough" onClick={() => onFormat("strike")}>
-                <Icon icon={Strikethrough} />
-            </Button>
-            <Button type="button" variant="ghost" size="icon" className="h-8 w-8" title="Inline code" onClick={() => onFormat("code")}>
-                <Icon icon={Code} />
-            </Button>
+            {([
+                ["Bold", Bold, "bold"],
+                ["Italic", Italic, "italic"],
+                ["Strikethrough", Strikethrough, "strike"],
+                ["Inline code", Code, "code"],
+            ] as const).map(([label, icon, format]) => (
+                <Tooltip key={format} content={label}>
+                    <Button type="button" variant="ghost" size="icon" className="h-8 w-8" aria-label={label} onClick={() => onFormat(format)}>
+                        <Icon icon={icon} />
+                    </Button>
+                </Tooltip>
+            ))}
 
             <div className="w-px h-5 bg-border-subtle mx-0.5" />
 
-            <Button type="button" variant="ghost" size="icon" className="h-8 w-8" title="Bullet list" onClick={() => onList(false)}>
-                <Icon icon={ListCheck} />
-            </Button>
-            <Button type="button" variant="ghost" size="icon" className="h-8 w-8" title="Numbered list" onClick={() => onList(true)}>
-                <Icon icon={ListOrdered} />
-            </Button>
+            <Tooltip content="Bulleted list">
+                <Button type="button" variant="ghost" size="icon" className="h-8 w-8" aria-label="Bulleted list" onClick={() => onList(false)}>
+                    <Icon icon={ListCheck} />
+                </Button>
+            </Tooltip>
+            <Tooltip content="Numbered list">
+                <Button type="button" variant="ghost" size="icon" className="h-8 w-8" aria-label="Numbered list" onClick={() => onList(true)}>
+                    <Icon icon={ListOrdered} />
+                </Button>
+            </Tooltip>
 
-            <Button type="button" variant="ghost" size="icon" className="h-8 w-8 ml-0.5" title="Close" onClick={onClose}>
-                <Icon icon={CloseSmall} />
-            </Button>
+            <Tooltip content="Close formatting toolbar">
+                <Button type="button" variant="ghost" size="icon" className="h-8 w-8 ml-0.5" aria-label="Close formatting toolbar" onClick={onClose}>
+                    <Icon icon={CloseSmall} />
+                </Button>
+            </Tooltip>
         </div>
     );
 

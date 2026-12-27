@@ -17,10 +17,10 @@ export type ReviewEdit = {
 type ReviewSnapshot = {
     todos: ReviewTodo[];
     edits: ReviewEdit[];
-    onAcceptAll: (() => void) | null;
-    onRejectAll: (() => void) | null;
-    onAccept: ((id: string) => void) | null;
-    onReject: ((id: string) => void) | null;
+    onAcceptAll: (() => void | Promise<void>) | null;
+    onRejectAll: (() => void | Promise<void>) | null;
+    onAccept: ((id: string) => void | Promise<void>) | null;
+    onReject: ((id: string) => void | Promise<void>) | null;
 };
 
 const empty: ReviewSnapshot = {

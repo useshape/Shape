@@ -67,47 +67,6 @@ pub(super) fn cleanup_pending_command(cmd_id: &str, ctx: &ToolCtx<'_>) {
     }
 }
 
-pub(super) async fn wait_for_design_pick(pick_id: &str, ctx: &ToolCtx<'_>) -> Option<String> {
-    let started = std::time::Instant::now();
-    loop {
-        if let Ok(mut answers) = ctx.agent_state.design_pick_answers.lock() {
-            if let Some(payload) = answers.remove(pick_id) {
-                return Some(payload);
-            }
-        }
-        if ctx.cancel.is_cancelled() {
-            return None;
-        }
-        let still_pending = ctx
-            .agent_state
-            .pending_design_picks
-            .lock()
-            .map(|p| p.contains_key(pick_id))
-            .unwrap_or(false);
-        if !still_pending {
-            if let Ok(mut answers) = ctx.agent_state.design_pick_answers.lock() {
-                if let Some(payload) = answers.remove(pick_id) {
-                    return Some(payload);
-                }
-            }
-            return None;
-        }
-        if started.elapsed() >= APPROVAL_WAIT {
-            return Some("__timeout__".to_string());
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(150)).await;
-    }
-}
-
-pub(super) fn cleanup_pending_design_pick(pick_id: &str, ctx: &ToolCtx<'_>) {
-    if let Ok(mut pendings) = ctx.agent_state.pending_design_picks.lock() {
-        pendings.remove(pick_id);
-    }
-    if let Ok(mut answers) = ctx.agent_state.design_pick_answers.lock() {
-        answers.remove(pick_id);
-    }
-}
-
 pub(super) fn emit_command_resolved(ctx: &ToolCtx<'_>, cmd_id: &str, approved: bool) {
     let _ = ctx.emit(
         "agent-command-resolved",
@@ -267,10 +226,6 @@ pub(super) fn escape_xml_attr(s: &str) -> String {
         .replace('>', "&gt;")
 }
 
-pub(super) fn escape_xml_preview_source(s: &str) -> String {
-    escape_xml_attr(s)
-}
-
 pub(super) fn escape_todo_content(s: &str) -> String {
     s.replace("</todo>", "</todo\u{200B}>")
         .replace("</todos>", "</todos\u{200B}>")
@@ -300,7 +255,6 @@ pub(super) fn record_tool_event(name: &str, outcome: &ToolOutcome, project_path:
         "git_commit" => "ai_git_commits",
         "git_fetch" => "ai_git_fetches",
         "git_stage" => "ai_git_stages",
-        "render_design_previews" => "ai_design_previews",
         "save_plan" => "ai_plan_saves",
         "spawn_subagent" => "ai_subagents",
         "update_todos" => "ai_todo_updates",

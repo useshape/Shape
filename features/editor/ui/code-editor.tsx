@@ -68,7 +68,13 @@ export function CodeEditor({
         const onAction = (event: Event) => {
             const editor = editorRef.current;
             if (!editor) return;
-            const action = (event as CustomEvent<{ action?: string }>).detail?.action;
+            const { action, line, column } = (event as CustomEvent<{ action?: string; line?: number; column?: number }>).detail ?? {};
+            if (action === "jumpToPosition" && typeof line === "number") {
+                const lines = editor.getText().split("\n");
+                const lineNumber = Math.max(1, Math.min(line, lines.length));
+                editor.focus({ lineNumber, character: Math.max(0, Math.min((column ?? 1) - 1, lines[lineNumber - 1].length)) });
+                return;
+            }
             if (action === "undo") editor.undo();
             else if (action === "redo") editor.redo();
             else if (action === "selectAll") {

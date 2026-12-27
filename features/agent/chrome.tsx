@@ -1,6 +1,6 @@
 "use client";
 
-import { PanelLeft, PanelRight, Sparkle } from "@coolicons/react";
+import { Folder, PanelLeft, PanelRight, Sparkle } from "@coolicons/react";
 
 import { type ReactNode } from "react";
 import { Icon } from "@/components/ui/icon";
@@ -137,7 +137,7 @@ export function AgentChrome({
     ) : null;
     return (
         <div
-            className="relative z-30 flex h-titlebar shrink-0 items-stretch overflow-hidden border-b border-border/50 bg-transparent"
+            className="relative z-30 flex h-titlebar shrink-0 items-stretch overflow-hidden bg-transparent"
             data-tauri-drag-region
             data-chrome-leading="false"
             style={macos ? { paddingLeft: sidebarOpen ? 0 : "var(--traffic-lights-inset)" } : undefined}
@@ -156,7 +156,7 @@ export function AgentChrome({
                 <div
                     id={AGENT_TABS_SLOT}
                     data-tauri-drag-region
-                    className="flex min-w-0 flex-1 items-center justify-start"
+                    className="flex min-w-0 flex-1 items-center justify-start overflow-hidden"
                 />
             </div>
 
@@ -186,6 +186,26 @@ export function SidebarToggleBtn({
             square
         >
             <PanelLeft size={16} />
+        </ChromeIconButton>
+    );
+}
+
+export function FolderSwitchBtn({
+    folder,
+    collapsed,
+}: {
+    folder?: string | null;
+    collapsed?: boolean;
+}) {
+    const label = folder?.trim() || "Open folder";
+    return (
+        <ChromeIconButton
+            label={label}
+            onClick={() => window.dispatchEvent(new Event("shape-open-project-pick"))}
+            collapsed={collapsed}
+            square
+        >
+            <Folder size={16} />
         </ChromeIconButton>
     );
 }

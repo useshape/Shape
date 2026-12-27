@@ -306,12 +306,37 @@ pub(crate) fn status_narration(text: &str) -> Option<String> {
     if lines.next().is_some() && reply.chars().count() > 160 {
         return None;
     }
-    let clipped = clip_status_line(line);
-    if clipped.is_empty() {
+    let cleaned = plain_overview(line, 24, 200);
+    if cleaned.is_empty() || !status_line_matches_format(&cleaned) {
         None
     } else {
-        Some(clipped)
+        Some(cleaned)
     }
+}
+
+pub(crate) fn status_line_matches_format(line: &str) -> bool {
+    let text = line.trim().trim_end_matches(['.', '!', '?']);
+    if text.is_empty() {
+        return false;
+    }
+    let lower = text.to_ascii_lowercase();
+    if lower.starts_with("let me")
+        || lower.starts_with("now ")
+        || lower.starts_with("i'll ")
+        || lower.starts_with("i will ")
+        || lower.starts_with("let's ")
+        || lower.starts_with("based on")
+    {
+        return false;
+    }
+    if text.contains('[') || text.contains(']') || text.contains('—') || text.contains('–') {
+        return false;
+    }
+    let words = text
+        .split_whitespace()
+        .filter(|word| word.chars().any(|c| c.is_alphanumeric()))
+        .count();
+    (2..=6).contains(&words) && text.chars().count() <= 48
 }
 
 fn unwrap_markdown_links(input: &str) -> String {
@@ -1618,8 +1643,16 @@ mod tests {
             Some("Searching files for the auth store.".into())
         );
         assert_eq!(
+            status_narration("Checking the sidebar layout."),
+            Some("Checking the sidebar layout.".into())
+        );
+        assert_eq!(
             status_narration("Let me look at how the composer is currently styled before changing anything."),
-            Some("Let me look at how the composer is currently styled…".into())
+            None
+        );
+        assert_eq!(
+            status_narration("Now let me look at how the ProjectLayout sidebar is built."),
+            None
         );
         assert_eq!(
             status_narration("The store writes through one path, then it updates the cache, returns the saved row to the caller, and keeps the previous session around for the next read."),

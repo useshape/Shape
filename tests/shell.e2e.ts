@@ -65,6 +65,7 @@ async function signIn(browser: {
 }, extras?: () => void) {
   await browser.route("http://localhost:3000/api/**", (route) => route.fulfill({ status: 204, body: "" }));
   await browser.addInitScript(() => {
+    if (location.origin === "null") return;
     localStorage.setItem("shape-auth-token", "e2e-audit-token");
     localStorage.setItem("shape-auth-refresh-token", "e2e-refresh");
     localStorage.setItem("shape-auth-profile", JSON.stringify({
@@ -113,7 +114,7 @@ test.describe("shell surfaces", () => {
     });
 
     await app.open("/");
-    const draft = screen.getByRole("textbox", "Ask a task. @ for files. / for a workflow.");
+    const draft = screen.getByRole("textbox", "Build with Shape");
     await draft.waitFor();
     await expect(screen.getByRole("button", "GPT-OSS 20B")).toBeVisible();
     await expect(screen.getByText("Shape Auto")).toHaveCount(0);
@@ -125,7 +126,6 @@ test.describe("shell surfaces", () => {
     await screen.getByRole("menuitem", "GPT-4o").tap();
 
     await expect(screen.getByRole("button", "GPT-4o")).toBeVisible();
-    await expect(screen.getByRole("button", "10% usage remaining")).toBeVisible();
 
     await draft.fill("hello from the shell test");
     await expect(draft).toHaveValue("hello from the shell test");
@@ -134,6 +134,7 @@ test.describe("shell surfaces", () => {
 
   test("model label and selection while the catalog is pending", async ({ app, browser, screen }) => {
     await signIn(browser, () => {
+      if (location.origin === "null") return;
       const key = "shape-e2e-seeded-composer-model";
       if (!sessionStorage.getItem(key)) {
         localStorage.setItem("shape-composer", JSON.stringify({ model: "openai/gpt-4o" }));
@@ -188,6 +189,7 @@ test.describe("shell surfaces", () => {
 
   test("a changed account tier forces a fresh startup catalog", async ({ app, browser, screen }) => {
     await signIn(browser, () => {
+      if (location.origin === "null") return;
       const profile = JSON.parse(localStorage.getItem("shape-auth-profile") ?? "{}");
       profile.tier = "free";
       localStorage.setItem("shape-auth-profile", JSON.stringify(profile));
@@ -232,13 +234,14 @@ test.describe("shell surfaces", () => {
     await signIn(browser);
 
     await app.open("/settings");
-    await screen.getByText("Audit User").waitFor();
-    await screen.getByRole("button", "Models").tap();
+    await screen.getByRole("navigation", "Settings sections").getByRole("button", "Models").tap();
     await screen.getByRole("button", "GPT-OSS 20B").tap();
 
-    await expect(screen.getByRole("menuitemcheckbox", "Shape Auto")).toHaveCount(0);
-    await screen.getByRole("menuitemcheckbox", "GPT-4o").tap();
-    await screen.getByRole("menu", "GPT-4o").press("Escape");
+    await expect(screen.getByRole("menuitemradio", "Shape Auto")).toHaveCount(0);
+    const model = screen.getByRole("menuitemradio", "GPT-4o");
+    await model.tap();
+    await model.press("Escape");
+    await expect(screen.getByRole("menu")).toHaveCount(0);
 
     const stored = await browser.evaluate(() => localStorage.getItem("shape-settings-v1") ?? "{}");
     expect(JSON.parse(stored).ai.defaultModel).toBe("openai/gpt-4o");

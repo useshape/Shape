@@ -38,7 +38,6 @@ import { joinThoughtLines } from "@/lib/chat/thought-text";
 import { PluginLogo } from "@/components/ui/plugin-logo";
 import { ApprovalCard } from "./approval";
 import { humanizeToolName } from "@/lib/mcp/oauth";
-import { BrowseChatCard } from "./browse-frame";
 import { upsertSubagent } from "@/features/agent/subagents/store";
 import {
     DropdownMenu,

@@ -1,19 +1,16 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { commands, type ChatMessage } from "@/lib/backend";
 import { groupChatMessages } from "@/features/chat/lib/chat-session-utils";
 import { ChatMessageList } from "@/features/chat/ui/message/list";
 import { MessageRenderer } from "@/features/chat/ui/md/renderer";
 import { GeneratingIndicator } from "@/features/chat/ui/blocks/generating";
 import {
-    getActiveSubagent,
-    subagentDisplayTitle,
     subagentWorkflowContent,
-    subscribeSubagents,
+    type SubagentCard,
 } from "./store";
-export function SubagentChatView() {
-    const card = useSyncExternalStore(subscribeSubagents, getActiveSubagent, getActiveSubagent);
+export function SubagentChatView({ card }: { card: SubagentCard }) {
     const endRef = useRef<HTMLDivElement>(null);
     const [history, setHistory] = useState<ChatMessage[] | null>(null);
 
@@ -48,8 +45,12 @@ export function SubagentChatView() {
     const messages = useMemo(() => {
         const visible = (history ?? []).filter((message) => !message.hidden);
         const firstUser = visible.findIndex((message) => message.role === "user");
-        if (firstUser < 0) return visible;
-        return visible.filter((_, index) => index !== firstUser);
+        const withoutTask = firstUser < 0 ? visible : visible.filter((_, index) => index !== firstUser);
+        return withoutTask.map((message) => {
+            if (message.role !== "user") return message;
+            const content = message.content.replace(/<isolation>[\s\S]*?<\/isolation>/gi, "").trim();
+            return content === message.content ? message : { ...message, content };
+        }).filter((message) => message.role !== "user" || message.content.trim().length > 0);
     }, [history]);
     const groups = useMemo(() => groupChatMessages(messages), [messages]);
 
@@ -67,6 +68,7 @@ export function SubagentChatView() {
                 onRedo={() => {}}
                 onRestore={() => {}}
                 isFileEditResolved={() => true}
+                hideDates
             />
             </div>
         );
@@ -77,7 +79,6 @@ export function SubagentChatView() {
 
     return (
         <div className="mx-auto flex min-h-full w-full min-w-0 max-w-4xl flex-col gap-3 pb-16 pt-8">
-            <p className="text-sm text-text-muted">{subagentDisplayTitle(card)}</p>
             {live && !workflow ? <GeneratingIndicator label={card.activity || "Working"} /> : null}
             {workflow ? (
                 <div className="min-w-0 chat-text text-text-primary">

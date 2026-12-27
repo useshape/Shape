@@ -24,6 +24,7 @@ export function ChatMessageList({
     talkName = "Shape",
     conversationId,
     footer = null,
+    hideDates = false,
 }: {
     messageGroups: { msg: ChatMessage; msgIdx: number }[][];
     messages: ChatMessage[];
@@ -45,6 +46,7 @@ export function ChatMessageList({
     talkName?: string;
     conversationId?: string | null;
     footer?: ReactNode;
+    hideDates?: boolean;
 }) {
     const redoRef = useRef(onRedo);
     const restoreRef = useRef(onRestore);
@@ -94,7 +96,7 @@ export function ChatMessageList({
                         const absoluteIdx = count > shown ? count - shown + groupIdx : groupIdx;
                         const stamp = group[0]?.msg.timestamp;
                         const prevStamp = absoluteIdx > 0 ? messageGroups[absoluteIdx - 1]?.[0]?.msg.timestamp : undefined;
-                        const showDate = Boolean(stamp) && (absoluteIdx === 0 || (prevStamp != null && chatDayKey(stamp!) !== chatDayKey(prevStamp)));
+                        const showDate = !hideDates && Boolean(stamp) && (absoluteIdx === 0 || (prevStamp != null && chatDayKey(stamp!) !== chatDayKey(prevStamp)));
                         return (
                         <div
                             key={`turn-${group[0]?.msg.timestamp ?? groupIdx}`}

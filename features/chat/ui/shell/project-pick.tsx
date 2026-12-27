@@ -3,7 +3,7 @@
 import { Plus, Folder, FolderOpen } from "@coolicons/react";
 
 
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { QuickPick, type QuickPickItem } from "@/components/ui/quick-pick";
 import { commands } from "@/lib/backend";
 import { notify } from "@/features/notifications";
@@ -138,6 +138,8 @@ export function ProjectQuickPick({
     const [categoryId, setCategoryId] = useState<string | null>(null);
     const [cloneKind, setCloneKind] = useState<CloneKind>("github");
     const [query, setQuery] = useState("");
+    const choosingFolder = useRef(false);
+    const [cloning, setCloning] = useState(false);
     const recents = useMemo(() => loadRepoHistory().slice(0, 12), [open]);
 
     useEffect(() => {
@@ -157,10 +159,16 @@ export function ProjectQuickPick({
     };
 
     const browseLocal = async () => {
-        const path = await pickDirectory("Open project");
-        if (path) {
-            close();
-            openProject(path);
+        if (choosingFolder.current) return;
+        choosingFolder.current = true;
+        try {
+            const path = await pickDirectory("Open project");
+            if (path) {
+                close();
+                openProject(path);
+            }
+        } finally {
+            choosingFolder.current = false;
         }
     };
 
@@ -257,10 +265,13 @@ export function ProjectQuickPick({
     ];
 
     const cloneFromUrl = async (repoUrl: string) => {
-        const parent = await pickDirectory("Select folder to clone into");
-        if (!parent) return;
-        notify.info("Git", "Cloning repository…");
+        if (choosingFolder.current) return;
+        choosingFolder.current = true;
+        setCloning(true);
         try {
+            const parent = await pickDirectory("Select folder to clone into");
+            if (!parent) return;
+            notify.info("Git", "Cloning repository…");
             const clonedPath = await commands.gitClone(repoUrl, parent);
             invalidateGitRepoCache();
             window.dispatchEvent(new Event("shape-git-refresh"));
@@ -269,6 +280,9 @@ export function ProjectQuickPick({
             openProject(clonedPath);
         } catch (err) {
             notify.error(err instanceof Error ? err.message : String(err));
+        } finally {
+            choosingFolder.current = false;
+            setCloning(false);
         }
     };
 
@@ -304,6 +318,7 @@ export function ProjectQuickPick({
             <QuickPick
                 open={open}
                 onOpenChange={(next) => {
+                    if (choosingFolder.current) return;
                     if (!next) reset();
                     onOpenChange(next);
                 }}
@@ -312,13 +327,15 @@ export function ProjectQuickPick({
                 query={query}
                 onQueryChange={setQuery}
                 items={[]}
-                emptyText="Press Enter to clone."
+                emptyText={cloning ? "Cloning repository…" : "Press Enter to clone."}
                 onBack={() => {
+                    if (choosingFolder.current) return;
                     setQuery("");
                     setStep("hosts");
                 }}
                 onSelect={() => undefined}
                 onSubmitQuery={(value) => {
+                    if (choosingFolder.current) return;
                     const url = toCloneUrl(cloneKind, value);
                     if (!url) {
                         notify.error(`Use ${CLONE_PLACEHOLDER[cloneKind]}`);

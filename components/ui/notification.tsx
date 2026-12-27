@@ -13,6 +13,7 @@ import { notificationStore, useNotifications, type Notification } from "@/featur
 import { errorDocsUrl } from "@/lib/errors/catalog";
 import { commands } from "@/lib/backend";
 import { Button } from "./button";
+import { Tooltip } from "./tooltip";
 
 export const TOAST_AUTO_HIDE_MS = 5500;
 const TOAST_EXIT_MS = 220;
@@ -54,10 +55,7 @@ function ToastCard({
         return () => window.clearTimeout(timer);
     }, [autoHideMs, onDismiss]);
 
-    const clickable =
-        notification.code != null ||
-        notification.type === "error" ||
-        notification.type === "warning";
+    const clickable = notification.code != null;
 
     return (
         <div
@@ -78,7 +76,7 @@ function ToastCard({
             onKeyDown={
                 clickable
                     ? (e) => {
-                          if (e.key === "Enter" || e.key === " ") {
+                          if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
                               e.preventDefault();
                               openNotificationTarget(notification);
                           }
@@ -98,19 +96,21 @@ function ToastCard({
                     <span className="shrink-0 text-sm text-text-muted">Error {notification.code}</span>
                 ) : null}
             </div>
-            <Button
-                type="button"
-                variant="ghost"
-                size="icon"
-                className="absolute top-1 right-1 size-7"
-                onClick={(e) => {
-                    e.stopPropagation();
-                    onDismiss();
-                }}
-                aria-label="Dismiss notification"
-            >
-                <Icon icon={CloseSmall} />
-            </Button>
+            <Tooltip content="Dismiss notification">
+                <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="absolute top-1 right-1 size-7"
+                    onClick={(e) => {
+                        e.stopPropagation();
+                        onDismiss();
+                    }}
+                    aria-label="Dismiss notification"
+                >
+                    <Icon icon={CloseSmall} />
+                </Button>
+            </Tooltip>
             {autoHideMs ? (
                 <span
                     aria-hidden

@@ -50,7 +50,6 @@ export function ChatMoreMenu() {
                             new CustomEvent("shape-command-palette", {
                                 detail: {
                                     filter: "agents",
-                                    placeholder: "Search agents, files, actions...",
                                 },
                             }),
                         );

@@ -556,6 +556,8 @@ export const commands = {
             disabledTools?: string[];
             confirmDoneEnabled?: boolean;
             responseDetail?: "concise" | "balanced" | "detailed";
+            swarmMode?: boolean;
+            megaCook?: boolean;
         },
         reasoningEffort?: string,
         serviceTier?: string | null,
@@ -603,6 +605,8 @@ export const commands = {
                 : null,
             confirmDoneEnabled: executionPolicy?.confirmDoneEnabled ?? null,
             responseDetail: executionPolicy?.responseDetail ?? null,
+            swarmMode: executionPolicy?.swarmMode ?? null,
+            megaCook: executionPolicy?.megaCook ?? null,
             reasoningEffort: reasoningEffort ?? null,
             serviceTier: serviceTier ?? null,
             displayMessage: displayMessage ?? null,
@@ -678,6 +682,8 @@ export const commands = {
         disabledTools?: string[];
         confirmDoneEnabled?: boolean;
         responseDetail?: "concise" | "balanced" | "detailed";
+        swarmMode?: boolean;
+        megaCook?: boolean;
     }) =>
         invokeCommand<void>("update_turn_policy", {
             autoRunMode: policy.autoRunMode ?? null,
@@ -693,6 +699,8 @@ export const commands = {
             allowCapabilityUpgrade: policy.allowCapabilityUpgrade ?? null,
             maxContextLines: policy.maxContextLines ?? null,
             resumeExistingTurn: policy.resumeExistingTurn ?? null,
+            swarmMode: policy.swarmMode ?? null,
+            megaCook: policy.megaCook ?? null,
             disabledTools: policy.disabledTools ? disabledToolNames(policy.disabledTools) : null,
             confirmDoneEnabled: policy.confirmDoneEnabled ?? null,
             responseDetail: policy.responseDetail ?? null,
@@ -982,9 +990,10 @@ export const commands = {
             ...(conceptId ? { concept_id: conceptId } : {}),
             ...(tweaks ? { tweaks } : {}),
         }),
-    forkConversation: (messageIndex: number) =>
+    forkConversation: (messageIndex?: number, conversationId?: string) =>
         invokeCommand<{ id: string; title: string }>("fork_conversation", {
             messageIndex,
+            conversationId,
         }),
     setMessageFeedback: (index: number, feedback?: "up" | "down" | null, conversationId?: string | null) =>
         invokeCommand<void>("set_message_feedback", {

@@ -35,7 +35,7 @@ export function openChatHistoryMenu() {
     window.dispatchEvent(
         new CustomEvent("shape-command-palette", {
             detail: {
-                placeholder: "Search agents, files, actions...",
+                filter: "agents",
             },
         }),
     );

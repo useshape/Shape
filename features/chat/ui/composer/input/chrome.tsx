@@ -36,11 +36,6 @@ import {
 import { providerIcon } from "@/lib/ui/provider-icon";
 import { MentionPicker } from "../mentions";
 import { composerGhost, composerSpell, loadComposerPrompts, rememberComposerPrompt } from "@/lib/chat/composer-complete";
-import {
-    ComposerTasksStrip,
-    type ComposerTaskItem,
-} from "../activity";
-import { QueuedMessagesPanel, type QueuedMessage } from "../queue";
 import { ComposerAttachments, type ComposerAttachment } from "../attachments";
 import { composerAcceptAttribute, isAllowedComposerFile } from "../files";
 import { MediaLightbox } from "../../blocks/lightbox";
@@ -80,11 +75,11 @@ import { WorkerMark } from "@/features/agent/sidebar/worker-mark";
 import { formatContextWindow, contextWindowTokens, CREDIT_USD, COST_MARKUP, ESTIMATE_INPUT_TOKENS, ESTIMATE_OUTPUT_TOKENS, estimateCredits, QUALITY_STOPS, QUALITY_STOP_COLORS, intelligenceFor, ModelTooltip, ModelItem } from "./model-picker";
 
 export const COMPOSER_HINTS = [
-    "Ask a task. @ for files. / for a workflow.",
-    "Escape stops the current turn.",
-    "Queue a follow-up while the agent is working.",
-    "Drop a screenshot to redesign",
-    "Paste a stack trace to debug",
+    "Build with Shape",
+    "Enable MegaCook in settings for smarter responses.",
+    "Auto-follow up while the agent is working.",
+    "Press @ to attach context",
+    "Press / to start a workflow",
 ] as const;
 
 export function SlideChevron({ group }: { group: "model" | "effort" | "permission" }) {
