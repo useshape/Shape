@@ -118,9 +118,10 @@ export function parseMessageContent(text: string): Chunk[] {
         const todoMatches = [...block.matchAll(/<todo\s+([^>]*)>([\s\S]*?)<\/todo>/g)];
         const todos = todoMatches.map((m) => {
             const attrs = m[1] ?? '';
-            const id = attrs.match(/id="([^"]*)"/)?.[1] ?? '';
+            const id = decodeXml(attrs.match(/\bid="([^"]*)"/)?.[1] ?? '');
             const detail = decodeXml(attrs.match(/detail="([^"]*)"/)?.[1] ?? '');
             const estimate = decodeXml(attrs.match(/estimate="([^"]*)"/)?.[1] ?? '');
+            const assigneeId = decodeXml(attrs.match(/assignee="([^"]*)"/)?.[1] ?? '');
             const statusRaw = (attrs.match(/status="([^"]*)"/)?.[1] ?? 'pending').toLowerCase();
             const status: "done" | "active" | "pending" | "cancelled" =
                 statusRaw === 'completed' || statusRaw === 'done' || statusRaw === 'complete'
@@ -136,6 +137,7 @@ export function parseMessageContent(text: string): Chunk[] {
                 status,
                 ...(detail ? { detail } : {}),
                 ...(estimate ? { estimate } : {}),
+                ...(assigneeId ? { assigneeId } : {}),
             };
         });
         return {
@@ -174,6 +176,7 @@ export function parseMessageContent(text: string): Chunk[] {
         };
         return {
             type: 'subagent_ref',
+            subagentMetadataOnly: getAttr('render') === 'metadata',
             file: getAttr('id'),
             query: getAttr('agent'),
             command: getAttr('model'),

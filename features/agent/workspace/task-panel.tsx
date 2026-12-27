@@ -1,6 +1,9 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
+import { Check } from "@coolicons/react";
+import { Icon } from "@/components/ui/icon";
+import { AgentReference } from "@/features/agent/subagents/reference";
 import { cn } from "@/lib/utils";
 import { getReviewSnapshot, subscribeReview, type ReviewTodo } from "./review-store";
 
@@ -26,9 +29,7 @@ function Mark({ todo }: { todo: ReviewTodo }) {
             )}
         >
             {done ? (
-                <svg viewBox="0 0 24 24" className="size-2.5" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M6.5 12.5l3.5 3.5 7.5-8" />
-                </svg>
+                <Icon icon={Check} size={11} />
             ) : active ? (
                 <span className="size-1.5 rounded-full bg-accent" />
             ) : null}
@@ -40,7 +41,7 @@ function Mark({ todo }: { todo: ReviewTodo }) {
 export function TaskPanel() {
     const { todos } = useSyncExternalStore(subscribeReview, getReviewSnapshot, getReviewSnapshot);
     if (todos.length === 0) {
-        return <p className="px-4 py-3 text-sm text-text-muted">No tasks</p>;
+        return <div className="grid h-full place-items-center p-4 text-sm text-text-muted"><p role="status">No tasks</p></div>;
     }
 
     return (
@@ -63,6 +64,9 @@ export function TaskPanel() {
                         </div>
                         {todo.detail ? (
                             <p className="mt-0.5 text-sm leading-5 text-text-muted">{todo.detail}</p>
+                        ) : null}
+                        {todo.assigneeId ? (
+                            <p className="mt-0.5 text-xs"><AgentReference id={todo.assigneeId} showStatus /></p>
                         ) : null}
                     </div>
                 </li>

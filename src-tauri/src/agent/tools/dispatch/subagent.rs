@@ -8,7 +8,7 @@ use crate::agent::subagents;
 use super::common::{error_outcome, escape_xml_attr, get_str};
 use super::{ToolCtx, ToolOutcome};
 
-fn helper_store<'a>(ctx: &'a ToolCtx<'a>) -> &'a str {
+pub(super) fn helper_store<'a>(ctx: &'a ToolCtx<'a>) -> &'a str {
     if history::is_chat_work_dir(ctx.project_path)
         || ctx.project_path.is_empty()
         || ctx.project_path == history::TALK_STORE
@@ -124,14 +124,14 @@ pub(super) async fn tool_spawn_subagent(args: &Value, ctx: &ToolCtx<'_>) -> Tool
     let isolation = spawned.isolation;
 
     let running_ui = format!(
-        "\n<subagent_ref id=\"{}\" agent=\"{}\" status=\"running\" />\n",
+        "\n<subagent_ref id=\"{}\" agent=\"{}\" status=\"running\" render=\"metadata\" />\n",
         escape_xml_attr(&id),
         escape_xml_attr(&title),
     );
 
     ToolOutcome {
         tool_result: format!(
-            "Started thread `{id}` ({title}) on `{model}` with {iso} isolation. It stays nested under this chat. Message it with message_subagent, inspect it with list_subagents, or stop it with stop_subagent. You can keep working, wait, or start more helpers. Tell the user in one short plain sentence that {title} is running. No brackets, markdown links, or dashes. Do not claim completion before reviewing the result.\n{note}",
+            "Started thread `{id}` ({title}) on `{model}` with {iso} isolation. It stays nested under this chat. Use [a short helper name](agent:{id}) in a natural sentence in report_progress or your reply. When you delegate a checklist task, use update_todos and set that task's assignee_id to `{id}`. You can keep working, wait, message it, inspect it, or stop it. Only report completion after reviewing the result.\n{note}",
             iso = isolation.as_str(),
             note = spawned.note
         ),
@@ -250,7 +250,15 @@ pub(super) fn tool_message_subagent(args: &Value, ctx: &ToolCtx<'_>) -> ToolOutc
         } else {
             format!("Started `{id}` again with this message. It keeps that thread's history.")
         },
-        ui_chunk: String::new(),
+        ui_chunk: if was_live {
+            String::new()
+        } else {
+            format!(
+                "\n<subagent_ref id=\"{}\" agent=\"{}\" status=\"running\" />\n",
+                escape_xml_attr(&id),
+                escape_xml_attr(&id),
+            )
+        },
         side_effect: None,
     }
 }

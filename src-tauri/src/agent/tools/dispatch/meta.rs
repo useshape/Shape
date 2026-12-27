@@ -221,16 +221,19 @@ pub(super) fn tool_update_todos(args: &Value, ctx: &ToolCtx<'_>) -> ToolOutcome 
             "update_todos is not on this turn.",
         );
     }
-    let todos = match args.get("todos").and_then(|v| v.as_array()) {
-        Some(arr) if !arr.is_empty() => arr,
-        _ => return error_outcome("update_todos", "todos must be a non-empty array."),
+    let is_assignee = |id: &str| {
+        ctx.conversation_id.as_deref().is_some_and(|parent| {
+            crate::agent::subagents::is_direct_child(super::subagent::helper_store(ctx), parent, id)
+        })
     };
-    if todos.len() > 5 {
-        return error_outcome(
-            "update_todos",
-            "Too many todos. Keep 3–5 high-level items (not a file-by-file dump). Merge related steps.",
-        );
+    match render_todo_update(args, is_assignee) {
+        Ok((tool_result, ui_chunk)) => ToolOutcome { tool_result, ui_chunk, side_effect: None },
+        Err(error) => error_outcome("update_todos", &error),
     }
+}
+
+fn render_todo_update(args: &Value, is_assignee: impl Fn(&str) -> bool) -> Result<(String, String), String> {
+    let todos = args.get("todos").and_then(Value::as_array).ok_or("todos must be an array.")?;
     let title = args
         .get("title")
         .and_then(|v| v.as_str())
@@ -242,7 +245,8 @@ pub(super) fn tool_update_todos(args: &Value, ctx: &ToolCtx<'_>) -> ToolOutcome 
     let mut summary_parts: Vec<String> = Vec::with_capacity(todos.len());
     let mut completed = 0usize;
     let mut in_progress = 0usize;
-    let mut pending = 0usize;
+    let mut cancelled = 0usize;
+    let mut ids = std::collections::HashSet::new();
 
     for (i, item) in todos.iter().enumerate() {
         let id = item
@@ -251,16 +255,16 @@ pub(super) fn tool_update_todos(args: &Value, ctx: &ToolCtx<'_>) -> ToolOutcome 
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty())
             .unwrap_or_else(|| (i + 1).to_string());
+        if !ids.insert(id.clone()) {
+            return Err(format!("Task id '{id}' appears more than once."));
+        }
         let content = item
             .get("content")
             .and_then(|v| v.as_str())
             .map(|s| s.trim())
             .filter(|s| !s.is_empty());
         let Some(content) = content else {
-            return error_outcome(
-                "update_todos",
-                &format!("todos[{i}] is missing a non-empty content string."),
-            );
+            return Err(format!("todos[{i}] is missing a non-empty content string."));
         };
         let status_raw = item
             .get("status")
@@ -277,12 +281,16 @@ pub(super) fn tool_update_todos(args: &Value, ctx: &ToolCtx<'_>) -> ToolOutcome 
                 in_progress += 1;
                 "in_progress"
             }
-            "cancelled" | "canceled" => "cancelled",
-            _ => {
-                pending += 1;
-                "pending"
+            "cancelled" | "canceled" => {
+                cancelled += 1;
+                "cancelled"
             }
+            _ => "pending",
         };
+        let assignee = item["assignee_id"].as_str().unwrap_or_default().trim();
+        if !assignee.is_empty() && (!crate::agent::subagents::is_thread_id(assignee) || !is_assignee(assignee)) {
+            return Err(format!("Task '{id}' must use a helper id returned by spawn_subagent in this chat."));
+        }
         let detail = item
             .get("detail")
             .and_then(|v| v.as_str())
@@ -296,11 +304,12 @@ pub(super) fn tool_update_todos(args: &Value, ctx: &ToolCtx<'_>) -> ToolOutcome 
             .filter(|s| !s.is_empty())
             .unwrap_or("");
         ui.push_str(&format!(
-            "<todo id=\"{}\" status=\"{}\" estimate=\"{}\" detail=\"{}\">{}</todo>\n",
+            "<todo id=\"{}\" status=\"{}\" estimate=\"{}\" detail=\"{}\" assignee=\"{}\">{}</todo>\n",
             escape_xml_attr(&id),
             status,
             escape_xml_attr(estimate),
             escape_xml_attr(detail),
+            escape_xml_attr(assignee),
             escape_todo_content(content),
         ));
         let extra = match (detail.is_empty(), estimate.is_empty()) {
@@ -309,38 +318,19 @@ pub(super) fn tool_update_todos(args: &Value, ctx: &ToolCtx<'_>) -> ToolOutcome 
             (true, false) => format!(" ({estimate})"),
             (true, true) => String::new(),
         };
-        summary_parts.push(format!("[{status}] {content}{extra}"));
+        let assignment = if assignee.is_empty() { String::new() } else { format!(" — assigned to {assignee}") };
+        summary_parts.push(format!("[{status}] {id}: {content}{extra}{assignment}"));
     }
     ui.push_str("</todos>\n");
 
-    // Soft-heal missing in_progress instead of hard-failing the turn.
-    if in_progress == 0 && pending > 0 {
-        if let Some(pos) = ui.find("status=\"pending\"") {
-            ui.replace_range(pos..pos + "status=\"pending\"".len(), "status=\"in_progress\"");
-            in_progress = 1;
-            pending = pending.saturating_sub(1);
-            for part in summary_parts.iter_mut() {
-                if part.starts_with("[pending]") {
-                    *part = part.replacen("[pending]", "[in_progress]", 1);
-                    break;
-                }
-            }
-        }
-    }
-
-    if let Err(msg) = validate_update_todos_in_progress(in_progress, pending) {
-        return error_outcome("update_todos", &msg);
-    }
-
-    let remaining = todos.len().saturating_sub(completed);
-    ToolOutcome {
-        tool_result: format!(
+    let remaining = todos.len() - completed - cancelled;
+    Ok((
+        format!(
             "Todos updated: {remaining} remaining ({completed} completed, {in_progress} in progress).\n{}",
             summary_parts.join("\n")
         ),
-        ui_chunk: ui,
-        side_effect: None,
-    }
+        ui,
+    ))
 }
 
 fn extract_todo_labels(content: &str) -> Vec<String> {
@@ -459,25 +449,6 @@ pub(super) fn is_markdown_checkbox_line(trimmed: &str) -> bool {
         || lower.starts_with("- [x]")
         || lower.starts_with("* [ ]")
         || lower.starts_with("* [x]")
-}
-
-/// While pending work remains, exactly one todo must be `in_progress`.
-/// All-terminal lists (completed/cancelled only) may have zero.
-pub(super) fn validate_update_todos_in_progress(in_progress: usize, pending: usize) -> Result<(), String> {
-    if in_progress > 1 {
-        return Err(format!(
-            "Exactly one todo must be in_progress (got {in_progress}). \
-             Keep a single active item; set the rest to pending, completed, or cancelled."
-        ));
-    }
-    if in_progress == 0 && pending > 0 {
-        return Err(
-            "Exactly one todo must be in_progress while work remains. \
-             Set one pending item to in_progress (or mark all todos completed/cancelled)."
-                .to_string(),
-        );
-    }
-    Ok(())
 }
 
 pub(super) fn slugify_plan_title(title: &str) -> String {
@@ -710,16 +681,16 @@ pub(super) fn tool_schedule_followup(args: &Value, ctx: &ToolCtx<'_>) -> ToolOut
 
 pub(super) fn tool_report_progress(args: &Value) -> ToolOutcome {
     let text = args["message"].as_str().unwrap_or_default().trim();
-    if text.is_empty() || text.chars().count() > 480 || text.contains('<') {
+    if text.is_empty() || text.chars().count() > 480 || text.contains(['<', '\r', '\n']) {
         return error_outcome("report_progress", "Use a short message without tags (1-480 characters).");
     }
-    let plain = streaming::clip_progress_line(text);
-    if plain.is_empty() {
-        return error_outcome("report_progress", "Use a short plain sentence.");
+    let message = if streaming::has_helper_link(text) { text.to_string() } else { streaming::clip_progress_line(text) };
+    if message.is_empty() {
+        return error_outcome("report_progress", "Use a short sentence.");
     }
     ToolOutcome {
         tool_result: "Update shared. Continue the remaining work.".into(),
-        ui_chunk: format!("\n\n{plain}\n\n"),
+        ui_chunk: format!("\n\n{message}\n\n"),
         side_effect: None,
     }
 }
@@ -742,7 +713,8 @@ pub(super) fn tool_finish(args: &Value) -> ToolOutcome {
 
 #[cfg(test)]
 mod tests {
-    use super::{validate_plan_todos_section, validate_update_todos_in_progress};
+    use super::{render_todo_update, validate_plan_todos_section};
+    use serde_json::json;
 
     #[test]
     fn finish_emits_and_saves_only_the_visible_answer() {
@@ -771,14 +743,38 @@ mod tests {
     }
 
     #[test]
-    fn update_todos_requires_exactly_one_in_progress_while_pending() {
-        assert!(validate_update_todos_in_progress(1, 2).is_ok());
-        assert!(validate_update_todos_in_progress(1, 0).is_ok());
-        // All terminal (no pending): zero in_progress allowed.
-        assert!(validate_update_todos_in_progress(0, 0).is_ok());
-        assert!(validate_update_todos_in_progress(0, 1).is_err());
-        assert!(validate_update_todos_in_progress(2, 0).is_err());
-        assert!(validate_update_todos_in_progress(3, 1).is_err());
+    fn update_todos_preserves_parallel_work_and_accepts_full_revisions() {
+        let owned = |id: &str| id == "thread-helper";
+        let mut todos = (1..=6).map(|id| json!({
+            "id": id.to_string(), "content": format!("Task {id}"), "status": "pending"
+        })).collect::<Vec<_>>();
+        todos[0]["status"] = json!("in_progress");
+        todos[1]["status"] = json!("in_progress");
+        todos[2]["status"] = json!("completed");
+        todos[1]["assignee_id"] = json!("thread-helper");
+        let (summary, markup) = render_todo_update(&json!({"todos": todos}), owned).unwrap();
+        assert!(summary.contains("5 remaining (1 completed, 2 in progress)"));
+        assert!(markup.contains("assignee=\"thread-helper\""));
+        assert_eq!(markup.matches("<todo ").count(), 6);
+
+        todos.remove(0);
+        todos[1]["status"] = json!("pending");
+        todos.push(json!({"id":"new", "content":"A new task", "status":"pending"}));
+        let (_, revised) = render_todo_update(&json!({"todos": todos}), owned).unwrap();
+        assert!(!revised.contains("id=\"1\""));
+        assert!(revised.contains("id=\"3\" status=\"pending\""));
+        assert!(revised.contains("id=\"new\""));
+        let (_, cleared) = render_todo_update(&json!({"todos": []}), owned).unwrap();
+        assert!(!cleared.contains("<todo "));
+        assert!(render_todo_update(&json!({"todos": todos}), |_| false).is_err());
+    }
+
+    #[test]
+    fn progress_keeps_helper_links_inside_the_message() {
+        let message = "While I check the layout, [the routing helper](agent:thread-review) is testing navigation.";
+        let outcome = super::tool_report_progress(&json!({"message": message}));
+        assert_eq!(outcome.ui_chunk.trim(), message);
+        assert_eq!(super::streaming::chat_text_for_response(message, true), message);
     }
 }
 

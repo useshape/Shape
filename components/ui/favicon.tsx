@@ -38,17 +38,14 @@ export function Favicon({
 
     const current = chain[index];
     if (!current) {
-        return <Icon icon={Globe} className={cn("shrink-0 text-text-muted", className)} />;
+        return <Icon icon={Globe} size={size} className={cn("text-text-muted", className)} />;
     }
 
     return (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img
+        <Icon
             src={current}
-            alt=""
-            width={size}
-            height={size}
-            className={cn("shrink-0 rounded-sm object-contain", className)}
+            size={size}
+            className={cn("rounded-sm object-contain", className)}
             onError={() => setIndex((i) => i + 1)}
         />
     );

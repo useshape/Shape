@@ -242,47 +242,6 @@ pub(super) fn todos_required(
         .any(|tool| crate::agent::tools::schema::tool_fn_name(tool) == "update_todos")
 }
 
-pub(super) fn starter_todos_json(request: &str) -> String {
-    let first = request
-        .split_whitespace()
-        .filter(|word| word.chars().any(|c| c.is_alphanumeric()))
-        .take(5)
-        .collect::<Vec<_>>()
-        .join(" ");
-    let first = if first.is_empty() {
-        "Start the request".to_string()
-    } else {
-        first
-    };
-    serde_json::json!({
-        "title": "Tasks",
-        "todos": [
-            {
-                "id": "1",
-                "content": first,
-                "detail": "Work through the request.",
-                "estimate": "15m",
-                "status": "in_progress"
-            },
-            {
-                "id": "2",
-                "content": "Finish the remaining work",
-                "detail": "Do the rest of what the request asked for.",
-                "estimate": "20m",
-                "status": "pending"
-            },
-            {
-                "id": "3",
-                "content": "Check the result",
-                "detail": "Confirm the request is done.",
-                "estimate": "10m",
-                "status": "pending"
-            }
-        ]
-    })
-    .to_string()
-}
-
 pub(super) fn request_text(messages: &[Value]) -> String {
     let mut found = String::new();
     for msg in messages {
@@ -622,13 +581,6 @@ mod tests {
             &[],
             false,
         ));
-        let args: Value = serde_json::from_str(&starter_todos_json(
-            "look at the sidebar and explain how it works",
-        ))
-        .unwrap();
-        assert_eq!(args["todos"].as_array().unwrap().len(), 3);
-        assert_eq!(args["todos"][0]["status"], "in_progress");
-        assert_eq!(args["todos"][0]["content"], "look at the sidebar and");
     }
 }
 

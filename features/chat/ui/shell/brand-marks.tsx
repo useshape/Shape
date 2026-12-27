@@ -17,15 +17,10 @@ function SimpleMark({
     size?: number;
 }) {
     return (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img
+        <Icon
             src={`https://cdn.simpleicons.org/${slug}/${color}`}
-            alt=""
-            width={size}
-            height={size}
-            className="shrink-0 object-contain"
-            style={{ width: size, height: size }}
-            draggable={false}
+            size={size}
+            className="object-contain"
         />
     );
 }
@@ -52,6 +47,7 @@ export function CursorMark({ size = 16 }: { size?: number }) {
     return (
         <Icon
             icon={Cursor}
+            size={size}
             className="shrink-0 text-white"
             style={{ color: "#FFFFFF" }}
         />
@@ -99,8 +95,9 @@ export function ExplorerMark({ size = 16 }: { size?: number }) {
     return (
         <Icon
             icon={Folder}
+            size={size}
             className="shrink-0"
-            style={{ width: size, height: size, color: "#E8A317" }}
+            style={{ color: "#E8A317" }}
         />
     );
 }
@@ -115,18 +112,11 @@ export function GitLabMark({ size = 16 }: { size?: number }) {
 
 export function AzureDevOpsMark({ size = 16 }: { size?: number }) {
     return (
-        <svg
-            width={size}
-            height={size}
-            viewBox="0 0 24 24"
-            className="shrink-0"
-            aria-hidden
-        >
-            <path
-                fill="#0078D4"
-                d="M0 8.889 7.556 2.667v13.778L0 8.889Zm8.889-4.445v13.334L24 21.333V2.667L8.889 4.444Z"
-            />
-        </svg>
+        <Icon size={size}>
+            <svg viewBox="0 0 24 24">
+                <path fill="#0078D4" d="M0 8.889 7.556 2.667v13.778L0 8.889Zm8.889-4.445v13.334L24 21.333V2.667L8.889 4.444Z" />
+            </svg>
+        </Icon>
     );
 }
 

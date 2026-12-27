@@ -32,9 +32,17 @@ export function ChatEmptyState(_props: { modelId?: string }) {
     const folder = modeId === "Code" && project_path ? getRepoName(project_path) : "this project";
 
     return (
-        <div className="flex w-full items-center justify-center px-2">
-            <h1 className="max-w-3xl text-balance pb-10 text-center text-[25px] font-normal leading-[1.2] text-text-primary">
-                What&apos;s the next big thing for {folder}?
+        <div className="flex w-full flex-col items-center justify-center px-2">
+            <h1 className="max-w-3xl text-balance pb-10 text-center font-sans text-[25px] font-normal tracking-tight leading-[1.2] text-text-primary">
+                What&apos;s the next big thing for{" "}
+                <button
+                    type="button"
+                    aria-label={`Switch project, ${folder}`}
+                    className="cursor-pointer font-sans text-text-primary/40 transition-opacity duration-150 hover:text-text-primary/70"
+                    onClick={() => window.dispatchEvent(new Event("shape-open-project-pick"))}
+                >
+                    {folder}
+                </button>
             </h1>
         </div>
     );

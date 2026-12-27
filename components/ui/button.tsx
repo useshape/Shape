@@ -156,7 +156,7 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
         const classes = cn(
             "press-spring relative inline-flex items-center justify-center gap-1.5 font-normal select-none",
             "touch-manipulation [-webkit-tap-highlight-color:transparent]",
-            "[&_svg.shape-icon]:pointer-events-none [&_svg.shape-icon]:shrink-0",
+            "[&_.shape-ui-icon]:pointer-events-none",
             variantClasses[resolvedVariant],
             category === "tertiary" && tertiaryOverride[resolvedVariant],
             sizeClasses[iconOnly && size !== "icon" ? size : iconOnly ? "icon" : size],

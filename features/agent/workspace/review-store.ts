@@ -4,6 +4,7 @@ export type ReviewTodo = {
     status: "done" | "active" | "pending" | "cancelled";
     detail?: string;
     estimate?: string;
+    assigneeId?: string;
 };
 
 export type ReviewEdit = {

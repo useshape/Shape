@@ -1,3 +1,5 @@
+import { Icon } from "@/components/ui/icon";
+
 type Activity = "searching" | "listening" | "solving" | "idle";
 
 export function AgentSnake({ state = "solving", size = 12, className = "" }: {
@@ -6,16 +8,15 @@ export function AgentSnake({ state = "solving", size = 12, className = "" }: {
     className?: string;
 }) {
     return (
-        <span
-            aria-hidden="true"
+        <Icon
             className={`agent-snake ${className}`}
             data-activity={state}
-            style={{ width: size, height: size }}
+            size={size}
         >
             {[1, 0.8, 0.6, 0.4, 0.22].map((opacity, i) => (
                 <i key={i} style={{ opacity, animationDelay: `calc(var(--step) * ${i - 7})` }} />
             ))}
-        </span>
+        </Icon>
     );
 }
 

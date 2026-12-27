@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { cn } from "@/lib/utils";
+import { Icon } from "@/components/ui/icon";
 import type { IconModule } from "thesvg";
 import anthropic from "thesvg/anthropic";
 import openai from "thesvg/openai";
@@ -23,17 +23,7 @@ export function ShapeAutoIcon({
     size?: number;
     className?: string;
 }) {
-    return (
-        <img
-            src="/logos/logo.svg"
-            alt=""
-            width={size}
-            height={size}
-            draggable={false}
-            className={cn("shrink-0", className)}
-            style={{ width: size, height: size }}
-        />
-    );
+    return <Icon src="/logos/logo.svg" size={size} className={className} />;
 }
 
 type Provider =
@@ -66,18 +56,6 @@ const BRANDS: Record<Exclude<Provider, "shape">, IconModule> = {
     cohere,
 };
 
-function BrandIcon({ icon, size }: { icon: IconModule; size: number }) {
-    const html = icon.variants.dark || icon.variants.default || icon.svg;
-    return (
-        <span
-            aria-hidden
-            className="inline-flex shrink-0 [&_svg]:size-full"
-            style={{ width: size, height: size }}
-            dangerouslySetInnerHTML={{ __html: html }}
-        />
-    );
-}
-
 function providerFromModelId(modelId: string): string {
     const id = modelId.trim().toLowerCase();
     if (id === "auto" || id === "openrouter/auto") return "shape";
@@ -91,16 +69,15 @@ function providerFromModelId(modelId: string): string {
 
 function BrandMark({ name, size }: { name: string; size: number }) {
     const known = BRANDS[name as Exclude<Provider, "shape">];
-    if (known) return <BrandIcon icon={known} size={size} />;
+    if (known) return <Icon brand={known} size={size} />;
     const letter = (name.replace(/[^a-z0-9]/gi, "")[0] || "?").toUpperCase();
     return (
-        <span
-            aria-hidden
-            className="inline-flex shrink-0 items-center justify-center rounded-full bg-panel-hover text-[10px] font-medium leading-none text-text-secondary"
-            style={{ width: size, height: size }}
+        <Icon
+            size={size}
+            className="items-center justify-center rounded-full bg-panel-hover text-[10px] font-medium leading-none text-text-secondary"
         >
             {letter}
-        </span>
+        </Icon>
     );
 }
 

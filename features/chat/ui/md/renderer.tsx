@@ -11,6 +11,7 @@ import {
 } from '../blocks/workflow';
 import { TurnWorkflowSummary, workflowIsVisible } from '../blocks/turn';
 import { GeneratingIndicator, pinnedActivityLabel } from '../blocks/generating';
+import { ProgressTracker } from '../blocks/progress-tracker';
 import { PluginConnectCard } from '../blocks/plugin-connect';
 import { PlanningBlock, PlanSavedBlock } from '../blocks/plan';
 import { GeneratedMediaCard } from '../blocks/generated-media';
@@ -70,12 +71,16 @@ export function MessageRenderer({
     }, [chunks, isGenerating, skipSubagentSync, conversationId]);
 
     const contentChunks = useMemo(() => {
-        const mentioned = chunks.map((chunk) => {
-            if (chunk.type !== "subagent_ref") return chunk;
+        const explicitLinks = new Set(chunks.flatMap((chunk) => chunk.type === "text"
+            ? Array.from((chunk.content ?? "").matchAll(/\]\(agent:([a-z0-9_-]+)\)/gi), (match) => match[1])
+            : []));
+        const mentioned = chunks.flatMap((chunk): Chunk[] => {
+            if (chunk.type !== "subagent_ref") return [chunk];
             const id = chunk.file || "";
-            if (!id) return chunk;
+            if (explicitLinks.has(id)) return [];
+            if (!id) return [chunk];
             const name = (chunk.query || "Agent").replace(/[\[\]]/g, "");
-            return { type: "text" as const, content: `[${name}](agent:${id})`, isGenerating: chunk.isGenerating };
+            return [{ type: "text", content: `[${name}](agent:${id})`, isGenerating: chunk.isGenerating }];
         });
         const merged = mergeAdjacentTextChunks(mentioned);
         // A running persona review is superseded by the final block with the same id.
@@ -247,17 +252,14 @@ export function MessageRenderer({
             );
         }
         if (chunk.type === 'todos' && chunk.todos?.length) {
-            const steps = chunk.todos.map((t) => ({
-                status: t.status,
-                label: t.label,
+            const steps = chunk.todos.filter((todo) => todo.status !== "cancelled").map((todo) => ({
+                id: todo.id || todo.label,
+                label: todo.label,
+                done: todo.status === "done",
+                active: todo.status === "active",
+                assigneeId: todo.assigneeId,
             }));
-            return (
-                <PlanningBlock
-                    key={`todos-${index}`}
-                    steps={steps}
-                    isGenerating={isGenerating}
-                />
-            );
+            return <ProgressTracker key={`todos-${index}`} steps={steps} />;
         }
         if (chunk.type === 'place_map') {
             return <PlaceMap key={`map-${index}`} content={chunk.content} />;

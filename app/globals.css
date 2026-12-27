@@ -134,7 +134,7 @@
   --space-lg: 16px;
   --space-xl: 24px;
 
-  --icon-size: 19px;
+  --icon-size: var(--icon-md);
   --icon-stroke: 0.3px;
   --icon-sm: 14px;
   --icon-md: 16px;
@@ -676,6 +676,20 @@ html {
   -moz-osx-font-smoothing: auto;
   text-rendering: auto;
   font-feature-settings: normal;
+}
+
+@layer base {
+  .shape-ui-icon {
+    display: inline-flex;
+    width: var(--shape-icon-size, var(--icon-size));
+    height: var(--shape-icon-size, var(--icon-size));
+    vertical-align: middle;
+  }
+
+  .shape-ui-icon > svg {
+    width: 100%;
+    height: 100%;
+  }
 }
 
 .shape-icon {
@@ -1997,7 +2011,7 @@ html[data-chrome="macos"] [data-chrome-leading="true"] {
   width: 20%;
   height: 20%;
   border-radius: 50%;
-  background: var(--text-muted);
+  background: var(--agent-snake-color, var(--text-muted));
   animation: agent-step calc(16 * var(--step)) steps(1, end) infinite;
 }
 .agent-snake[data-activity="searching"] > i { animation-direction: reverse; }

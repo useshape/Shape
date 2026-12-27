@@ -50,7 +50,21 @@ pub fn tiny_or_simple_request(user: &str) -> bool {
         return true;
     }
     let words = t.split_whitespace().count();
-    words <= 4 && t.len() <= 48 && !t.contains('\n')
+    if words <= 4 && t.len() <= 48 && !t.contains('\n') {
+        return true;
+    }
+    // Short conversational questions stay in this chat. A real task names work to do.
+    if words == 0 || words > 8 || t.len() > 72 || t.contains('\n') {
+        return false;
+    }
+    let work = [
+        "fix", "add", "build", "implement", "create", "refactor", "audit", "write",
+        "change", "update", "remove", "delete", "make", "swarm", "improve", "edit",
+        "rename", "install", "deploy", "test", "review", "migrate", "replace",
+    ];
+    !lower
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .any(|word| work.contains(&word))
 }
 
 pub fn max_subagents() -> usize {
@@ -390,6 +404,14 @@ pub fn has_children(parent_id: &str) -> bool {
         .ok()
         .map(|g| g.values().any(|t| t.parent == parent_id))
         .unwrap_or(false)
+}
+
+pub fn is_direct_child(project_path: &str, parent_id: &str, thread_id: &str) -> bool {
+    if let Some(parent) = LIVE.lock().ok().and_then(|live| live.get(thread_id).map(|thread| thread.parent.clone())) {
+        return parent == parent_id;
+    }
+    history::find_conversation_by_id(thread_id, Some(project_path))
+        .is_some_and(|(_, chat)| chat.kind == "thread" && chat.parent_id.as_deref() == Some(parent_id))
 }
 
 /// The parent chat that owns this helper network.
@@ -1246,6 +1268,7 @@ mod tests {
         assert!(tiny_or_simple_request("hi"));
         assert!(tiny_or_simple_request("thanks"));
         assert!(tiny_or_simple_request("what is this?"));
+        assert!(tiny_or_simple_request("how are you and who are you"));
         assert!(!tiny_or_simple_request("Audit the app and website for regressions"));
         assert!(!tiny_or_simple_request("fix the login bug in the settings page"));
     }

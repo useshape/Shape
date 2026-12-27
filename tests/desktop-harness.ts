@@ -88,7 +88,7 @@ export async function openDesktopSession(browser: Pick<Browser, "addInitScript" 
       __TAURI_INTERNALS__: {
         metadata: { currentWindow: { label: "main" }, currentWebview: { label: "main", windowLabel: "main" } },
         transformCallback: () => ++handlerId,
-        invoke: async (command: string) => {
+        invoke: async (command: string, args: Record<string, unknown> = {}) => {
           switch (command) {
             case "plugin:event|listen":
               return handlerId;
@@ -98,6 +98,11 @@ export async function openDesktopSession(browser: Pick<Browser, "addInitScript" 
               return project;
             case "get_chat_title":
               return "New Chat";
+            case "read_file":
+              return "Example file contents";
+            case "open_in_app":
+              document.documentElement.dataset.e2eOpenIn = `${args.app}:${args.path}`;
+              return null;
             case "get_chat_generation_state":
               return {};
             case "get_conversations":

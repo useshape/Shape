@@ -14,7 +14,7 @@ use crate::core::ram_debug;
 
 mod policy;
 mod markup;
-use policy::{file_cache_insert, NUDGE_REASONING_ONLY, NUDGE_ASK_REASONING_ONLY, empty_length_needs_tool, readonly_hard_stop_after, DEDUPED_READONLY_TOOLS, tool_invalidates_reads, MAX_WAIT_CALLS_PER_TURN, duplicate_call_key, read_file_range_args, parse_read_result_range, duplicate_call_message, read_file_path_arg, is_access_denied_result, denied_path_retry_message, note_repeat, request_text, remember_edit, recovery_text, note_failure, StreamDrop, provider_retry, durable_user_turn, is_repeat_prose, is_redundant_coda, tool_result_looks_failed, record_usage, todos_required, starter_todos_json};
+use policy::{file_cache_insert, NUDGE_REASONING_ONLY, NUDGE_ASK_REASONING_ONLY, empty_length_needs_tool, readonly_hard_stop_after, DEDUPED_READONLY_TOOLS, tool_invalidates_reads, MAX_WAIT_CALLS_PER_TURN, duplicate_call_key, read_file_range_args, parse_read_result_range, duplicate_call_message, read_file_path_arg, is_access_denied_result, denied_path_retry_message, note_repeat, request_text, remember_edit, recovery_text, note_failure, StreamDrop, provider_retry, durable_user_turn, is_repeat_prose, is_redundant_coda, tool_result_looks_failed, record_usage, todos_required};
 use markup::{is_web_lookup, prune_turn_api_history, primary_edit_target, push_tool_result, drop_prior_page_shots, inject_page_screenshot, append_persisted_think, track_stream_chunk, resolve_abs, upsert_terminal_ui_chunk};
 
 
@@ -75,81 +75,15 @@ pub struct AgentTurnOutcome {
     pub steer_marks: Vec<(usize, String)>,
 }
 
-async fn seed_task_list(
-    config: &mut AgentTurnConfig<'_>,
-    request: &str,
-    allowed_tools: &[String],
-    final_full_response: &mut String,
-) -> bool {
-    let args = starter_todos_json(request);
-    let outcome = {
-        let ctx = ToolCtx {
-            project_path: config.project_path,
-            mode: config.mode,
-            ui: crate::agent::tools::dispatch::ToolUi::Live(config.app_handle),
-            agent_state: config.agent_state,
-            client: config.client,
-            api_key: config.api_key,
-            cancel: config.cancel.clone(),
-            index_state: config.index_state,
-            mcp_state: config.mcp_state,
-            pty_state: config.pty_state,
-            turn_id: config.proxy_ctx.turn_id.clone(),
-            conversation_id: config.proxy_ctx.conversation_id.clone(),
-            sealed_project: config.sealed_project,
-            allowed_tools: Some(allowed_tools),
-        };
-        dispatch::execute_tool_safe("update_todos", &args, &ctx).await
-    };
-    if outcome.tool_result.starts_with("ERROR:") || outcome.tool_result.starts_with("BLOCKED:") {
-        logging::note("task list seed failed");
-        return false;
-    }
-    let call_id = "call_seed_todos";
-    config.api_messages.push(json!({
-        "role": "assistant",
-        "content": "",
-        "tool_calls": [{
-            "id": call_id,
-            "type": "function",
-            "function": {
-                "name": "update_todos",
-                "arguments": args,
-            }
-        }]
-    }));
-    push_tool_result(
-        config.api_messages,
-        call_id,
-        "update_todos",
-        &format!(
-            "{}\nKeep this list current as steps finish. The user did not have to ask for it.",
-            outcome.tool_result
-        ),
-    );
-    if !outcome.ui_chunk.is_empty() {
-        upsert_terminal_ui_chunk(final_full_response, &outcome.ui_chunk);
-        emit_turn_chat_token(config, outcome.ui_chunk.clone());
-        track_stream_chunk(config, &outcome.ui_chunk, None);
-    }
-    streaming::emit_chat_status(
-        config.app_handle,
-        json!({
-            "phase": "tool",
-            "label": "Setting up the tasks",
-            "statusText": "Setting up the tasks.",
-            "conversationId": config.proxy_ctx.conversation_id,
-        }),
-    );
-    logging::note("seeded a task list for this job");
-    true
-}
-
 fn tool_api_key<'a>(provider: &streaming::LlmProvider, key: &'a str, name: &str) -> &'a str {
     if name.starts_with("plugin_") && matches!(provider, streaming::LlmProvider::OpenRouter) {
         return "";
     }
     key
+}
+
+fn turn_called_finish(calls: &[streaming::ToolCall]) -> bool {
+    !calls.is_empty() && calls.iter().all(|call| call.name == "finish")
 }
 
 fn has_finish_summary(calls: &[streaming::ToolCall]) -> bool {
@@ -363,7 +297,7 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
     let mut helper_wait_reminded = false;
     let mut helper_hold_nudged = false;
     let mut todos_set = false;
-    let mut todos_seeded = false;
+    let mut todos_reminded = false;
     let mut status_format_rejected = false;
     let mut verification_due = false;
     let mut verification_requested = false;
@@ -569,19 +503,6 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
             crate::agent::tools::schema::strip_spawn_subagent(&mut live_tools);
         }
         let allowed_tool_names = crate::agent::tools::schema::listed_tool_names(&live_tools);
-        if !todos_seeded {
-            todos_seeded = true;
-            let disabled = config
-                .agent_state
-                .turn_policy_for(conversation_id.as_deref())
-                .disabled_tools;
-            let helper = crate::agent::subagents::spawn_depth(conversation_id.as_deref()) > 0;
-            if todos_required(config.mode, &request, &live_tools, &disabled, helper)
-                && seed_task_list(&mut config, &request, &allowed_tool_names, &mut final_full_response).await
-            {
-                todos_set = true;
-            }
-        }
         if crate::core::log_mode::agent_trace() {
             let schema_chars = serde_json::to_string(&live_tools)
                 .map(|s| s.chars().count())
@@ -712,7 +633,7 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
             }
         }
 
-        let ending = outcome.tool_calls.iter().all(|call| call.name == "finish");
+        let ending = turn_called_finish(&outcome.tool_calls);
         if ending {
             if hold_for_helpers(
                 &mut config,
@@ -726,6 +647,9 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
                 continue;
             }
             if config.cancel.is_cancelled() {
+                break;
+            }
+            if crate::agent::subagents::tiny_or_simple_request(&request) {
                 break;
             }
             if (verification_due || mega_cook) && !verification_requested && loop_count > 1 {
@@ -934,7 +858,9 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
                 && !is_redundant_coda(&final_full_response, &reply)
             {
                 final_full_response.push_str(&reply);
-                streaming::emit_stream_token(config.app_handle, &config.proxy_ctx, reply);
+                if !outcome.reply_streamed {
+                    streaming::emit_stream_token(config.app_handle, &config.proxy_ctx, reply);
+                }
             }
             if hold_for_helpers(
                 &mut config,
@@ -948,6 +874,10 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
                 continue;
             }
             if config.cancel.is_cancelled() {
+                break;
+            }
+            if crate::agent::subagents::tiny_or_simple_request(&request) {
+                logging::note("stop: short reply needs no second pass");
                 break;
             }
             if (confirm_done || mega_cook) && !confirm_done_requested {
@@ -984,7 +914,8 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
             break;
         }
 
-        let status_text = streaming::status_narration(&outcome.content);
+        let helper_update = streaming::chat_text_for_response(&outcome.content, true);
+        let status_text = helper_update.is_empty().then(|| streaming::status_narration(&outcome.content)).flatten();
         let tool_calls = outcome.tool_calls;
 
         // OpenCode: a length-capped step must not run truncated tool JSON.
@@ -1027,31 +958,30 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
                 }),
             );
         }
+        if !helper_update.is_empty() && !is_repeat_prose(&final_full_response, &helper_update) {
+            let update = format!("\n\n{helper_update}\n\n");
+            final_full_response.push_str(&update);
+            track_stream_chunk(&config, &update, None);
+            emit_turn_chat_token(&config, update);
+        }
 
-        if !todos_set {
+        if !todos_set && !todos_reminded && !tool_calls.iter().any(|call| call.name == "update_todos") {
             let disabled = config
                 .agent_state
                 .turn_policy_for(conversation_id.as_deref())
                 .disabled_tools;
             let helper = crate::agent::subagents::spawn_depth(conversation_id.as_deref()) > 0;
             if todos_required(config.mode, &request, &live_tools, &disabled, helper) {
-                let has_todos = tool_calls.iter().any(|call| call.name == "update_todos");
-                if !has_todos {
-                    if seed_task_list(&mut config, &request, &allowed_tool_names, &mut final_full_response).await {
-                        todos_set = true;
-                    } else {
-                        logging::note("blocked: update_todos required before other tools");
-                        for call in &tool_calls {
-                            push_tool_result(
-                                config.api_messages,
-                                &call.id,
-                                &call.name,
-                                "BLOCKED: call update_todos before any other tool. Send 3 to 5 steps, one in_progress.",
-                            );
-                        }
-                        continue;
-                    }
+                todos_reminded = true;
+                for call in &tool_calls {
+                    push_tool_result(
+                        config.api_messages,
+                        &call.id,
+                        &call.name,
+                        "BLOCKED: call update_todos with the work this request needs and stable task ids, then retry this call.",
+                    );
                 }
+                continue;
             }
         }
 
@@ -1297,10 +1227,6 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
                 continue;
             }
 
-            if call.name == "update_todos" {
-                todos_set = true;
-            }
-
             if call.name == "wait" {
                 wait_calls += 1;
                 if wait_calls > MAX_WAIT_CALLS_PER_TURN {
@@ -1400,6 +1326,9 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
                 continue;
             }
             let tool_outcome = dispatch::execute_tool_safe(&call.name, &call.arguments, &ctx).await;
+            if call.name == "update_todos" && !tool_outcome.ui_chunk.is_empty() {
+                todos_set = true;
+            }
             if matches!(call.name.as_str(), "run_terminal" | "read_lints" | "inspect_runtime" | "screenshot_page") {
                 verification_due = false;
             }
@@ -1536,6 +1465,7 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
 
         if !tool_calls.is_empty()
             && status_text.is_none()
+            && helper_update.is_empty()
             && !outcome.content.trim().is_empty()
             && !status_format_rejected
         {
@@ -1794,6 +1724,16 @@ mod reply_dedupe_tests {
         assert!(needs_visible_reply(&hidden, "Let me check."));
         assert!(!needs_visible_reply(&hidden, answer));
         assert!(!needs_visible_reply("<plugin_connect>Authorize</plugin_connect>", ""));
+    }
+
+    #[test]
+    fn a_plain_reply_with_no_tools_is_not_a_finish_call() {
+        assert!(!turn_called_finish(&[]));
+        assert!(turn_called_finish(&[streaming::ToolCall {
+            name: "finish".into(),
+            id: "done".into(),
+            arguments: "{}".into(),
+        }]));
     }
 
     #[test]

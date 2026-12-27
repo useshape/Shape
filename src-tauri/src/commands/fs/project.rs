@@ -11,52 +11,30 @@ use tauri::{AppHandle, Emitter, Manager, State};
 use super::*;
 
 #[cfg(windows)]
-pub(super) fn windows_gui_exe(name: &str) -> String {
-    let exe_name = match name {
-        "cursor" => "Cursor.exe",
-        "code" => "Code.exe",
-        "zed" => "Zed.exe",
-        "windsurf" => "Windsurf.exe",
-        "subl" => "sublime_text.exe",
-        "idea" => "idea64.exe",
-        "webstorm" => "webstorm64.exe",
-        "pycharm" => "pycharm64.exe",
-        "goland" => "goland64.exe",
-        "rider" => "rider64.exe",
-        "fleet" => "Fleet.exe",
-        "studio" => "studio64.exe",
-        "trae" => "Trae.exe",
-        "antigravity" => "Antigravity.exe",
-        "lapce" => "lapce.exe",
-        "nvim" => "nvim.exe",
-        "hx" => "hx.exe",
-        "emacs" => "emacs.exe",
-        "vim" => "vim.exe",
-        _ => "",
-    };
-    let output = Command::new("where").arg(name).output();
-    let Ok(output) = output else {
-        return name.to_string();
-    };
-    let text = String::from_utf8_lossy(&output.stdout);
-    for line in text.lines() {
-        let path = PathBuf::from(line.trim());
-        if path.extension().and_then(|ext| ext.to_str()) == Some("exe") && path.is_file() {
-            return path.to_string_lossy().to_string();
-        }
-        if !exe_name.is_empty() {
-            let mut dir = path.parent();
-            for _ in 0..5 {
-                let Some(folder) = dir else { break };
-                let candidate = folder.join(exe_name);
-                if candidate.is_file() {
-                    return candidate.to_string_lossy().to_string();
-                }
-                dir = folder.parent();
-            }
+fn windows_gui_exe(launcher: &str, executable: &str, folder: &str) -> Option<PathBuf> {
+    let install_dirs = std::env::var_os("LOCALAPPDATA")
+        .map(|dir| PathBuf::from(dir).join("Programs"))
+        .into_iter()
+        .chain(std::env::var_os("ProgramFiles").map(PathBuf::from));
+    for dir in install_dirs {
+        let candidate = dir.join(folder).join(executable);
+        if candidate.is_file() {
+            return Some(candidate);
         }
     }
-    name.to_string()
+    let output = Command::new("where.exe")
+        .arg(launcher)
+        .creation_flags(0x08000000)
+        .output()
+        .ok()?;
+    String::from_utf8_lossy(&output.stdout).lines().find_map(|line| {
+        let path = PathBuf::from(line.trim());
+        path.ancestors()
+            .skip(1)
+            .take(3)
+            .map(|dir| dir.join(executable))
+            .find(|candidate| candidate.is_file())
+    })
 }
 
 pub async fn open_in_app(app: String, path: String) -> Result<(), AppError> {
@@ -65,10 +43,13 @@ pub async fn open_in_app(app: String, path: String) -> Result<(), AppError> {
         if key == "explorer" {
             #[cfg(target_os = "windows")]
             {
-                Command::new("explorer")
-                    .arg(path.replace("/", "\\"))
-                    .spawn()
-                    .map_err(|e| AppError::Io(e))?;
+                let path = path.replace('/', "\\");
+                let target = if std::path::Path::new(&path).is_file() {
+                    format!("/select,{path}")
+                } else {
+                    path
+                };
+                Command::new("explorer").arg(target).spawn()?;
             }
             #[cfg(target_os = "macos")]
             {
@@ -81,71 +62,41 @@ pub async fn open_in_app(app: String, path: String) -> Result<(), AppError> {
             return Ok::<(), AppError>(());
         }
 
-        let exe = match key.as_str() {
-            "vscode" => "code",
-            other => other,
+        let (launcher, label) = match key.as_str() {
+            "cursor" => ("cursor", "Cursor"),
+            "code" | "vscode" => ("code", "Visual Studio Code"),
+            "zed" => ("zed", "Zed"),
+            "devin" => ("devin-desktop", "Devin"),
+            _ => return Err(AppError::Message("Unsupported Open in application.".into())),
         };
 
         #[cfg(target_os = "macos")]
         {
-            let bundle = match key.as_str() {
-                "cursor" => Some("Cursor"),
-                "vscode" | "code" => Some("Visual Studio Code"),
-                "zed" => Some("Zed"),
-                "windsurf" => Some("Windsurf"),
-                "subl" => Some("Sublime Text"),
-                "idea" => Some("IntelliJ IDEA"),
-                "webstorm" => Some("WebStorm"),
-                "pycharm" => Some("PyCharm"),
-                "goland" => Some("GoLand"),
-                "rider" => Some("Rider"),
-                "fleet" => Some("Fleet"),
-                "studio" => Some("Android Studio"),
-                "trae" => Some("Trae"),
-                "lapce" => Some("Lapce"),
-                "emacs" => Some("Emacs"),
-                "vim" => Some("MacVim"),
-                _ => None,
-            };
-            if let Some(bundle) = bundle {
-                Command::new("open")
-                    .args(["-a", bundle, &path])
-                    .spawn()
-                    .map_err(|e| AppError::Io(e))?;
-            } else {
-                Command::new(exe)
-                    .arg(&path)
-                    .spawn()
-                    .map_err(|e| AppError::Io(e))?;
-            }
+            let _ = launcher;
+            Command::new("open").args(["-a", label, &path]).spawn()?;
             return Ok::<(), AppError>(());
         }
 
         #[cfg(windows)]
         {
-            // `start` opens a console. Launch the GUI exe directly when we can find it.
-            let resolved = windows_gui_exe(exe);
-            let mut cmd = if resolved.to_ascii_lowercase().ends_with(".exe") {
-                let mut gui = Command::new(&resolved);
-                gui.arg(&path);
-                gui
-            } else {
-                let mut shim = Command::new("cmd");
-                shim.args(["/C", exe, &path]);
-                shim
+            let (executable, folder) = match launcher {
+                "cursor" => ("Cursor.exe", "cursor"),
+                "code" => ("Code.exe", "Microsoft VS Code"),
+                "zed" => ("Zed.exe", "Zed"),
+                _ => ("Devin.exe", "Devin"),
             };
-            const CREATE_NO_WINDOW: u32 = 0x08000000;
-            cmd.creation_flags(CREATE_NO_WINDOW);
-            cmd.spawn().map_err(|e| AppError::Io(e))?;
+            let resolved = windows_gui_exe(launcher, executable, folder)
+                .ok_or_else(|| AppError::Message(format!("Couldn't find {label}. Check that it is installed.")))?;
+            Command::new(resolved).arg(&path).spawn()?;
             return Ok::<(), AppError>(());
         }
 
         #[cfg(not(any(target_os = "macos", windows)))]
         {
-            Command::new(exe)
+            Command::new(launcher)
                 .arg(&path)
                 .spawn()
-                .map_err(|e| AppError::Io(e))?;
+                .map_err(|e| AppError::Message(format!("Couldn't open {label}: {e}")))?;
             Ok::<(), AppError>(())
         }
     })

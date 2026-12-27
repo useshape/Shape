@@ -167,12 +167,14 @@ export type Chunk = {
     reviewModel?: string;
     /** Inline plan markdown when the saved file is not on disk yet. */
     planMarkdown?: string;
+    subagentMetadataOnly?: boolean;
     todos?: Array<{
         id: string;
         label: string;
         status: "done" | "active" | "pending" | "cancelled";
         detail?: string;
         estimate?: string;
+        assigneeId?: string;
     }>;
     visitUrl?: string;
     visitHost?: string;

@@ -29,5 +29,24 @@ test.describe("tabs", () => {
     await workspace.getByRole("button", "Changes").tap();
     await expect(screen.getByText("No file changes.", { exact: true })).toBeVisible();
     await expect(screen.getByRole("textbox", "Filter files")).toHaveCount(0);
+
+    await browser.evaluate(() => window.dispatchEvent(new CustomEvent("shape-open-workspace-file", {
+      detail: { path: "C:/Users/User/Desktop/shape-monorepo/shape/notes.txt" },
+    })));
+    await workspace.getByRole("button", "Open in").tap();
+    const openIn = screen.getByRole("menu");
+    await expect(openIn.getByRole("menuitem")).toHaveCount(5);
+    for (const target of ["Cursor", "Zed", "VS Code", "Devin", "File Explorer"]) {
+      await expect(openIn.getByRole("menuitem", target)).toBeVisible();
+    }
+    const sizes = await browser.evaluate(() => Array.from(
+      document.querySelectorAll<HTMLElement>('[role="menuitem"] .shape-ui-icon'),
+      (icon) => `${getComputedStyle(icon).width} × ${getComputedStyle(icon).height}`,
+    ));
+    expect(sizes).toEqual(Array(5).fill("16px × 16px"));
+    await openIn.getByRole("menuitem", "Devin").tap();
+    await expect.poll(() => browser.evaluate(() => document.documentElement.dataset.e2eOpenIn)).toBe(
+      "devin:C:/Users/User/Desktop/shape-monorepo/shape/notes.txt",
+    );
   });
 });

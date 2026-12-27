@@ -11,6 +11,7 @@ test.describe("chat", () => {
     await expect(screen.getByRole("navigation").getByRole("button", "New chat")).toBeVisible();
     await expect(screen.getByRole("textbox", "Build with Shape")).toBeVisible();
     await expect(screen.getByText("Cannot read properties of undefined")).toHaveCount(0);
+
   });
 
   test("two streaming chats keep their subagent filters and palette searches", async ({ app, browser, screen }) => {
@@ -175,6 +176,35 @@ test.describe("chat", () => {
     await expect(palette).toHaveValue("/current live");
     await expect(screen.getByRole("button", /background update/)).toBeVisible();
     await palette.press("Escape");
+
+    const workspace = screen.getByRole("complementary", "Workspace");
+    await workspace.getByRole("button", "Tasks", { exact: true }).tap();
+    const tasks = () => browser.evaluate(() => document.querySelector('[aria-label="Workspace"]')?.textContent ?? "");
+    await expect.poll(tasks).toContain("No tasks");
+    await token("alpha", `\n<subagent_ref id="thread-alpha-review" agent="Metadata title" status="running" render="metadata" />
+<todos title="Tasks">
+<todo id="nav" status="in_progress" assignee="thread-alpha-review">Audit navigation</todo>
+<todo id="old" status="pending">Old copy</todo>
+</todos>\n\nI asked [the reviewer](agent:thread-alpha-review) to audit navigation.\n`);
+    await expect.poll(tasks).toContain("Audit navigation");
+    await expect(workspace.getByRole("button", "Alpha reviewer")).toBeVisible();
+    await expect.poll(transcript).toContain("I asked the reviewer to audit navigation.");
+    await expect.poll(transcript).not.toContain("Metadata title");
+    await expect.poll(() => browser.evaluate(() => Array.from(
+      document.querySelectorAll('[data-chat-scroll] button:has([data-activity="idle"])'),
+      (button) => button.textContent?.trim(),
+    ))).toContain("the reviewer");
+
+    await token("alpha", `\n<todos title="Tasks">
+<todo id="nav" status="pending" assignee="thread-alpha-review">Reopen navigation audit</todo>
+<todo id="verify" status="in_progress">Verify shortcuts</todo>
+</todos>\n`);
+    await expect.poll(tasks).toContain("Reopen navigation audit");
+    await expect.poll(tasks).toContain("Verify shortcuts");
+    await expect.poll(tasks).not.toContain("Old copy");
+
+    await token("alpha", '\n<todos title="Tasks"></todos>\n');
+    await expect.poll(tasks).toContain("No tasks");
 
     await screen.getByRole("button", "Beta chat").tap();
     await expect.poll(transcript).toContain("Beta live reply");

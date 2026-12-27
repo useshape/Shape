@@ -515,7 +515,7 @@ export function AgentLayout({ children }: { children: React.ReactNode }) {
             <div className={cn(
                 "relative flex min-h-0 min-w-0 flex-1 flex-row overflow-hidden border-l border-border/50 bg-panel",
             )} data-agent-panel="">
-                <div className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+                <div className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden" data-chat-stage="">
                 <AgentChrome
                     rightOpen={rightExpanded}
                     onToggleRight={toggleWorkspace}

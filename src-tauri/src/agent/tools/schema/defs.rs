@@ -631,7 +631,7 @@ pub(super) fn stop_subagent() -> Value {
 pub(super) fn report_progress() -> Value {
     tool(
         "report_progress",
-        "Share a short plain milestone in chat and keep working. One sentence. Name helpers in plain words. No brackets, markdown links, or dashes.",
+        "Share a short milestone in chat and keep working. Write one natural sentence. To refer to a helper, use [a short name](agent:thread-id) with the id returned by spawn_subagent.",
         json!({
             "type": "object",
             "properties": {"message": {"type": "string", "maxLength": 480}},
@@ -644,15 +644,13 @@ pub(super) fn report_progress() -> Value {
 pub(super) fn update_todos() -> Value {
     tool(
         "update_todos",
-        "Keep a task list for any job that is more than a single small edit, even if the user did not ask for a checklist. Call this before the work starts, then again when a step finishes or the active step changes. Skip it only for a one-line change or a short question. Send the full list on every call, one in_progress. Every item needs a short label, a one-sentence detail of what done looks like, and a rough estimate (for example 10m, 45m, 2h).",
+        "Keep a task list for any job that is more than a single small edit. Call before work and whenever it changes. Send the full current list in display order, keeping ids for existing tasks. Add new items, omit removed ones, and reopen completed ones when needed. An empty list clears it. Independent tasks may be in progress together. Set assignee_id using the thread id from spawn_subagent when you delegate a task. Omit it to leave a task unassigned.",
         json!({
             "type": "object",
             "properties": {
                 "title": {"type": "string", "description": "Checklist title (default: Todos)."},
                 "todos": {
                     "type": "array",
-                    "minItems": 1,
-                    "maxItems": 5,
                     "items": {
                         "type": "object",
                         "properties": {
@@ -660,13 +658,14 @@ pub(super) fn update_todos() -> Value {
                             "content": {"type": "string", "description": "Short label, a few words."},
                             "detail": {"type": "string", "description": "One or two sentences: what this task does and what done looks like. No title restatement."},
                             "estimate": {"type": "string", "description": "Rough time for this task only, like 10m, 45m, or 2h."},
+                            "assignee_id": {"type": "string", "description": "Optional thread id returned by spawn_subagent in this chat."},
                             "status": {
                                 "type": "string",
                                 "enum": ["pending", "in_progress", "completed", "cancelled"],
                                 "description": "pending | in_progress | completed | cancelled"
                             }
                         },
-                        "required": ["id", "content", "detail", "estimate", "status"],
+                        "required": ["id", "content", "status"],
                         "additionalProperties": false
                     }
                 }

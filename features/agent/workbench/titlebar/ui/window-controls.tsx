@@ -1,41 +1,46 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { cn } from "@/lib/utils";
 import { TRAFFIC_LIGHTS_INSET, WINDOWS_CONTROLS_WIDTH, useChromeKind } from "@/lib/ui/chrome-platform";
 import { TrafficLights } from "./traffic-lights";
+import { Icon } from "@/components/ui/icon";
+
+function WindowGlyph({ children }: { children: ReactNode }) {
+    return <Icon size={10}><svg viewBox="0 0 10 10">{children}</svg></Icon>;
+}
 
 export function IconMinimize() {
     return (
-        <svg width="10" height="10" viewBox="0 0 10 10" xmlns="http://www.w3.org/2000/svg">
+        <WindowGlyph>
             <path d="M0 5H10" stroke="currentColor" strokeWidth="1" fill="none" />
-        </svg>
+        </WindowGlyph>
     );
 }
 
 export function IconMaximize() {
     return (
-        <svg width="10" height="10" viewBox="0 0 10 10" xmlns="http://www.w3.org/2000/svg">
+        <WindowGlyph>
             <rect x="0.5" y="0.5" width="9" height="9" stroke="currentColor" strokeWidth="1" fill="none" />
-        </svg>
+        </WindowGlyph>
     );
 }
 
 export function IconRestore() {
     return (
-        <svg width="10" height="10" viewBox="0 0 10 10" xmlns="http://www.w3.org/2000/svg">
+        <WindowGlyph>
             <path d="M2.5 2.5V0.5H9.5V7.5H7.5" stroke="currentColor" strokeWidth="1" fill="none" />
             <rect x="0.5" y="2.5" width="7" height="7" stroke="currentColor" strokeWidth="1" fill="none" />
-        </svg>
+        </WindowGlyph>
     );
 }
 
 export function IconClose() {
     return (
-        <svg width="10" height="10" viewBox="0 0 10 10" xmlns="http://www.w3.org/2000/svg">
+        <WindowGlyph>
             <path d="M0.5 0.5L9.5 9.5M9.5 0.5L0.5 9.5" stroke="currentColor" strokeWidth="1" fill="none" />
-        </svg>
+        </WindowGlyph>
     );
 }
 

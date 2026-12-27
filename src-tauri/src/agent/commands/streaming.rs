@@ -275,18 +275,24 @@ pub(crate) fn visible_reply(text: &str) -> String {
         .to_string()
 }
 
-/// What the chat shows for one model response. Tool calls and status lines
-/// stay in the transcript the model sees, not in the user's message.
+/// Show the reply and prose that refers to a helper, including beside a tool call.
 pub(crate) fn chat_text_for_response(content: &str, has_tools: bool) -> String {
-    if has_tools {
-        return String::new();
-    }
     let reply = visible_reply(content);
-    if reply.is_empty() || is_status_narration(&reply) {
+    if has_helper_link(&reply) && (!has_tools || (reply.chars().count() <= 480 && !reply.contains(['<', '\r', '\n']))) {
+        return reply;
+    }
+    if has_tools || reply.is_empty() || is_status_narration(&reply) {
         String::new()
     } else {
         reply
     }
+}
+
+pub(crate) fn has_helper_link(text: &str) -> bool {
+    static LINK: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r"\[[^\[\]\r\n]+\]\(agent:thread-[a-zA-Z0-9_-]{1,93}\)").expect("agent link pattern")
+    });
+    LINK.is_match(text)
 }
 
 /// A short, user-facing progress update that precedes a tool call.
@@ -547,6 +553,8 @@ pub struct StreamOutcome {
     /// every subsequent loop.
     #[allow(dead_code)]
     pub reasoning_details: Option<Value>,
+    /// True when reply text was already sent to the chat while the model streamed.
+    pub reply_streamed: bool,
 }
 
 /// Stream a chat completion from OpenRouter with native tool calling.
@@ -699,6 +707,7 @@ pub async fn stream_chat(
                 had_reasoning: false,
                 reasoning: None,
                 reasoning_details: None,
+                reply_streamed: false,
             });
         }
         Err(err) => return Err(err),
@@ -766,6 +775,7 @@ pub async fn stream_chat(
     // Previously we deferred whenever tools were *registered*, which meant every
     // agent turn buffered the final answer until SSE ended — text popped in at once.
     let mut defer_content_emit = false;
+    let mut reply_streamed = false;
 
     // Tool calls are streamed as deltas keyed by `index`. We accumulate by index.
     let mut tool_call_buf: Vec<ToolCallAccumulator> = Vec::new();
@@ -789,6 +799,7 @@ pub async fn stream_chat(
                     had_reasoning,
                     reasoning: nonempty_string(reasoning_acc.clone()),
                     reasoning_details: nonempty_details(&reasoning_details_acc),
+                    reply_streamed,
                 });
             }
             next = stream.next() => next,
@@ -810,6 +821,7 @@ pub async fn stream_chat(
                 had_reasoning,
                 reasoning: nonempty_string(reasoning_acc.clone()),
                 reasoning_details: nonempty_details(&reasoning_details_acc),
+                reply_streamed,
             });
         }
 
@@ -854,6 +866,7 @@ pub async fn stream_chat(
                     had_reasoning,
                     reasoning: nonempty_string(reasoning_acc.clone()),
                     reasoning_details: nonempty_details(&reasoning_details_acc),
+                    reply_streamed,
                 });
             }
             let line = buffer[..newline_pos].trim().to_string();
@@ -927,11 +940,13 @@ pub async fn stream_chat(
                         if !clean.is_empty() {
                             content.push_str(&clean);
                             token_count += 1;
-                            if defer_content_emit
-                                || !tool_call_buf.is_empty()
-                                || status_narration(&content).is_some()
-                            {
+                            // Reply text belongs in the chat. The bottom status line is
+                            // only for a tool step, never a partial answer.
+                            if defer_content_emit || !tool_call_buf.is_empty() {
                                 emit_live_status(app_handle, proxy_ctx, &content);
+                            } else {
+                                token_buffer.push_str(&clean);
+                                reply_streamed = true;
                             }
                         }
                     }
@@ -1080,6 +1095,10 @@ pub async fn stream_chat(
     leaked_calls.append(&mut final_leaked);
     if !final_clean.is_empty() {
         content.push_str(&final_clean);
+        if !defer_content_emit {
+            emit_stream_token(app_handle, proxy_ctx, final_clean);
+            reply_streamed = true;
+        }
     }
 
     let structured_calls = finalize_tool_calls(tool_call_buf);
@@ -1159,6 +1178,7 @@ pub async fn stream_chat(
         had_reasoning,
         reasoning: nonempty_string(reasoning_acc),
         reasoning_details: nonempty_details(&reasoning_details_acc),
+        reply_streamed,
     })
 }
 

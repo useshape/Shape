@@ -15,7 +15,7 @@ import { ChatInput } from "./composer/input";
 import { ChatMessageList } from "./message/list";
 import { ChatErrorDialog } from "./blocks/error";
 import { ChatEmptyState } from "./shell/empty";
-import { SphereOrbit } from "./shell/sphere-orbit";
+import { EmptyLetterGlitch } from "./shell/letter-glitch";
 import { isTalkWorkspace, useWorkspaceMode } from "@/lib/ui/workspace-mode";
 import { parseMessageForChat, type Chunk } from "./md/renderer";
 import { ChatHistoryStepper, useChatTurnActive } from "./shell/history-stepper";
@@ -155,7 +155,7 @@ export default function Chat({
         for (let i = session.messages.length - 1; i >= 0; i--) {
             const message = session.messages[i];
             if (message?.role !== "assistant") continue;
-            const found = parseMessageForChat(message).find((chunk) => chunk.type === "todos" && chunk.todos?.length);
+            const found = parseMessageForChat(message).find((chunk) => chunk.type === "todos");
             if (found) {
                 block = found;
                 break;
@@ -163,14 +163,8 @@ export default function Chat({
         }
         return (block?.todos ?? [])
             .filter((item) => item.status !== "cancelled")
-            .map((item) => ({
-                id: item.id || item.label,
-                label: item.label,
-                status: item.status === "active" && !session.isLoading ? "pending" as const : item.status,
-                detail: item.detail,
-                estimate: item.estimate,
-            }));
-    }, [session.messages, session.isLoading]);
+            .map((item) => ({ ...item, id: item.id || item.label }));
+    }, [session.messages]);
 
     const reviewHandlers = React.useRef({
         onAcceptAll: session.handleAcceptAll,
@@ -365,39 +359,6 @@ export default function Chat({
         setNewBelow(0);
         setHideNewBelow(false);
     };
-    const emptyStageRef = React.useRef<HTMLDivElement>(null);
-    const emptyStackRef = React.useRef<HTMLDivElement>(null);
-    const [emptyTop, setEmptyTop] = React.useState(0);
-    const emptyTopMotion = React.useRef(false);
-
-    React.useLayoutEffect(() => {
-        if (!emptyStage) {
-            emptyTopMotion.current = false;
-            return;
-        }
-        const stage = emptyStageRef.current;
-        const stack = emptyStackRef.current;
-        if (!stage || !stack) return;
-
-        const place = () => {
-            return Math.max(16, Math.round((stage.clientHeight - stack.offsetHeight) / 2));
-        };
-
-        setEmptyTop(place());
-        const ro = new ResizeObserver(() => {
-            setEmptyTop(place());
-        });
-        ro.observe(stage);
-        ro.observe(stack);
-        const raf = window.requestAnimationFrame(() => {
-            emptyTopMotion.current = true;
-        });
-        return () => {
-            ro.disconnect();
-            window.cancelAnimationFrame(raf);
-        };
-    }, [emptyStage]);
-
     const turnLabels = useMemo(
         () =>
             session.messageGroups.map((group) => {
@@ -609,20 +570,10 @@ export default function Chat({
             </div>
 
             {emptyStage ? (
-                <div
-                    ref={emptyStageRef}
-                    className="relative flex min-h-0 flex-1 flex-col items-center overflow-hidden"
-                >
-                    <SphereOrbit bleedTop holeRef={emptyStackRef} query={session.inputValue} className="absolute inset-0 z-0" />
+                <div className="relative flex min-h-0 flex-1 flex-col items-center justify-center overflow-hidden">
+                    <EmptyLetterGlitch />
                     <div
-                        ref={emptyStackRef}
                         className={cn("relative z-10 flex w-full shrink-0 flex-col items-center gap-4", sectionPadding, columnWidth)}
-                        style={{
-                            marginTop: emptyTop,
-                            transition: emptyTopMotion.current
-                                ? "margin-top 920ms cubic-bezier(0.22, 1, 0.36, 1)"
-                                : "none",
-                        }}
                     >
                         <ChatEmptyState modelId={session.selectedModel} />
                         <div className="w-full">

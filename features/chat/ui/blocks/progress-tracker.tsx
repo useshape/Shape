@@ -1,12 +1,16 @@
 "use client";
 
 import { cn } from "@/lib/utils";
+import { Check } from "@coolicons/react";
+import { Icon } from "@/components/ui/icon";
+import { AgentReference } from "@/features/agent/subagents/reference";
 
 export type ProgressStep = {
     id: string;
     label: string;
     done?: boolean;
     active?: boolean;
+    assigneeId?: string;
 };
 
 /** Task rows. Steps follow the plan; they do not tick themselves. */
@@ -29,14 +33,17 @@ export function ProgressTracker({ steps }: { steps: ProgressStep[] }) {
                         )}
                     >
                         {step.done ? (
-                            <svg viewBox="0 0 24 24" className="size-3" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
-                                <path d="M6.5 12.5l3.5 3.5 7.5-8" />
-                            </svg>
+                            <Icon icon={Check} size={11} />
                         ) : null}
                     </span>
-                    <span className={cn("min-w-0 truncate text-sm font-regular leading-5", step.done ? "text-text-muted" : "text-text-primary")}>
-                        {step.label}
-                    </span>
+                    <div className="min-w-0 flex-1">
+                        <p className={cn("truncate text-sm font-regular leading-5", step.done ? "text-text-muted" : "text-text-primary")}>
+                            {step.label}
+                        </p>
+                        {step.assigneeId ? (
+                            <p className="text-xs"><AgentReference id={step.assigneeId} showStatus /></p>
+                        ) : null}
+                    </div>
                 </li>
             ))}
         </ul>

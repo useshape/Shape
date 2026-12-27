@@ -19,11 +19,11 @@ it("opens a real thread from assistant markdown and preserves its completed stat
     applySubagentEvent({ id, conversationId, title: "Review", status: "running" });
     const host = document.createElement("div");
     const root = createRoot(host);
-    await act(async () => root.render(<ChatMarkdown content="With [Review](agent:thread-review)" />));
+    await act(async () => root.render(<ChatMarkdown content="With [the routing helper](agent:thread-review) on navigation." />));
     const button = host.querySelector("button")!;
-    expect(button.textContent).toContain("Review");
+    expect(button.textContent).toContain("the routing helper");
     expect(button.className).toContain("text-info");
-    expect(button.querySelector(".agent-snake")).toBeNull();
+    expect(button.querySelector(".agent-snake")?.getAttribute("data-activity")).toBe("idle");
     button.click();
     expect(getActiveSubagent(conversationId)?.id).toBe(id);
     expect(getActiveSubagent("another-chat")).toBeNull();

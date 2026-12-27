@@ -66,12 +66,13 @@ fn push_finished_turn(
     }
     trailing_users.reverse();
     if marks.is_empty() {
-        history::replace_or_push_assistant(hist, assistant);
+        // The user message is still last while the reply lives in the in-flight
+        // buffer. Put it back before the finished assistant, or the turn saves
+        // as assistant then user.
         for msg in trailing_users {
-            if !hist.iter().any(|m| m.role == "user" && m.content == msg.content) {
-                hist.push(msg);
-            }
+            hist.push(msg);
         }
+        history::replace_or_push_assistant(hist, assistant);
         return;
     }
     let full = assistant.content.clone();
@@ -1340,6 +1341,9 @@ pub async fn send_chat_message(
             }),
         );
 
+        // Drop the live partial before saving. Otherwise persistence appends
+        // the streamed reply after the user message that was just restored.
+        state.clear_in_flight_if(&turn_id);
         let _ = history::save_current_conversation(&state, &turn_store);
     } else if still_this_turn && !was_cancelled {
         // User started a new chat or switched conversations while this turn was
@@ -1709,5 +1713,31 @@ mod tests {
         let names = schema::listed_tool_names(&tools);
         assert!(names.iter().any(|name| name == "plugin_list"));
         assert!(names.iter().any(|name| name == "load_tools"));
+    }
+
+    fn chat_msg(role: &str, content: &str) -> ChatMessage {
+        ChatMessage {
+            role: role.to_string(),
+            content: content.to_string(),
+            timestamp: 1.0,
+            stats: None,
+            model: None,
+            feedback: None,
+            hidden: false,
+        }
+    }
+
+    #[test]
+    fn finished_reply_stays_after_the_user_message() {
+        let mut hist = vec![chat_msg("user", "can you see github")];
+        push_finished_turn(
+            &mut hist,
+            chat_msg("assistant", "Yes, I can work with GitHub."),
+            &[],
+        );
+        assert_eq!(hist.len(), 2);
+        assert_eq!(hist[0].role, "user");
+        assert_eq!(hist[1].role, "assistant");
+        assert_eq!(hist[1].content, "Yes, I can work with GitHub.");
     }
 }
