@@ -113,31 +113,40 @@ function emitReady(url: string) {
 
 async function attachListeners(ptyId: number) {
     const { listen } = await import("@tauri-apps/api/event");
+    const cleanup: Array<() => void> = [];
 
-    const unOut = await listen<{ id: number; data: string }>("pty-output", (ev) => {
-        if (ev.payload.id !== ptyId) return;
-        terminalSessionStore.appendPtyOutput(ptyId, ev.payload.data);
-        noteDevRunOutput(ev.payload.data);
-    });
+    try {
+        const unOut = await listen<{ id: number; data: string }>("pty-output", (ev) => {
+            if (ev.payload.id !== ptyId) return;
+            terminalSessionStore.appendPtyOutput(ptyId, ev.payload.data);
+            noteDevRunOutput(ev.payload.data);
+        });
+        cleanup.push(unOut);
 
-    const unExit = await listen<{ id: number; exit_code?: number | null }>("pty-exit", (ev) => {
-        if (ev.payload.id !== ptyId) return;
-        noteDevRunExit(ev.payload.exit_code ?? 0);
-        if (runtime?.ptyId === ptyId) {
-            runtime.unOut();
-            runtime.unExit();
-            runtime.unReady();
-            runtime = null;
-        }
-    });
+        const unExit = await listen<{ id: number; exit_code?: number | null }>("pty-exit", (ev) => {
+            if (ev.payload.id !== ptyId) return;
+            noteDevRunExit(ev.payload.exit_code ?? 0);
+            if (runtime?.ptyId === ptyId) {
+                runtime.unOut();
+                runtime.unExit();
+                runtime.unReady();
+                runtime = null;
+            }
+        });
+        cleanup.push(unExit);
 
-    const unReady = await listen<{ id: number; url: string }>("preview-ready", (ev) => {
-        if (ev.payload.id !== ptyId) return;
-        console.info("[preview] ready event", ev.payload.url);
-        emitReady(ev.payload.url);
-    });
+        const unReady = await listen<{ id: number; url: string }>("preview-ready", (ev) => {
+            if (ev.payload.id !== ptyId) return;
+            console.info("[preview] ready event", ev.payload.url);
+            emitReady(ev.payload.url);
+        });
+        cleanup.push(unReady);
 
-    return { unOut, unExit, unReady };
+        return { unOut, unExit, unReady };
+    } catch (error) {
+        for (const dispose of cleanup) dispose();
+        throw error;
+    }
 }
 
 /**
@@ -180,46 +189,69 @@ export async function ensureBackgroundRun(command: string, cwdOverride?: string)
         const { listen } = await import("@tauri-apps/api/event");
         const { invoke } = await import("@tauri-apps/api/core");
         const spawnId: { current: number | null } = { current: null };
+        const pendingReady: Array<{ id: number; url: string }> = [];
         const earlyReady = await listen<{ id: number; url: string }>("preview-ready", (ev) => {
-            if (spawnId.current === null || ev.payload.id !== spawnId.current) return;
+            if (spawnId.current === null) {
+                pendingReady.push(ev.payload);
+                return;
+            }
+            if (ev.payload.id !== spawnId.current) return;
             console.info("[preview] ready event (early)", ev.payload.url);
             emitReady(ev.payload.url);
         });
 
         console.info("[preview] invoking pty_spawn_run", trimmed);
-        const ptyId = await invoke<number>("pty_spawn_run", {
-            cwd,
-            command: trimmed,
-        });
-        spawnId.current = ptyId;
-        console.info("[preview] pty_spawn_run =>", ptyId);
+        let ptyId: number | null = null;
+        let attached: Awaited<ReturnType<typeof attachListeners>> | null = null;
+        try {
+            ptyId = await invoke<number>("pty_spawn_run", { cwd, command: trimmed });
+            spawnId.current = ptyId;
+            for (const event of pendingReady) {
+                if (event.id === ptyId) emitReady(event.url);
+            }
+            console.info("[preview] pty_spawn_run =>", ptyId);
 
-        setDevRunPtyId(ptyId);
-        const listeners = await attachListeners(ptyId);
-        earlyReady();
+            setDevRunPtyId(ptyId);
+            const listeners = await attachListeners(ptyId);
+            attached = listeners;
 
-        registerBoundTerminalTab({
-            title: `Run: ${trimmed.split(/\s+/).slice(0, 3).join(" ")}`,
-            cwd,
-            shell: resolveDefaultTerminalShell(),
-            boundPtyId: ptyId,
-        });
+            registerBoundTerminalTab({
+                title: `Run: ${trimmed.split(/\s+/).slice(0, 3).join(" ")}`,
+                cwd,
+                shell: resolveDefaultTerminalShell(),
+                boundPtyId: ptyId,
+            });
 
-        runtime = {
-            ptyId,
-            command: trimmed,
-            cwd,
-            unOut: () => listeners.unOut(),
-            unExit: () => listeners.unExit(),
-            unReady: () => listeners.unReady(),
-        };
+            runtime = {
+                ptyId,
+                command: trimmed,
+                cwd,
+                unOut: () => listeners.unOut(),
+                unExit: () => listeners.unExit(),
+                unReady: () => listeners.unReady(),
+            };
 
-        return ptyId;
+            return ptyId;
+        } catch (error) {
+            attached?.unOut();
+            attached?.unExit();
+            attached?.unReady();
+            if (ptyId !== null) {
+                await invoke("pty_kill", { id: ptyId }).catch(() => {});
+            }
+            clearDevRun();
+            throw error;
+        } finally {
+            earlyReady();
+        }
     })();
     starting = { command: trimmed, cwd, promise };
 
     try {
         return await promise;
+    } catch (error) {
+        clearDevRun();
+        throw error;
     } finally {
         if (starting?.promise === promise) starting = null;
     }

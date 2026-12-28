@@ -162,7 +162,7 @@ pub(super) fn upsert_terminal_ui_chunk(accumulated: &mut String, chunk: &str) {
         return;
     }
     if chunk.contains("<todos") {
-        upsert_tagged_block(accumulated, chunk, "<todos", "</todos>");
+        accumulated.push_str(chunk);
         return;
     }
     if chunk.contains("<generated_svg")

@@ -47,10 +47,16 @@ const catalogBody = {
   allowedModelIds: ["openai/gpt-oss-20b", "openai/gpt-4o"],
 };
 
+type DesktopSessionSeed = { tier?: "free" | "plus"; composerModel?: string };
+
 /** Signed-in session against mocked local APIs. Does not create a user or send a chat. */
-export async function openDesktopSession(browser: Pick<Browser, "addInitScript" | "route">, failFileListing = false) {
+export async function openDesktopSession(
+  browser: Pick<Browser, "addInitScript" | "route">,
+  failFileListing = false,
+  seed: DesktopSessionSeed = {},
+) {
   await browser.route("http://localhost:3000/api/**", (route) => route.fulfill({ status: 204, body: "" }));
-  await browser.addInitScript((failFileListing) => {
+  await browser.addInitScript(({ failFileListing, seed }) => {
     if (location.origin === "null") return;
     localStorage.setItem("shape-auth-token", "e2e-audit-token");
     localStorage.setItem("shape-auth-refresh-token", "e2e-refresh");
@@ -58,7 +64,7 @@ export async function openDesktopSession(browser: Pick<Browser, "addInitScript" 
       userId: "user-audit",
       email: "audit@example.test",
       name: "Audit User",
-      tier: "plus",
+      tier: seed.tier ?? "plus",
       creditsRemaining: 10,
       creditsIncluded: 20,
       freeAutoPercent: 3,
@@ -66,6 +72,10 @@ export async function openDesktopSession(browser: Pick<Browser, "addInitScript" 
       imageUrl: null,
       cachedAt: Date.now(),
     }));
+    if (seed.composerModel && !sessionStorage.getItem("shape-e2e-seeded-composer-model")) {
+      localStorage.setItem("shape-composer", JSON.stringify({ model: seed.composerModel }));
+      sessionStorage.setItem("shape-e2e-seeded-composer-model", "1");
+    }
     const holder = globalThis as typeof globalThis & {
       __shapeProjectState?: {
         currentState: { project_path: string; open_files: []; active_file: null };
@@ -127,7 +137,7 @@ export async function openDesktopSession(browser: Pick<Browser, "addInitScript" 
       },
       __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener: () => {} },
     });
-  }, failFileListing);
+  }, { failFileListing, seed });
   await browser.route("http://localhost:3000/api/account", (route) => route.fulfill({ json: account }));
   await browser.route("http://localhost:3000/api/catalog", (route) => route.fulfill({ json: catalogBody }));
   await browser.route("http://localhost:3000/api/usage/**", (route) => route.fulfill({

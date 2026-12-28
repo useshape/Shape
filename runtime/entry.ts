@@ -74,8 +74,11 @@ async function signalPreviewReady() {
         };
     }).__TAURI__;
     try {
-        await tauri?.webview?.getCurrentWebview?.().emit("preview-ready", {});
-        return;
+        const webview = tauri?.webview?.getCurrentWebview?.();
+        if (webview) {
+            await webview.emit("preview-ready", {});
+            return;
+        }
     } catch {
         // fall through
     }

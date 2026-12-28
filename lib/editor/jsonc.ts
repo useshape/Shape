@@ -35,6 +35,7 @@ export function stripJsonComments(raw: string): string {
         }
 
         if (ch === "/" && next === "*") {
+            out += " ";
             i += 2;
             while (i < raw.length - 1 && !(raw[i] === "*" && raw[i + 1] === "/")) i += 1;
             i += 2;
@@ -45,7 +46,7 @@ export function stripJsonComments(raw: string): string {
         i += 1;
     }
 
-    return out.replace(/,(\s*[}\]])/g, "$1");
+    return out.replace(/"(?:\\.|[^"\\])*"|,(\s*[}\]])/g, (match, closing: string | undefined) => closing ?? match);
 }
 
 export function parseJsonc<T = unknown>(raw: string): T {

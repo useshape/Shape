@@ -20,28 +20,11 @@ export function plainStatusText(label?: string | null): string {
     return text;
 }
 
-export function statusLineMatchesFormat(label?: string | null): boolean {
-    const text = plainStatusText(label).replace(/[.!?]+$/, "");
-    if (!text) return false;
-    const lower = text.toLowerCase();
-    if (
-        lower.startsWith("let me")
-        || lower.startsWith("now ")
-        || lower.startsWith("i'll ")
-        || lower.startsWith("i will ")
-        || lower.startsWith("let's ")
-        || lower.startsWith("based on")
-    ) {
-        return false;
-    }
-    const words = text.split(/\s+/).filter((word) => /[a-z0-9]/i.test(word));
-    return words.length >= 2 && words.length <= 6 && text.length <= 48;
-}
-
 export function clipStatusText(label?: string | null): string | null {
     const text = plainStatusText(label);
-    if (!text || !statusLineMatchesFormat(text)) return null;
-    return text;
+    if (!text) return null;
+    if (text.length <= 64) return text;
+    return `${text.slice(0, 63).trimEnd()}…`;
 }
 
 function prefersReducedMotion() {
@@ -96,7 +79,7 @@ function StatusReveal({ text }: { text: string }) {
     const head = split >= 0 ? revealed.slice(0, split + 1) : "";
     const tail = split >= 0 ? revealed.slice(split + 1) : revealed;
     return (
-        <span aria-label={visible} className="max-w-full truncate">
+        <span aria-label={visible} className="inline-flex h-5 max-w-full items-center truncate leading-5">
             {head}
             <span className="agent-status-peak">{tail || "\u00a0"}</span>
         </span>
@@ -111,7 +94,7 @@ function ElapsedTime({ startedAt }: { startedAt: number }) {
         return () => window.clearInterval(timer);
     }, [startedAt]);
     const elapsed = Math.max(0, Math.floor((now - startedAt) / 1000));
-    return <span className="shrink-0 tabular-nums text-text-disabled">{formatWorkedDuration(elapsed * 1000)}</span>;
+    return <span className="inline-flex h-5 shrink-0 items-center tabular-nums leading-5 text-text-disabled">{formatWorkedDuration(elapsed * 1000)}</span>;
 }
 
 export function formatWorkedDuration(ms: number): string {
@@ -143,18 +126,15 @@ export function AgentStatus({
         || plainStatusText(label)
         || (browsing ? "Browsing " + browsing : "Thinking");
     const liveText = clipStatusText(statusText);
+    const shown = liveText || text;
     return (
-        <div className="flex min-h-5 w-fit max-w-full min-w-0 items-center gap-1.5 chat-text text-text-muted" role="status">
-            <AgentSnake state={activityState(liveText || text, browsing)} />
-            {liveText ? (
-                <span className="min-w-0 max-w-[36ch] truncate">
-                    <StatusReveal text={liveText} />
-                </span>
-            ) : (
-                <span className="min-w-0 max-w-[36ch] truncate">
-                    <StatusReveal text={text} />
-                </span>
-            )}
+        <div className="flex h-5 w-fit max-w-full min-w-0 items-center gap-1.5 text-sm leading-5 text-text-muted" role="status">
+            <span className="inline-flex size-3 shrink-0 items-center justify-center">
+                <AgentSnake state={activityState(shown, browsing)} />
+            </span>
+            <span className="inline-flex h-5 min-w-0 max-w-[36ch] items-center truncate leading-5">
+                <StatusReveal text={shown} />
+            </span>
             {showTimer && startedAt != null ? <ElapsedTime startedAt={startedAt} /> : null}
         </div>
     );

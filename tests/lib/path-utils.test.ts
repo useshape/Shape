@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cleanPath, joinPath, normalizePath, resolveProjectFilePath, toFsPath } from "@/lib/path/utils";
+import { cleanPath, dirname, joinPath, normalizePath, resolveProjectFilePath, toFsPath } from "@/lib/path/utils";
 
 describe("path utils", () => {
     it("keeps unix absolute paths absolute", () => {
@@ -16,6 +16,18 @@ describe("path utils", () => {
     it("keeps windows drive paths and native separators", () => {
         expect(cleanPath("C:\\Users\\ada\\proj\\src\\main.ts")).toBe("C:/Users/ada/proj/src/main.ts");
         expect(toFsPath("C:/Users/ada/proj/src/main.ts")).toBe("C:\\Users\\ada\\proj\\src\\main.ts");
+    });
+
+    it("preserves drive roots when resolving parent segments", () => {
+        expect(cleanPath("C:/../../file.ts")).toBe("C:/file.ts");
+        expect(dirname("C:/file.ts")).toBe("C:/");
+        expect(dirname("/file.ts")).toBe("/");
+    });
+
+    it("preserves Windows network shares when resolving paths", () => {
+        expect(cleanPath("\\\\server\\share\\..\\file.ts")).toBe("//server/share/file.ts");
+        expect(resolveProjectFilePath("\\\\server\\share\\file.ts", "C:\\project"))
+            .toBe("\\\\server\\share\\file.ts");
     });
 
     it("resolves project-relative files on both families", () => {

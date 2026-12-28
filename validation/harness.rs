@@ -183,21 +183,6 @@ fn write_logs(logs: &Path, capture: &Capture, history: &Value, summary: &Value, 
     );
 }
 
-fn list_workspace_files(project: &Path) -> Vec<String> {
-    let mut out = Vec::new();
-    let Ok(rd) = std::fs::read_dir(project) else {
-        return out;
-    };
-    for e in rd.flatten() {
-        let name = e.file_name();
-        if name == "prompt.txt" {
-            continue;
-        }
-        out.push(e.path().to_string_lossy().to_string());
-    }
-    out
-}
-
 fn skip_report_path(rel: &str) -> bool {
     rel == "prompt.txt"
         || rel.starts_with(".git/")
@@ -242,6 +227,10 @@ fn walk_digest(root: &Path, dir: &Path, out: &mut HashMap<String, u64>) {
         return;
     };
     for e in rd.flatten() {
+        let Ok(file_type) = e.file_type() else { continue };
+        if file_type.is_symlink() {
+            continue;
+        }
         let path = e.path();
         let rel = path
             .strip_prefix(root)
@@ -250,7 +239,7 @@ fn walk_digest(root: &Path, dir: &Path, out: &mut HashMap<String, u64>) {
         if skip_report_path(&rel) {
             continue;
         }
-        if path.is_dir() {
+        if file_type.is_dir() {
             walk_digest(root, &path, out);
             continue;
         }
@@ -267,6 +256,11 @@ fn changed_since(before: &HashMap<String, u64>, after: &HashMap<String, u64>) ->
     let mut out = Vec::new();
     for (path, digest) in after {
         if before.get(path) != Some(digest) {
+            out.push(path.clone());
+        }
+    }
+    for path in before.keys() {
+        if !after.contains_key(path) {
             out.push(path.clone());
         }
     }
@@ -566,7 +560,7 @@ pub async fn run(app: AppHandle) -> i32 {
         );
         let changed_files = changed_since(&seed_digest, &digest_map(&project));
         let files = unique_paths(event_files.into_iter().chain(changed_files));
-        let wrote_files = !files.is_empty() || !list_workspace_files(&project).is_empty();
+        let wrote_files = !files.is_empty();
         let lower = snap.text.to_ascii_lowercase();
         let stalled_plan = lower.contains("patch plan prepared") && !wrote_files;
         let refused_readonly = lower.contains("read-only") && !wrote_files;
@@ -793,4 +787,25 @@ fn load_jobs() -> Result<Vec<Job>, String> {
         shell_container: String::new(),
         tool: String::new(),
     }])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::changed_since;
+    use std::collections::HashMap;
+
+    #[test]
+    fn detects_created_modified_and_deleted_files() {
+        let before = HashMap::from([
+            ("unchanged".to_string(), 1),
+            ("modified".to_string(), 2),
+            ("deleted".to_string(), 3),
+        ]);
+        let after = HashMap::from([
+            ("unchanged".to_string(), 1),
+            ("modified".to_string(), 4),
+            ("created".to_string(), 5),
+        ]);
+        assert_eq!(changed_since(&before, &after), ["created", "deleted", "modified"]);
+    }
 }

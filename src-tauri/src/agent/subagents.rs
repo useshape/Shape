@@ -885,7 +885,7 @@ async fn run_thread_inner(
     schema::strip_disabled_tools(&mut tools, &parent_policy.disabled_tools);
 
     let cook = if parent_policy.mega_cook {
-        "\n\nMega cook is on. Keep checking your task against the evidence. Do not report done until the assigned work is actually checked."
+        "\n\nMega cook is on. Decide whether this task needs extra checking. Simple work can finish directly. Use check_done when the result is complex or easy to get wrong."
     } else {
         ""
     };

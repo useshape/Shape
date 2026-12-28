@@ -236,8 +236,8 @@ export function WelcomeSshDialog({
             notify.error("Enter user@host");
             return;
         }
-        const sshTarget = /^[\w.@+-]+(?::\d{1,5})?$/.exec(trimmed);
-        const port = sshTarget?.[0].includes(":") ? Number(sshTarget[0].split(":").pop()) : undefined;
+        const sshTarget = /^([\w.@+][\w.@+-]*)(?::(\d{1,5}))?$/.exec(trimmed);
+        const port = sshTarget?.[2] ? Number(sshTarget[2]) : undefined;
         if (!sshTarget || (port !== undefined && (port < 1 || port > 65535))) {
             notify.error("Invalid SSH target");
             return;
@@ -250,7 +250,7 @@ export function WelcomeSshDialog({
         );
         window.dispatchEvent(
             new CustomEvent("shape-terminal-run", {
-                detail: { command: `ssh ${trimmed}` },
+                detail: { command: `ssh ${port === undefined ? "" : `-p ${port} `}${sshTarget[1]}` },
             }),
         );
         onOpenChange(false);

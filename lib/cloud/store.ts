@@ -31,6 +31,8 @@ const LOGIN_POLL_BASE_MS = 1000;
 const LOGIN_POLL_MAX_MS = 8000;
 /** How often the IDE refreshes /api/account while signed in. Keep high to reduce Vercel Fluid CPU. */
 const REVALIDATE_INTERVAL_MS = 30 * 60 * 1000;
+/** Window focus can fire in bursts. One account refresh in this window is enough. */
+const FOCUS_REVALIDATE_MS = 60 * 1000;
 
 type PendingOAuth = {
   state: string;
@@ -120,6 +122,8 @@ let loginPollGeneration = 0;
 let loginWaiter: ((success: boolean) => void) | null = null;
 let revalidateTimer: ReturnType<typeof setInterval> | null = null;
 let refreshInFlight: Promise<string | null> | null = null;
+let lastFocusRevalidateAt = 0;
+let authRefreshInFlight: Promise<void> | null = null;
 
 function settleLoginWaiter(success: boolean) {
   if (!loginWaiter) return;
@@ -384,6 +388,9 @@ function setupAuthSync() {
   });
 
   window.addEventListener("focus", () => {
+    const now = Date.now();
+    if (now - lastFocusRevalidateAt < FOCUS_REVALIDATE_MS) return;
+    lastFocusRevalidateAt = now;
     void refreshShapeAuth();
   });
 
@@ -481,8 +488,10 @@ async function applyToken(
     );
     const cachedTierChanged = Boolean(cached && account.tier !== cached.tier);
     if (cachedTierChanged) invalidateCatalogCache();
-    if (!catalogRefreshStarted || cachedTierChanged) {
+    if (cachedTierChanged) {
       void refreshShapeCatalog(token).catch(() => undefined);
+    } else if (!catalogRefreshStarted) {
+      void refreshShapeCatalog(token, { fresh: false }).catch(() => undefined);
     }
     if (account.tier !== prevTier || !cached) {
       void refreshShapeRuntime({ userId: account.id, tier: account.tier }).catch(() => undefined);
@@ -840,8 +849,14 @@ export function getShapeAuthState(): ShapeAuthState {
 }
 
 export async function refreshShapeAuth() {
-  const token = state.accessToken ?? (await loadToken());
-  await applyToken(token);
+  if (authRefreshInFlight) return authRefreshInFlight;
+  authRefreshInFlight = (async () => {
+    const token = state.accessToken ?? (await loadToken());
+    await applyToken(token);
+  })().finally(() => {
+    authRefreshInFlight = null;
+  });
+  return authRefreshInFlight;
 }
 
 /** Call when an API response indicates the session is no longer valid. */

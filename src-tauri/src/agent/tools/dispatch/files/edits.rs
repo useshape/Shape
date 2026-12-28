@@ -213,7 +213,19 @@ pub(in crate::agent::tools::dispatch) async fn tool_edit_file(args: &Value, ctx:
         return error_outcome("edit_file", "`code_edit` is required and must not be empty.");
     }
 
-    if let Err(e) = security::paths::validate_write_path(&target, ctx.project_path) {
+    let allow_env = ctx
+        .agent_state
+        .turn_policy_for(ctx.conversation_id.as_deref())
+        .env_write;
+    if std::path::Path::new(&target)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .is_some_and(security::paths::is_env_file_name)
+        && !allow_env
+    {
+        return blocked_outcome("edit_file", security::paths::env_write_required_message());
+    }
+    if let Err(e) = security::paths::validate_write_path_for(&target, ctx.project_path, allow_env) {
         return error_outcome("edit_file", &format!("Security: cannot edit '{}': {}", target, e));
     }
 
@@ -435,6 +447,28 @@ pub(in crate::agent::tools::dispatch) async fn tool_apply_patch(args: &Value, ct
         return error_outcome("apply_patch", "No project open.");
     }
     let root = std::path::Path::new(ctx.project_path);
+    let allow_env = ctx
+        .agent_state
+        .turn_policy_for(ctx.conversation_id.as_deref())
+        .env_write;
+    if !allow_env {
+        if let Ok(parsed) = crate::agent::editing::apply_patch::parse_patch(&input) {
+            let touches_env = parsed.actions.iter().any(|action| {
+                let path = match action {
+                    crate::agent::editing::apply_patch::PatchHunkAction::Add { path, .. }
+                    | crate::agent::editing::apply_patch::PatchHunkAction::Delete { path }
+                    | crate::agent::editing::apply_patch::PatchHunkAction::Update { path, .. } => path,
+                };
+                std::path::Path::new(path)
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .is_some_and(security::paths::is_env_file_name)
+            });
+            if touches_env {
+                return blocked_outcome("apply_patch", security::paths::env_write_required_message());
+            }
+        }
+    }
     let changes = match crate::agent::editing::apply_patch::resolve_patch(&input, root) {
         Ok(c) => c,
         Err(e) => return error_outcome("apply_patch", &e.message),
@@ -445,7 +479,15 @@ pub(in crate::agent::tools::dispatch) async fn tool_apply_patch(args: &Value, ct
     let mut written: Vec<(String, String)> = Vec::new();
 
     for change in changes {
-        if let Err(e) = security::paths::validate_write_path(&change.path, ctx.project_path) {
+        if std::path::Path::new(&change.path)
+            .file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(security::paths::is_env_file_name)
+            && !allow_env
+        {
+            return blocked_outcome("apply_patch", security::paths::env_write_required_message());
+        }
+        if let Err(e) = security::paths::validate_write_path_for(&change.path, ctx.project_path, allow_env) {
             return error_outcome(
                 "apply_patch",
                 &format!("Security: cannot write '{}': {}", change.path, e),
@@ -463,7 +505,7 @@ pub(in crate::agent::tools::dispatch) async fn tool_apply_patch(args: &Value, ct
 
         if change.is_delete {
             let original = change.original.clone().unwrap_or_default();
-            match files::delete_file(&change.path, ctx.project_path) {
+            match files::delete_file_for(&change.path, ctx.project_path, allow_env) {
                 Ok(_) => {
                     let _ = ctx.emit("shape-file-edited", &change.path);
                     record_checkpoint(ctx, &change.path, Some(original));
@@ -503,7 +545,7 @@ pub(in crate::agent::tools::dispatch) async fn tool_apply_patch(args: &Value, ct
         }
 
         if change.is_new_file {
-            if let Err(e) = files::create_file(&change.path, &change.merged, ctx.project_path) {
+            if let Err(e) = files::create_file_for(&change.path, &change.merged, ctx.project_path, allow_env) {
                 return error_outcome("apply_patch", &e.to_string());
             }
         } else if let Err(e) =
@@ -588,7 +630,19 @@ pub(in crate::agent::tools::dispatch) fn tool_delete_file(args: &Value, ctx: &To
     let original_content = security::paths::resolve_safe_path(&path, ctx.project_path)
         .ok()
         .and_then(|p| std::fs::read_to_string(p).ok());
-    match files::delete_file(&path, ctx.project_path) {
+    let allow_env = ctx
+        .agent_state
+        .turn_policy_for(ctx.conversation_id.as_deref())
+        .env_write;
+    if std::path::Path::new(&path)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .is_some_and(security::paths::is_env_file_name)
+        && !allow_env
+    {
+        return blocked_outcome("delete_file", security::paths::env_write_required_message());
+    }
+    match files::delete_file_for(&path, ctx.project_path, allow_env) {
         Ok(out) => {
             let _ = ctx.emit("shape-file-edited", &path);
             record_checkpoint(ctx, &path, original_content);
@@ -614,7 +668,20 @@ pub(in crate::agent::tools::dispatch) fn tool_rename_file(args: &Value, ctx: &To
         Ok(s) => s,
         Err(e) => return error_outcome("rename_file", &e),
     };
-    match files::rename_file(&old_path, &new_path, ctx.project_path) {
+    let allow_env = ctx
+        .agent_state
+        .turn_policy_for(ctx.conversation_id.as_deref())
+        .env_write;
+    let touches_env = [&old_path, &new_path].iter().any(|path| {
+        std::path::Path::new(path)
+            .file_name()
+            .and_then(|n| n.to_str())
+            .is_some_and(security::paths::is_env_file_name)
+    });
+    if touches_env && !allow_env {
+        return blocked_outcome("rename_file", security::paths::env_write_required_message());
+    }
+    match files::rename_file_for(&old_path, &new_path, ctx.project_path, allow_env) {
         Ok(out) => {
             let _ = ctx.emit("shape-file-edited", &old_path);
             let _ = ctx.emit("shape-file-edited", &new_path);

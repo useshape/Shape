@@ -1,11 +1,7 @@
-//! Page screenshot helpers: resolve which URL to capture, and place the image
-//! inline in the assistant message (after the first prose paragraph, not dumped
-//! at the end of the turn).
+//! Resolve preview URLs and build chat attachments for captured images.
 
 use std::sync::Mutex;
 
-#[cfg(test)]
-use regex::Regex;
 use url::Url;
 
 static LAST_PREVIEW_URL: Mutex<Option<String>> = Mutex::new(None);
@@ -113,96 +109,6 @@ pub fn resolve_page_url(url: Option<&str>, path: Option<&str>) -> Result<String,
         })
 }
 
-#[cfg(test)]
-fn attached_image_re() -> Regex {
-    Regex::new(r"(?s)<attached_image\b[^>]*>.*?</attached_image>").expect("screenshot regex")
-}
-
-#[cfg(test)]
-fn extract_attached_images(body: &str) -> (String, Vec<String>) {
-    let re = attached_image_re();
-    let tags: Vec<String> = re.find_iter(body).map(|m| m.as_str().trim().to_string()).collect();
-    let stripped = re.replace_all(body, "").to_string();
-    (stripped, tags)
-}
-
-#[cfg(test)]
-fn split_trailing_prose(body: &str) -> (String, String) {
-    const CLOSERS: &[&str] = &[
-        "</edit>",
-        "</edit_pending>",
-        "</terminal_command>",
-        "</tool_result>",
-        "</cat>",
-        "</search_result>",
-        "</inspect_runtime>",
-        "</git_operation>",
-        "</status>",
-        "</todos>",
-        "</think>",
-        "</web_visit>",
-        "</web_search>",
-        "</plugin_call>",
-    ];
-    let mut last_end = 0usize;
-    for closer in CLOSERS {
-        if let Some(i) = body.rfind(closer) {
-            last_end = last_end.max(i + closer.len());
-        }
-    }
-    if last_end == 0 || last_end >= body.len() {
-        return (String::new(), body.to_string());
-    }
-    (body[..last_end].to_string(), body[last_end..].to_string())
-}
-
-#[cfg(test)]
-fn insert_after_first_paragraph(prose: &str, tags: &str) -> String {
-    let trimmed = prose.trim();
-    if trimmed.is_empty() {
-        return format!("{tags}\n");
-    }
-    if let Some((first, rest)) = trimmed.split_once("\n\n") {
-        let rest = rest.trim();
-        if rest.is_empty() {
-            format!("{first}\n\n{tags}\n")
-        } else {
-            format!("{first}\n\n{tags}\n\n{rest}")
-        }
-    } else {
-        format!("{trimmed}\n\n{tags}\n")
-    }
-}
-
-/// Put page screenshots in the user-facing reply: after the first prose
-/// paragraph, never as a trailing dump under the whole message.
-#[cfg(test)]
-pub fn place_page_screenshots(body: &str, extra_tags: &[String]) -> String {
-    let (stripped, mut tags) = extract_attached_images(body);
-    for tag in extra_tags {
-        let t = tag.trim();
-        if t.is_empty() {
-            continue;
-        }
-        if !tags.iter().any(|x| x == t) {
-            tags.push(t.to_string());
-        }
-    }
-    if tags.is_empty() {
-        return body.to_string();
-    }
-    let joined = tags.join("\n");
-    let (prefix, prose) = split_trailing_prose(&stripped);
-    let placed = insert_after_first_paragraph(&prose, &joined);
-    if prefix.is_empty() {
-        placed
-    } else if prefix.ends_with('\n') {
-        format!("{prefix}{placed}")
-    } else {
-        format!("{prefix}\n{placed}")
-    }
-}
-
 pub fn attached_image_tag(name: &str, mime: &str, data_url: &str) -> String {
     format!("<attached_image name=\"{name}\" type=\"{mime}\">{data_url}</attached_image>")
 }
@@ -299,34 +205,8 @@ mod tests {
     }
 
     #[test]
-    fn places_image_after_first_paragraph_not_the_end() {
-        let body = "Edits are in.\n\nThe pricing page is two columns now.\n\nAnnual is the default.";
-        let tag = "<attached_image name=\"p.png\" type=\"image/jpeg\">data:image/jpeg;base64,xx</attached_image>";
-        let out = place_page_screenshots(body, &[tag.to_string()]);
-        let img_at = out.find("<attached_image").unwrap();
-        let annual_at = out.find("Annual").unwrap();
-        assert!(img_at < annual_at);
-        assert!(out.contains("two columns"));
-    }
-
-    #[test]
-    fn moves_trailing_image_up() {
-        let body = "Hero is done.\n\nFAQ is on the right.\n\n<attached_image name=\"p.png\" type=\"image/jpeg\">data:x</attached_image>";
-        let out = place_page_screenshots(body, &[]);
-        let img_at = out.find("<attached_image").unwrap();
-        let faq_at = out.find("FAQ").unwrap();
-        assert!(img_at < faq_at);
-    }
-
-    #[test]
     fn a_capture_is_a_chat_card_not_the_bytes() {
-        let _guard = TEST_LOCK.lock().unwrap();
-        let dir = std::env::temp_dir().join(format!("shape-media-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        let previous = std::env::var("SHAPE_MEDIA_DIR").ok();
-        std::env::set_var("SHAPE_MEDIA_DIR", &dir);
-        crate::agent::media_stash::reset_index_for_tests();
+        let _media = crate::agent::media_stash::TestMediaDir::new();
         let png = [0x89u8, b'P', b'N', b'G', 1, 2, 3, 4];
         let (ui, id) = share_image_card(&png, "image/png", Some("conv"), "Desktop", "screen.png");
         assert!(ui.contains("<generated_image"));
@@ -336,12 +216,5 @@ mod tests {
         let stored = crate::agent::media_stash::payload(&id).unwrap();
         assert_eq!(stored.bytes, png);
         assert_eq!(stored.mime, "image/png");
-        if let Some(prev) = previous {
-            std::env::set_var("SHAPE_MEDIA_DIR", prev);
-        } else {
-            std::env::remove_var("SHAPE_MEDIA_DIR");
-        }
-        crate::agent::media_stash::reset_index_for_tests();
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

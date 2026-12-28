@@ -70,13 +70,13 @@ import { SearchInput } from "@/components/ui/search";
 import { AgentSnake } from "@/components/ui/agent-snake";
 import { composerSteerQuery, estimateSendCredits, samePredictorPacks, type PredictorPacks } from "@/lib/chat/estimate-tokens";
 import { loadSteerExtras } from "@/lib/chat/steer-preview";
-import { ContextChip, MentionChipIcon, WorkflowChipIcon } from "../../message/context-chip";
+import { MentionChipIcon, WorkflowChipIcon } from "../../message/context-chip";
 import { effortDisplayLabel, effortsForModel, type ReasoningEffort } from "../reasoning-effort";
 import { ShapeAutoIcon } from "@/lib/ui/provider-icon";
 import { WorkerMark } from "@/features/agent/sidebar/worker-mark";
 
 import { ModelItem } from "./model-picker";
-import { COMPOSER_HINTS, SlideChevron, RotatingComposerHint, EdgeFadeRow } from "./chrome";
+import { ComposerInlineMention, COMPOSER_HINTS, SlideChevron, RotatingComposerHint, EdgeFadeRow } from "./chrome";
 
 const builtins = BUILTIN_COMMANDS.map(({ id, name }) => ({ id, name, trigger: id, prompt: "" }));
 
@@ -234,7 +234,19 @@ export function ComposerSurface(props: SurfaceProps) {
                                     }
                                     const raw = inputValue.slice(range.start, range.end);
                                     nodes.push(
-                                        <span key={i} className="text-accent-text">{raw}</span>,
+                                        range.kind === "slash" ? (
+                                            <ComposerInlineMention
+                                                key={`slash-${i}`}
+                                                raw={raw}
+                                                icon={<WorkflowChipIcon workflow={range.workflow} />}
+                                            />
+                                        ) : (
+                                            <ComposerInlineMention
+                                                key={`mention-${i}`}
+                                                raw={raw}
+                                                icon={<MentionChipIcon mention={range.mention} />}
+                                            />
+                                        ),
                                     );
                                     cursor = range.end;
                                 });

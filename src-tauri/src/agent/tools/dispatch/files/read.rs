@@ -160,6 +160,21 @@ pub(in crate::agent::tools::dispatch) async fn tool_create_file(args: &Value, ct
         .and_then(|v| v.as_str())
         .unwrap_or("")
         .to_string();
+    let allow_env = ctx
+        .agent_state
+        .turn_policy_for(ctx.conversation_id.as_deref())
+        .env_write;
+    if std::path::Path::new(&path)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .is_some_and(crate::agent::security::paths::is_env_file_name)
+        && !allow_env
+    {
+        return blocked_outcome(
+            "create_file",
+            crate::agent::security::paths::env_write_required_message(),
+        );
+    }
 
     let mut approved_edit_id: Option<String> = None;
     if ctx.agent_state.turn_policy_for(ctx.conversation_id.as_deref()).require_edit_approval {
@@ -188,7 +203,7 @@ pub(in crate::agent::tools::dispatch) async fn tool_create_file(args: &Value, ct
         }
     }
 
-    match files::create_file(&path, &content, ctx.project_path) {
+    match files::create_file_for(&path, &content, ctx.project_path, allow_env) {
         Ok(_) => {
             let _ = ctx.emit("shape-file-edited", &path);
             record_checkpoint(ctx, &path, None);
@@ -352,6 +367,8 @@ pub(in crate::agent::tools::dispatch) async fn tool_request_access(args: &Value,
                 " Names only. Values stay hidden until they grant environment values."
             } else if scope == "env_values" {
                 " Values are visible for the rest of this task."
+            } else if scope == "env_write" {
+                " Environment files can be created or changed for the rest of this task."
             } else {
                 ""
             };
@@ -372,11 +389,13 @@ pub(in crate::agent::tools::dispatch) async fn tool_request_access(args: &Value,
 
 pub(super) fn normalize_access_scope(scope: &str) -> String {
     match scope.trim().to_ascii_lowercase().as_str() {
-        "write" | "shell" | "network" | "computer" | "browse" | "repo" | "env" | "env_values" => {
+        "write" | "shell" | "network" | "computer" | "browse" | "repo" | "env" | "env_values"
+        | "env_write" => {
             scope.trim().to_ascii_lowercase()
         }
         "environment" | "dotenv" => "env".to_string(),
         "secrets" | "env_value" | "values" => "env_values".to_string(),
+        "env_edit" | "dotenv_write" | "env_create" => "env_write".to_string(),
         _ => "repo".to_string(),
     }
 }
@@ -390,6 +409,7 @@ pub(super) fn access_scope_label(scope: &str) -> &'static str {
         "browse" => "Browser access",
         "env" => "Environment names",
         "env_values" => "Environment values",
+        "env_write" => "Environment file changes",
         _ => "Repository access",
     }
 }
@@ -437,6 +457,11 @@ pub(super) fn apply_access_grant(ctx: &ToolCtx<'_>, scope: &str) {
         "env_values" => {
             policy.env_keys = true;
             policy.env_values = true;
+        }
+        "env_write" => {
+            policy.env_keys = true;
+            policy.env_values = true;
+            policy.env_write = true;
         }
         _ => {
             policy.require_edit_approval = false;

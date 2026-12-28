@@ -92,10 +92,14 @@ fn mb(bytes: u64) -> String {
 }
 
 pub fn command_targets_secret(cmd_lower: &str) -> bool {
+    command_targets_secret_for(cmd_lower, false)
+}
+
+pub fn command_targets_secret_for(cmd_lower: &str, allow_env: bool) -> bool {
     cmd_lower.contains(".ssh")
         || cmd_lower.contains(".aws")
         || cmd_lower.contains("id_rsa")
-        || cmd_lower.contains(".env")
+        || (!allow_env && cmd_lower.contains(".env") && !cmd_lower.contains(".env.example"))
 }
 
 pub fn touches_sealed_project(command: &str, sealed: &str, project_path: &str) -> bool {

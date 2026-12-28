@@ -888,13 +888,13 @@ pub(super) fn show_files() -> Value {
 pub(super) fn request_access() -> Value {
     tool(
         "request_access",
-        "Ask with the access card, then wait. This tool returns when they answer or after 5 minutes. Use it when a tool says access is required, including environment files. scope env shows names only. scope env_values shows the values. No setting grants either. Do not use it for a normal one-off command approval. After it returns, continue the task. If it was not granted and the task can go on without that step, do that. If it cannot, try another approach or stop and tell the user.",
+        "Ask with the access card, then wait. This tool returns when they answer or after 5 minutes. Use it when a tool says access is required, including environment files. scope env shows names only. scope env_values shows the values. scope env_write lets this task create or change environment files. No setting grants any of those. Do not use it for a normal one-off command approval. After it returns, continue the task. If it was not granted and the task can go on without that step, do that. If it cannot, try another approach or stop and tell the user.",
         json!({
             "type": "object",
             "properties": {
                 "title": {"type": "string", "description": "Ignored. The card names the permission from scope."},
                 "reason": {"type": "string", "description": "One sentence on why this task needs it."},
-                "scope": {"type": "string", "description": "repo, write, shell, network, computer, browse, env, or env_values."}
+                "scope": {"type": "string", "description": "repo, write, shell, network, computer, browse, env, env_values, or env_write."}
             },
             "required": ["reason", "scope"],
             "additionalProperties": false

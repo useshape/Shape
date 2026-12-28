@@ -35,6 +35,7 @@ let state: PreviewState = {
 let applyingStackNav = false;
 /** Expected URL while stack-navigating — ignore unrelated Resource Timing noise. */
 let stackNavTarget: string | null = null;
+let navigationGeneration = 0;
 
 const listeners = new Set<() => void>();
 
@@ -182,11 +183,15 @@ export function showPreviewUrl(raw: string) {
         return;
     }
     if (!isLocalPreviewUrl(url)) return;
+    navigationGeneration++;
+    endPreviewStackNav();
     setLastDevUrl(url);
     commitNavigation(url, { replace: true, reload: true });
 }
 
 export async function navigatePreview(raw: string, opts?: { replace?: boolean }) {
+    const generation = ++navigationGeneration;
+    endPreviewStackNav();
     let url: string;
     try {
         url = normalizePreviewUrl(raw);
@@ -210,7 +215,9 @@ export async function navigatePreview(raw: string, opts?: { replace?: boolean })
 
     setState({ loading: true, urlBar: url });
 
-    if (!(await probePreviewReachable(url))) {
+    const reachable = await probePreviewReachable(url);
+    if (generation !== navigationGeneration) return;
+    if (!reachable) {
         setState({
             loading: false,
             iframeSrc: null,
@@ -225,10 +232,12 @@ export async function navigatePreview(raw: string, opts?: { replace?: boolean })
 
 /** Move within the history stack; the frame is only shown once the target answers. */
 async function stackNavigate(index: number) {
+    const generation = ++navigationGeneration;
+    endPreviewStackNav();
     const url = state.history[index]!;
     setState({ index, urlBar: url, loading: true, error: null });
     const reachable = await probePreviewReachable(url);
-    if (state.index !== index) return;
+    if (generation !== navigationGeneration) return;
     if (!reachable) {
         setState({ loading: false, iframeSrc: null, error: UNREACHABLE_ERROR });
         return;
@@ -237,6 +246,7 @@ async function stackNavigate(index: number) {
     stackNavTarget = url;
     setState({ iframeSrc: url, loading: false, error: null });
     window.setTimeout(() => {
+        if (generation !== navigationGeneration) return;
         applyingStackNav = false;
         stackNavTarget = null;
     }, 400);
@@ -263,10 +273,11 @@ export function watchPreviewFrame(intervalMs = 3000): () => void {
         if (cancelled || checking) return;
         const url = state.iframeSrc;
         if (!url || document.hidden) return;
+        const generation = navigationGeneration;
         checking = true;
         const reachable = await probePreviewReachable(url);
         checking = false;
-        if (cancelled || state.iframeSrc !== url || reachable) return;
+        if (cancelled || generation !== navigationGeneration || state.iframeSrc !== url || reachable) return;
         setState({ iframeSrc: null, loading: false, error: UNREACHABLE_ERROR });
     };
     const timer = window.setInterval(() => void tick(), intervalMs);
@@ -321,6 +332,7 @@ export function recordPreviewLocation(raw: string) {
 export function previewReload() {
     const url = getPreviewCurrentUrl();
     if (!url) return;
+    const generation = ++navigationGeneration;
     applyingStackNav = true;
     stackNavTarget = url;
     setState({
@@ -330,6 +342,7 @@ export function previewReload() {
     });
     void (async () => {
         const reachable = await probePreviewReachable(url);
+        if (generation !== navigationGeneration) return;
         if (!reachable) {
             applyingStackNav = false;
             stackNavTarget = null;
@@ -360,6 +373,9 @@ export function setPreviewError(error: string | null) {
 let globalLastDevUrl: string | null = null;
 
 export function resetPreviewState() {
+    navigationGeneration++;
+    applyingStackNav = false;
+    stackNavTarget = null;
     globalLastDevUrl = null;
     state = {
         history: [],

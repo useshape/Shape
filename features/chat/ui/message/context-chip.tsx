@@ -1,6 +1,6 @@
 "use client";
 
-import { Code, Target } from "@coolicons/react";
+import { ChatConversation, Code, FileText, GitPullRequest, Mcp, Search, Target, Terminal } from "@coolicons/react";
 
 
 
@@ -69,7 +69,23 @@ export function MentionChipIcon({ mention }: { mention: ChatMention }) {
     if (token) {
         return <Icon icon={token.icon} className="text-accent-text" />;
     }
-    return null;
+    const glyph =
+        mention.kind === "codebase"
+            ? Search
+            : mention.kind === "selection"
+              ? Code
+              : mention.kind === "chat"
+                ? ChatConversation
+                : mention.kind === "terminal"
+                  ? Terminal
+                  : mention.kind === "branch"
+                    ? GitPullRequest
+                    : mention.kind === "mcp"
+                      ? Mcp
+                      : mention.kind === "skill"
+                        ? FileText
+                        : Code;
+    return <Icon icon={glyph} className="text-accent-text" />;
 }
 
 export function WorkflowChipIcon({ workflow }: { workflow?: AgentWorkflow }) {

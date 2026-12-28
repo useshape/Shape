@@ -312,37 +312,28 @@ pub(crate) fn status_narration(text: &str) -> Option<String> {
     if lines.next().is_some() && reply.chars().count() > 160 {
         return None;
     }
-    let cleaned = plain_overview(line, 24, 200);
-    if cleaned.is_empty() || !status_line_matches_format(&cleaned) {
+    let cleaned = plain_overview(line, 16, 80);
+    if cleaned.is_empty() {
         None
     } else {
         Some(cleaned)
     }
 }
 
-pub(crate) fn status_line_matches_format(line: &str) -> bool {
-    let text = line.trim().trim_end_matches(['.', '!', '?']);
-    if text.is_empty() {
-        return false;
+pub(crate) fn tool_status_label(name: &str) -> &'static str {
+    match name {
+        "read_file" => "Reading a file",
+        "edit_file" | "apply_patch" | "create_file" => "Editing a file",
+        "grep" | "search_files" | "search_codebase" => "Searching the project",
+        "list_dir" => "Listing files",
+        "run_terminal" => "Running a command",
+        "update_todos" => "Updating tasks",
+        "report_progress" => "Updating progress",
+        "check_done" => "Checking the work",
+        "read_lints" => "Checking lints",
+        "web_search" | "visit_url" | "browse" => "Looking that up",
+        _ => "Working",
     }
-    let lower = text.to_ascii_lowercase();
-    if lower.starts_with("let me")
-        || lower.starts_with("now ")
-        || lower.starts_with("i'll ")
-        || lower.starts_with("i will ")
-        || lower.starts_with("let's ")
-        || lower.starts_with("based on")
-    {
-        return false;
-    }
-    if text.contains('[') || text.contains(']') || text.contains('—') || text.contains('–') {
-        return false;
-    }
-    let words = text
-        .split_whitespace()
-        .filter(|word| word.chars().any(|c| c.is_alphanumeric()))
-        .count();
-    (2..=6).contains(&words) && text.chars().count() <= 48
 }
 
 fn unwrap_markdown_links(input: &str) -> String {
@@ -886,7 +877,7 @@ pub async fn stream_chat(
                 Err(_) => {
                     logging::warn(
                         "stream",
-                        &format!("Failed to parse SSE data: {}", &data[..data.len().min(200)]),
+                        &format!("Failed to parse SSE data: {}", data.chars().take(200).collect::<String>()),
                     );
                     continue;
                 }
@@ -1048,6 +1039,7 @@ pub async fn stream_chat(
                             json!({
                                 "phase": "tool",
                                 "tool": name,
+                                "label": tool_status_label(&name),
                                 "conversationId": proxy_ctx.conversation_id,
                             }),
                         );
@@ -1668,11 +1660,11 @@ mod tests {
         );
         assert_eq!(
             status_narration("Let me look at how the composer is currently styled before changing anything."),
-            None
+            Some("Let me look at how the composer is currently styled before changing anything.".into())
         );
         assert_eq!(
             status_narration("Now let me look at how the ProjectLayout sidebar is built."),
-            None
+            Some("Now let me look at how the ProjectLayout sidebar is built.".into())
         );
         assert_eq!(
             status_narration("The store writes through one path, then it updates the cache, returns the saved row to the caller, and keeps the previous session around for the next read."),

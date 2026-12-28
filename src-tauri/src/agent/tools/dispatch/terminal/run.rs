@@ -50,7 +50,7 @@ pub(in crate::agent::tools::dispatch) async fn tool_run_terminal(args: &Value, c
     }
 
     let policy = ctx.agent_state.turn_policy_for(ctx.conversation_id.as_deref());
-    if let Some(outcome) = intercept_file_mutation_command(&command, policy.shell_automation) {
+    if let Some(outcome) = intercept_file_mutation_command(&command, policy.shell_automation, policy.env_write) {
         return outcome;
     }
 
@@ -59,7 +59,12 @@ pub(in crate::agent::tools::dispatch) async fn tool_run_terminal(args: &Value, c
     }
 
     let safety = security::commands::apply_auto_run_mode(
-        security::commands::authorize_command(&command, ctx.project_path, policy.network_commands),
+        security::commands::authorize_command_for(
+            &command,
+            ctx.project_path,
+            policy.network_commands,
+            policy.env_write,
+        ),
         &command,
         policy.auto_run_mode,
         policy.protect_destructive_git,
@@ -273,7 +278,11 @@ pub(super) fn strip_redundant_sudo(command: &str) -> String {
     command.to_string()
 }
 
-pub(in crate::agent::tools::dispatch) fn intercept_file_mutation_command(command: &str, shell_automation: bool) -> Option<ToolOutcome> {
+pub(in crate::agent::tools::dispatch) fn intercept_file_mutation_command(
+    command: &str,
+    shell_automation: bool,
+    allow_env: bool,
+) -> Option<ToolOutcome> {
     let cmd_lower = command.trim().to_lowercase();
     if cmd_lower.is_empty() {
         return None;
@@ -283,10 +292,14 @@ pub(in crate::agent::tools::dispatch) fn intercept_file_mutation_command(command
         return Some(blocked_shell(command, reason));
     }
 
-    if crate::agent::tools::desktop::command_targets_secret(&cmd_lower) {
+    if crate::agent::tools::desktop::command_targets_secret_for(&cmd_lower, allow_env) {
         return Some(blocked_shell(
             command,
-            "This command targets an environment or credential file. Read an environment file with read_file, which asks first and hides values. Other secrets stay closed.",
+            if cmd_lower.contains(".env") && !allow_env {
+                crate::agent::security::paths::env_write_required_message()
+            } else {
+                "This command targets a credential file. Other secrets stay closed."
+            },
         ));
     }
 

@@ -80,5 +80,3 @@ export function useTextRewrite(model = "auto") {
     return { rewrite, loading, loggedIn: shapeAuth.loggedIn };
 }
 
-/** @deprecated use useTextRewrite */
-export const usePreviewTextRewrite = useTextRewrite;

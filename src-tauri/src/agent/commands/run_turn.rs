@@ -298,9 +298,9 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
     let mut helper_hold_nudged = false;
     let mut todos_set = false;
     let mut todos_reminded = false;
-    let mut status_format_rejected = false;
     let mut verification_due = false;
     let mut verification_requested = false;
+    let mut checks_ran = false;
     let mut confirm_done_requested = false;
     let turn_policy = config
         .agent_state
@@ -309,10 +309,7 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
     let mut edited_files: Vec<String> = Vec::new();
     let mut last_failure = String::new();
     let request = request_text(config.api_messages);
-    let mega_cook = turn_policy.mega_cook
-        && !crate::agent::subagents::tiny_or_simple_request(&request);
-    let mut mega_cook_checks = 0usize;
-    let mut mega_cook_final = false;
+    let mega_cook = turn_policy.mega_cook;
     let durable = durable_user_turn(&request);
     let mut provider_retry_started: Option<std::time::Instant> = None;
     let mut provider_retry_attempts: u32 = 0;
@@ -652,41 +649,26 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
             if crate::agent::subagents::tiny_or_simple_request(&request) {
                 break;
             }
-            if (verification_due || mega_cook) && !verification_requested && loop_count > 1 {
+            if verification_due && !verification_requested && loop_count > 1 {
                 verification_requested = true;
-                config.api_messages.push(json!({
-                    "role": "user",
-                    "content": "Check the changes with relevant tests or a preview if permitted. If checks pass, announce Ready for testing and how to try it. If checks are unavailable, say what is unverified. Respect any request to skip tests."
-                }));
-                continue;
+                if !checks_ran {
+                    config.api_messages.push(json!({
+                        "role": "user",
+                        "content": "Check the changes with relevant tests or a preview if permitted. If you already ran those checks and nothing changed since, do not repeat them. If checks pass, announce Ready for testing and how to try it. If checks are unavailable, say what is unverified. Respect any request to skip tests."
+                    }));
+                    continue;
+                }
             }
-            if (confirm_done || mega_cook) && !confirm_done_requested {
+            if confirm_done && !confirm_done_requested {
                 confirm_done_requested = true;
                 logging::note("continue: confirm the work is actually done");
                 config.api_messages.push(json!({
                     "role": "user",
-                    "content": if mega_cook {
-                        "Mega cook: you marked this turn finished. Check the original request against what actually changed, including tests and helper results. If any part is unfinished, untested, or claimed without evidence, keep working and do not call finish. If it is fully done, call finish again."
-                    } else {
-                        "You marked this turn finished. Check the original request against what actually changed. If any part is unfinished, keep working and do not call finish. If it is fully done, call finish again."
-                    }
+                    "content": "You marked this turn finished. Check the original request against what actually changed. If any part is unfinished, keep working and do not call finish. If it is fully done, call finish again."
                 }));
                 streaming::emit_chat_status(
                     config.app_handle,
-                    json!({ "phase": "model", "label": if mega_cook { "Mega cook" } else { "Checking the work is done" }, "conversationId": conversation_id }),
-                );
-                continue;
-            }
-            if mega_cook && !mega_cook_final {
-                mega_cook_final = true;
-                logging::note("continue: mega cook final check");
-                config.api_messages.push(json!({
-                    "role": "user",
-                    "content": "Mega cook: one more pass. Run the relevant checks if you have not. If a check failed or was skipped, fix it. Use check_done with concrete evidence before you claim the work is finished."
-                }));
-                streaming::emit_chat_status(
-                    config.app_handle,
-                    json!({ "phase": "model", "label": "Mega cook", "conversationId": conversation_id }),
+                    json!({ "phase": "model", "label": "Checking the work is done", "conversationId": conversation_id }),
                 );
                 continue;
             }
@@ -880,33 +862,16 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
                 logging::note("stop: short reply needs no second pass");
                 break;
             }
-            if (confirm_done || mega_cook) && !confirm_done_requested {
+            if confirm_done && !confirm_done_requested {
                 confirm_done_requested = true;
                 logging::note("continue: confirm the work is actually done");
                 config.api_messages.push(json!({
                     "role": "user",
-                    "content": if mega_cook {
-                        "Mega cook: you stopped without confirming the work is done. Check the original request against what actually changed, including tests and helper results. If any part is unfinished, untested, or claimed without evidence, keep working. If it is fully done, say so and call finish."
-                    } else {
-                        "You stopped without confirming the work is done. Check the original request against what actually changed. If any part is unfinished, keep working. If it is fully done, say so and call finish."
-                    }
+                    "content": "You stopped without confirming the work is done. Check the original request against what actually changed. If any part is unfinished, keep working. If it is fully done, say so and call finish."
                 }));
                 streaming::emit_chat_status(
                     config.app_handle,
-                    json!({ "phase": "model", "label": if mega_cook { "Mega cook" } else { "Checking the work is done" }, "conversationId": conversation_id }),
-                );
-                continue;
-            }
-            if mega_cook && !mega_cook_final {
-                mega_cook_final = true;
-                logging::note("continue: mega cook final check");
-                config.api_messages.push(json!({
-                    "role": "user",
-                    "content": "Mega cook: one more pass. Run the relevant checks if you have not. If a check failed or was skipped, fix it. Use check_done with concrete evidence before you claim the work is finished."
-                }));
-                streaming::emit_chat_status(
-                    config.app_handle,
-                    json!({ "phase": "model", "label": "Mega cook", "conversationId": conversation_id }),
+                    json!({ "phase": "model", "label": "Checking the work is done", "conversationId": conversation_id }),
                 );
                 continue;
             }
@@ -1126,6 +1091,26 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
                     drop_prior_page_shots(config.api_messages);
                     inject_page_screenshot(&mut config, &tag).await;
                 }
+                if matches!(call.name.as_str(), "run_terminal" | "read_lints" | "inspect_runtime" | "screenshot_page" | "check_done") {
+                    verification_due = false;
+                    checks_ran = true;
+                }
+                if call.name == "report_progress" {
+                    if let Ok(args) = serde_json::from_str::<Value>(&call.arguments) {
+                        if let Some(message) = args.get("message").and_then(|v| v.as_str()).map(str::trim).filter(|s| !s.is_empty()) {
+                            streaming::emit_chat_status(
+                                config.app_handle,
+                                json!({
+                                    "phase": "tool",
+                                    "tool": "report_progress",
+                                    "label": "Updating progress",
+                                    "statusText": streaming::clip_progress_line(message),
+                                    "conversationId": conversation_id,
+                                }),
+                            );
+                        }
+                    }
+                }
             }
 
             wave_at += readonly_run;
@@ -1329,8 +1314,25 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
             if call.name == "update_todos" && !tool_outcome.ui_chunk.is_empty() {
                 todos_set = true;
             }
-            if matches!(call.name.as_str(), "run_terminal" | "read_lints" | "inspect_runtime" | "screenshot_page") {
+            if matches!(call.name.as_str(), "run_terminal" | "read_lints" | "inspect_runtime" | "screenshot_page" | "check_done") {
                 verification_due = false;
+                checks_ran = true;
+            }
+            if call.name == "report_progress" {
+                if let Ok(args) = serde_json::from_str::<Value>(&call.arguments) {
+                    if let Some(message) = args.get("message").and_then(|v| v.as_str()).map(str::trim).filter(|s| !s.is_empty()) {
+                        streaming::emit_chat_status(
+                            config.app_handle,
+                            json!({
+                                "phase": "tool",
+                                "tool": "report_progress",
+                                "label": "Updating progress",
+                                "statusText": streaming::clip_progress_line(message),
+                                "conversationId": conversation_id,
+                            }),
+                        );
+                    }
+                }
             }
 
             // Writing to disk can change what read-only tools would return, so repeated
@@ -1414,6 +1416,7 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
                     SideEffect::FileWritten { path, content: file_content } => {
                         wrote_files = true;
                         verification_due = true;
+                        checks_ran = false;
                         remember_edit(&mut edited_files, &path, config.project_path);
                         let abs = resolve_abs(&path, config.project_path);
                         read_paths.insert(abs.clone());
@@ -1424,6 +1427,7 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
                     SideEffect::FilesWritten { files } => {
                         wrote_files = true;
                         verification_due = true;
+                        checks_ran = false;
                         for (path, file_content) in files {
                             remember_edit(&mut edited_files, &path, config.project_path);
                             let abs = resolve_abs(&path, config.project_path);
@@ -1436,6 +1440,7 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
                     SideEffect::FileDeleted { path } => {
                         wrote_files = true;
                         verification_due = true;
+                        checks_ran = false;
                         remember_edit(&mut edited_files, &path, config.project_path);
                         let abs = resolve_abs(&path, config.project_path);
                         read_paths.remove(&abs);
@@ -1463,19 +1468,6 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
             &mut helper_wait_reminded,
         );
 
-        if !tool_calls.is_empty()
-            && status_text.is_none()
-            && helper_update.is_empty()
-            && !outcome.content.trim().is_empty()
-            && !status_format_rejected
-        {
-            status_format_rejected = true;
-            config.api_messages.push(json!({
-                "role": "user",
-                "content": "Progress line rejected. Required format: exactly one line, 2 to 6 words, starts with a verb, no Let me, Now, I'll, I will, Let's, or Based on. Example: Checking the sidebar layout.",
-            }));
-        }
-
         if finished_signal.is_some() {
             if hold_for_helpers(
                 &mut config,
@@ -1492,37 +1484,7 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
             if config.cancel.is_cancelled() {
                 break;
             }
-            if mega_cook && !mega_cook_final {
-                mega_cook_final = true;
-                finished_signal = None;
-                config.api_messages.push(json!({
-                    "role": "user",
-                    "content": "Mega cook: you called finish. Check the original request against the work, tests, and helper results. If anything is unfinished or unverified, keep working. Use check_done with concrete evidence before you finish again."
-                }));
-                streaming::emit_chat_status(
-                    config.app_handle,
-                    json!({ "phase": "model", "label": "Mega cook", "conversationId": conversation_id }),
-                );
-                continue;
-            }
             break;
-        }
-
-        if mega_cook
-            && mega_cook_checks < 8
-            && loop_count >= 3
-            && loop_count % 3 == 0
-        {
-            mega_cook_checks += 1;
-            logging::note("continue: mega cook mid-turn check");
-            config.api_messages.push(json!({
-                "role": "user",
-                "content": "Mega cook: sanity check the last steps against the original request. Name anything unfinished, untested, skipped, or claimed without evidence. If any of that is true, keep working with tools. Do not call finish until the request is actually done and checked."
-            }));
-            streaming::emit_chat_status(
-                config.app_handle,
-                json!({ "phase": "model", "label": "Mega cook", "conversationId": conversation_id }),
-            );
         }
 
         if round_had_write {

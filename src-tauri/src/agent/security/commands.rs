@@ -499,11 +499,20 @@ pub fn authorize_command(
     workspace: &str,
     network: crate::agent::models::NetworkPolicy,
 ) -> CommandSafety {
+    authorize_command_for(command, workspace, network, false)
+}
+
+pub fn authorize_command_for(
+    command: &str,
+    workspace: &str,
+    network: crate::agent::models::NetworkPolicy,
+    allow_env: bool,
+) -> CommandSafety {
     let base = check_command_safety(command);
     if matches!(base, CommandSafety::Blocked { .. }) {
         return base;
     }
-    if let Some(reason) = escapes_workspace(command, workspace) {
+    if let Some(reason) = escapes_workspace(command, workspace, allow_env) {
         return CommandSafety::Blocked { reason };
     }
     if is_network_command(command) {
@@ -547,14 +556,17 @@ fn linux_task_sandbox() -> bool {
         .unwrap_or(false)
 }
 
-fn escapes_workspace(command: &str, workspace: &str) -> Option<String> {
+fn escapes_workspace(command: &str, workspace: &str, allow_env: bool) -> Option<String> {
     let lower = command.to_lowercase();
     const SECRET: &[&str] = &[
         ".ssh", ".aws", ".gnupg", ".azure", ".kube", "credentials.json",
-        "id_rsa", ".env",
+        "id_rsa",
     ];
-    if SECRET.iter().any(|s| lower.contains(s)) && !lower.contains(".env.example") {
+    if SECRET.iter().any(|s| lower.contains(s)) {
         return Some("Commands that touch credentials or secret files are blocked.".to_string());
+    }
+    if !allow_env && lower.contains(".env") && !lower.contains(".env.example") {
+        return Some(crate::agent::security::paths::env_write_required_message().to_string());
     }
     const SYSTEM: &[&str] = &[
         "c:\\windows", "c:/windows", "/windows/system32", "c:\\program files",
@@ -922,9 +934,11 @@ mod tests {
     #[test]
     fn unix_app_paths_are_the_workspace() {
         let ws = r"C:\Users\me\proj";
-        assert!(escapes_workspace("rm /app/ssl/old.pem", ws).is_none());
-        assert!(escapes_workspace("rm /workspace/foo", ws).is_none());
-        assert!(escapes_workspace("rm /etc/passwd", ws).is_some());
+        assert!(escapes_workspace("rm /app/ssl/old.pem", ws, false).is_none());
+        assert!(escapes_workspace("rm /workspace/foo", ws, false).is_none());
+        assert!(escapes_workspace("rm /etc/passwd", ws, false).is_some());
+        assert!(escapes_workspace("New-Item -Path .env", ws, false).is_some());
+        assert!(escapes_workspace("New-Item -Path .env", ws, true).is_none());
     }
 
     #[test]

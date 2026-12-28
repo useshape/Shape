@@ -47,5 +47,3 @@ export function DiffView({
     );
 }
 
-/** @deprecated Use DiffView */
-export const SimpleDiffView = DiffView;

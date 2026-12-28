@@ -724,7 +724,16 @@ pub fn read_file_range(
 
 /// Create a new file, validated against the project root and sensitive file checks.
 pub fn create_file(path: &str, content: &str, project_path: &str) -> Result<String, AppError> {
-    let target = paths::validate_write_path(path, project_path)?;
+    create_file_for(path, content, project_path, false)
+}
+
+pub fn create_file_for(
+    path: &str,
+    content: &str,
+    project_path: &str,
+    allow_env: bool,
+) -> Result<String, AppError> {
+    let target = paths::validate_write_path_for(path, project_path, allow_env)?;
 
     if let Some(parent) = target.parent() {
         fs::create_dir_all(parent).map_err(AppError::Io)?;
@@ -747,7 +756,11 @@ pub fn write_bytes(path: &str, bytes: &[u8], project_path: &str) -> Result<Strin
 /// Delete a single file. Directories cannot be deleted by the AI.
 /// Validated against the project root and sensitive file checks.
 pub fn delete_file(path: &str, project_path: &str) -> Result<String, AppError> {
-    let target = paths::validate_delete_path(path, project_path)?;
+    delete_file_for(path, project_path, false)
+}
+
+pub fn delete_file_for(path: &str, project_path: &str, allow_env: bool) -> Result<String, AppError> {
+    let target = paths::validate_delete_path_for(path, project_path, allow_env)?;
 
     if !target.exists() {
         return Err(AppError::Message(format!("Path '{}' does not exist", path)));
@@ -771,8 +784,17 @@ pub fn delete_file(path: &str, project_path: &str) -> Result<String, AppError> {
 
 /// Rename/move a file, validated against the project root.
 pub fn rename_file(old_path: &str, new_path: &str, project_path: &str) -> Result<String, AppError> {
-    let old_target = paths::validate_write_path(old_path, project_path)?;
-    let new_target = paths::validate_write_path(new_path, project_path)?;
+    rename_file_for(old_path, new_path, project_path, false)
+}
+
+pub fn rename_file_for(
+    old_path: &str,
+    new_path: &str,
+    project_path: &str,
+    allow_env: bool,
+) -> Result<String, AppError> {
+    let old_target = paths::validate_write_path_for(old_path, project_path, allow_env)?;
+    let new_target = paths::validate_write_path_for(new_path, project_path, allow_env)?;
 
     if !old_target.exists() {
         return Err(AppError::Message(format!(

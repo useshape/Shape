@@ -21,6 +21,8 @@ export const GLOBALS_CSS_CANDIDATES = [
 ];
 
 let loadPromise: Promise<{ content: string; path: string | null }> | null = null;
+let loadingProject: string | null = null;
+let generation = 0;
 let loadedForProject: string | null = null;
 let loadedPath: string | null = null;
 
@@ -42,39 +44,47 @@ export async function resolveGlobalsCss(
     if (cached && loadedForProject === projectPath) {
         return { content: cached, path: loadedPath };
     }
-    if (cached && loadedForProject === null) {
-        loadedForProject = projectPath;
-        return { content: cached, path: loadedPath };
-    }
-
-    if (!loadPromise) {
-        loadPromise = (async () => {
+    if (!loadPromise || loadingProject !== projectPath) {
+        const current = ++generation;
+        loadingProject = projectPath;
+        const request = (async () => {
             const root = projectPath.replace(/[\\/]+$/, "");
             for (const rel of GLOBALS_CSS_CANDIDATES) {
                 try {
                     const abs = `${root}/${rel}`.replace(/\\/g, "/");
                     const content = await commands.readFile(abs);
                     if (content && content.includes("--")) {
-                        setCachedGlobalsCssContent(content);
-                        loadedForProject = projectPath;
-                        loadedPath = abs;
+                        if (generation === current) {
+                            setCachedGlobalsCssContent(content);
+                            loadedForProject = projectPath;
+                            loadedPath = abs;
+                        }
                         return { content, path: abs };
                     }
                 } catch {
                     // not found — try the next candidate
                 }
             }
-            loadedForProject = projectPath;
-            loadedPath = null;
-            return { content: getCachedGlobalsCssContent(), path: null };
+            if (generation === current) {
+                setCachedGlobalsCssContent("");
+                loadedForProject = projectPath;
+                loadedPath = null;
+            }
+            return { content: "", path: null };
         })().finally(() => {
-            loadPromise = null;
+            if (loadPromise === request) {
+                loadPromise = null;
+                loadingProject = null;
+            }
         });
+        loadPromise = request;
     }
     return loadPromise;
 }
 
 export function invalidateGlobalsCssCache() {
+    generation += 1;
+    loadingProject = null;
     loadedForProject = null;
     loadedPath = null;
     loadPromise = null;

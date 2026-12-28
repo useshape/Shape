@@ -80,7 +80,7 @@ export const SearchInput = React.forwardRef<HTMLInputElement, SearchInputProps>(
                 data-dropdown-search={fade ? "" : undefined}
                 className={cn(
                     "relative flex min-w-0 items-center",
-                    fade && "sticky top-0 z-10 border-b border-border bg-surface-5",
+                    fade && "sticky top-0 z-10 bg-surface-5",
                     !borderless && "h-chrome",
                     className,
                 )}
@@ -116,7 +116,8 @@ export const SearchInput = React.forwardRef<HTMLInputElement, SearchInputProps>(
                                   hideIcon ? "pl-3" : "pl-8",
                               )
                             : cn(
-                                  "h-full squircle-2xl border border-input-border bg-input-bg py-0 pl-8 pr-8",
+                                  "h-full squircle-2xl border border-input-border bg-input-bg py-0 pr-8",
+                                  hideIcon ? "pl-3" : "pl-8",
                                   "focus-visible:border-border-focus focus-visible:ring-1 focus-visible:ring-border-focus",
                               ),
                         className,

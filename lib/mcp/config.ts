@@ -3,12 +3,6 @@
 import { commands } from "@/lib/backend";
 import type { McpServerConfig } from "@/lib/settings";
 
-const DEFAULT_MCP_JSON = `{
-  "mcpServers": {
-  }
-}
-`;
-
 export async function getMcpConfigPath(): Promise<string> {
     return commands.getMcpConfigPath();
 }
@@ -63,7 +57,7 @@ export async function loadMcpServersFromFile(): Promise<McpServerConfig[]> {
 /** Writes mcp.json only. Servers added in Settings must not be passed here. */
 export async function saveMcpServers(servers: McpServerConfig[]): Promise<void> {
     await ensureMcpConfigFile();
-    const mcpServers: Record<string, RawMcpEntry> = {};
+    const mcpServers: Record<string, RawMcpEntry> = Object.create(null);
     for (const s of servers) {
         mcpServers[s.id] = {
             transport: s.transport,
@@ -83,11 +77,6 @@ export async function saveMcpServers(servers: McpServerConfig[]): Promise<void> 
 
 export async function openMcpConfig(): Promise<void> {
     const path = await ensureMcpConfigFile();
-    try {
-        await commands.readMcpConfig();
-    } catch {
-        await commands.writeMcpConfig(DEFAULT_MCP_JSON);
-    }
     await commands.openFile(path, "mcp.json");
     window.dispatchEvent(new CustomEvent("shape-agent-overlay", { detail: null }));
     window.dispatchEvent(
@@ -102,7 +91,8 @@ export async function mergePluginConfig(
     pluginId: string,
     config: { mcpServers?: Record<string, RawMcpEntry> },
 ): Promise<McpServerConfig[]> {
-    const existing = await loadMcpServersFromFile();
+    await ensureMcpConfigFile();
+    const existing = parseMcpJson(await commands.readMcpConfig());
     const incoming = config.mcpServers ?? {};
     const merged = new Map(existing.map((s) => [s.id, s]));
     for (const [id, cfg] of Object.entries(incoming)) {

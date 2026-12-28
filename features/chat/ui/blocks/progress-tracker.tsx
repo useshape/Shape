@@ -18,15 +18,15 @@ export function ProgressTracker({ steps }: { steps: ProgressStep[] }) {
     if (steps.length === 0) return null;
 
     return (
-        <ul className="flex flex-col">
+        <div className="flex flex-col px-3 border border-border squircle-2xl">
             {steps.map((step) => (
-                <li key={step.id} className="flex items-center gap-2.5 py-1 -mx-3">
+                <div key={step.id} className="flex items-center gap-2.5 -my-0.5">
                     <span
                         aria-hidden
                         className={cn(
-                            "grid size-4 shrink-0 place-items-center squircle-lg border",
+                            "grid size-3.5 shrink-0 place-items-center squircle-lg border",
                             step.done
-                                ? "border-accent bg-accent text-white"
+                                ? "border-accent bg-accent text-text-primary"
                                 : step.active
                                   ? "border-accent-text"
                                   : "border-white/25",
@@ -44,8 +44,8 @@ export function ProgressTracker({ steps }: { steps: ProgressStep[] }) {
                             <p className="text-xs"><AgentReference id={step.assigneeId} showStatus /></p>
                         ) : null}
                     </div>
-                </li>
+                </div>
             ))}
-        </ul>
+        </div>
     );
 }

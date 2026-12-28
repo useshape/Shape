@@ -71,7 +71,6 @@ import { useShapeAuth } from "@/lib/cloud/store";
 import { SearchInput } from "@/components/ui/search";
 import { composerSteerQuery, estimateSendCredits, samePredictorPacks, type PredictorPacks } from "@/lib/chat/estimate-tokens";
 import { loadSteerExtras } from "@/lib/chat/steer-preview";
-import { ContextChip, MentionChipIcon, WorkflowChipIcon } from "../message/context-chip";
 import { effortDisplayLabel, effortsForModel, type ReasoningEffort } from "./reasoning-effort";
 import { ShapeAutoIcon } from "@/lib/ui/provider-icon";
 import { WorkerMark } from "@/features/agent/sidebar/worker-mark";
@@ -124,7 +123,7 @@ type ChatInputProps = {
     sendPending?: boolean;
 };
 
-export function ChatInput({
+export const ChatInput = React.memo(function ChatInput({
     inputValue,
     isLoading,
     uploadedFiles,
@@ -702,4 +701,4 @@ export function ChatInput({
             project_path={project_path}
         />
     );
-}
+});

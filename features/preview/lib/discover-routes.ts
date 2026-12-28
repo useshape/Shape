@@ -14,6 +14,7 @@ export type DesignPage = {
 };
 
 const PAGE_FILES = /^(page|index)\.(tsx|ts|jsx|js|mdx|md)$/i;
+const NEXT_APP_PAGE_FILE = /^page\.(tsx|ts|jsx|js|mdx|md)$/i;
 const ASTRO_PAGE = /\.(astro)$/i;
 const SKIP_DIRS = new Set([
     "node_modules",
@@ -46,12 +47,13 @@ function toPosix(p: string): string {
 export function relFromRoot(filePath: string, root: string): string {
     const file = toPosix(filePath);
     const base = toPosix(root).replace(/\/$/, "");
-    if (
-        file.length >= base.length
-        && file.slice(0, base.length).toLowerCase() === base.toLowerCase()
-    ) {
+    if (base && (
+        file.toLowerCase() === base.toLowerCase()
+        || file.toLowerCase().startsWith(`${base.toLowerCase()}/`)
+    )) {
         return file.slice(base.length).replace(/^\//, "");
     }
+    if (!base && toPosix(root).startsWith("/")) return file.replace(/^\//, "");
     return file;
 }
 
@@ -163,7 +165,7 @@ async function discoverNextApp(projectRoot: string, appRoot: string): Promise<De
     const pages: DesignPage[] = [];
     const appPosix = toPosix(appRoot);
     for (const f of files) {
-        if (!PAGE_FILES.test(f.name)) continue;
+        if (!NEXT_APP_PAGE_FILE.test(f.name)) continue;
         const filePosix = toPosix(f.path);
         const rel = relFromRoot(filePosix, appPosix);
         const dir = rel.includes("/") ? rel.slice(0, rel.lastIndexOf("/")) : "";

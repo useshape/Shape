@@ -60,7 +60,8 @@
   --brand: var(--accent);
   --focus: var(--accent);
   --accent-fg: var(--action-label);
-  --border-focus: var(--focus);
+  /* Quieter than the solid brand blue so a focused field doesn’t glow. */
+  --border-focus: color-mix(in srgb, var(--accent-text) 58%, transparent);
   /* Readable on dark surfaces — never use --accent (too deep) as body text */
   --accent-text: #9eb0ff;
   --accent-text-hover: #c4ceff;
@@ -277,7 +278,7 @@
   --color-border-subtle: var(--border-subtle);
   --color-border-secondary: var(--border-secondary);
   --color-border-focus: var(--border-focus);
-  --color-border-focus-ring: var(--accent);
+  --color-border-focus-ring: var(--border-focus);
 
   --color-accent: var(--accent);
   --color-accent-hover: var(--accent-hover);
@@ -1175,6 +1176,27 @@ html[data-chrome="macos"] [data-chrome-leading="true"] {
 
 .shape-popover-content--from-right {
   transform-origin: right center;
+}
+
+.mention-picker-panel {
+  transform-origin: bottom center;
+  will-change: opacity, scale;
+}
+
+.mention-picker-panel[data-state="open"] {
+  animation: shape-modal-in var(--transition-base) var(--ease-out) both;
+}
+
+.mention-picker-panel[data-state="closed"] {
+  animation: shape-modal-out var(--transition-fast) var(--ease-in) both;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mention-picker-panel[data-state="open"],
+  .mention-picker-panel[data-state="closed"] {
+    animation: shape-fade-in var(--transition-fast) var(--ease-out) both;
+  }
 }
 
 /* ── Modal overlays (global) ─────────────────────────────── */

@@ -24,14 +24,17 @@ type PluginsCache = {
 };
 
 const TTL_MS = 10 * 60 * 1000;
+/** Focus and the open plugins page reuse a catalog fetched inside this window. */
+export const PLUGINS_FOCUS_REFRESH_MS = 30_000;
 /** How often the plugins page re-reads the server while it is open. */
-export const PLUGINS_PAGE_REFRESH_MS = 5_000;
+export const PLUGINS_PAGE_REFRESH_MS = 30_000;
 let pluginsCache: PluginsCache | null = null;
 const toolsCache = new Map<string, { tools: PluginToolHint[]; at: number }>();
 const listeners = new Set<() => void>();
 let catalogWatchStarted = false;
 /** Latest catalog request. Older responses must not replace a newer snapshot. */
 let fetchSeq = 0;
+let pluginsInflight: Promise<{ plugins: PluginRow[]; configured: boolean }> | null = null;
 
 function emitPlugins() {
     for (const listener of listeners) listener();
@@ -55,8 +58,9 @@ export function watchPluginCatalog() {
     catalogWatchStarted = true;
     const drop = () => {
         if (document.visibilityState === "hidden") return;
-        invalidatePluginsCache();
         if (!getShapeAccessToken()) return;
+        if (pluginsCache && Date.now() - pluginsCache.at < PLUGINS_FOCUS_REFRESH_MS) return;
+        invalidatePluginsCache();
         void fetchPlugins({ force: true }).catch(() => {});
     };
     window.addEventListener("focus", drop);
@@ -77,6 +81,7 @@ export function peekPluginsCache(): { plugins: PluginRow[]; configured: boolean 
 export function invalidatePluginsCache(toolkit?: string) {
     pluginsCache = null;
     fetchSeq += 1;
+    pluginsInflight = null;
     if (toolkit) toolsCache.delete(toolkit.toLowerCase());
     else toolsCache.clear();
 }
@@ -89,14 +94,20 @@ export async function fetchPlugins(opts?: { force?: boolean }): Promise<{
     if (!opts?.force && pluginsCache && now - pluginsCache.at < TTL_MS) {
         return { plugins: pluginsCache.plugins, configured: pluginsCache.configured };
     }
+    if (pluginsInflight) return pluginsInflight;
     const seq = ++fetchSeq;
-    const data = await shapeApiFetch<{ plugins: PluginRow[]; configured: boolean }>("/plugins", {
+    const request = shapeApiFetch<{ plugins: PluginRow[]; configured: boolean }>("/plugins", {
         token: tokenOrThrow(),
+    }).then((data) => {
+        if (seq !== fetchSeq) return peekPluginsCache() ?? data;
+        pluginsCache = { plugins: data.plugins, configured: data.configured, at: Date.now() };
+        emitPlugins();
+        return data;
+    }).finally(() => {
+        if (pluginsInflight === request) pluginsInflight = null;
     });
-    if (seq !== fetchSeq) return peekPluginsCache() ?? data;
-    pluginsCache = { plugins: data.plugins, configured: data.configured, at: Date.now() };
-    emitPlugins();
-    return data;
+    pluginsInflight = request;
+    return request;
 }
 
 export async function fetchPluginTools(

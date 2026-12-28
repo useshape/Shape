@@ -17,7 +17,8 @@ type WarmSnapshot = {
 };
 
 let cache: WarmSnapshot | null = null;
-let inflight: Promise<WarmSnapshot | null> | null = null;
+let inflight: { path: string; promise: Promise<WarmSnapshot | null> } | null = null;
+let generation = 0;
 const listeners = new Set<() => void>();
 
 function emit() {
@@ -75,16 +76,21 @@ export async function warmProjectAnalysis(
     opts?: { force?: boolean },
 ): Promise<WarmSnapshot | null> {
     if (!projectPath) {
+        generation++;
+        inflight = null;
         cache = null;
         emit();
         return null;
     }
 
-    if (inflight) return inflight;
+    const normalizedPath = projectPath.replace(/\\/g, "/").toLowerCase();
+    if (inflight?.path === normalizedPath) return inflight.promise;
+    const currentGeneration = ++generation;
 
-    inflight = (async () => {
+    const promise = (async () => {
         try {
             const fp = await fingerprintProject(projectPath);
+            if (currentGeneration !== generation) return null;
             if (
                 !opts?.force
                 && cache
@@ -100,6 +106,7 @@ export async function warmProjectAnalysis(
                 discoverDesignPages(projectPath),
             ]);
 
+            if (currentGeneration !== generation) return null;
             cache = {
                 path: projectPath,
                 analyzedAt: Date.now(),
@@ -121,14 +128,15 @@ export async function warmProjectAnalysis(
                 }
             })();
 
-            return cache;
+            return currentGeneration === generation ? cache : null;
         } catch (e) {
             console.error("Project warm analysis failed:", e);
-            return cache;
+            return currentGeneration === generation && cache?.path.replace(/\\/g, "/").toLowerCase() === normalizedPath
+                ? cache : null;
         } finally {
-            inflight = null;
+            if (currentGeneration === generation) inflight = null;
         }
     })();
-
-    return inflight;
+    inflight = { path: normalizedPath, promise };
+    return promise;
 }

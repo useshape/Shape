@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, GitBranch, Chat, ChevronRight, Code, Palette, File, FileText, Folder, Globe, Grid, Search, Target, Terminal } from "@coolicons/react";
+import { ArrowLeft, GitPullRequest, ChatConversation, Blocks, Code, CodeBlock, File, FileText, Files, BookOpen, Globe, Search, Target, Terminal, Mcp } from "@coolicons/react";
 
 
 
@@ -16,7 +16,6 @@ import { SearchInput } from "@/components/ui/search";
 import { cn } from "@/lib/utils";
 import { commands, useProjectState } from "@/lib/backend";
 import { formatMentionToken, type ChatMention } from "@/lib/chat/mentions";
-import { DESIGN_TOKEN_MENTIONS, designTokenById } from "@/lib/chat/design-mentions";
 import { workflowSlashToken, type AgentWorkflow } from "@/lib/chat/workflows";
 import { BUILTIN_COMMANDS } from "@/lib/chat/builtin-commands";
 import { hostnameOf } from "@/lib/ui/favicon";
@@ -26,23 +25,22 @@ import { listSkills, skillIdFromName, subscribeSkills, type Skill } from "@/lib/
 import { ensureFreshScan, useSkillIndex } from "@/lib/chat/skill-index";
 import { PluginLogo } from "@/components/ui/plugin-logo";
 
-type CategoryId = "files" | "code" | "docs" | "terminals" | "chats" | "branch" | "browser" | "mcp" | "plugins" | "skills" | "design" | null;
+type CategoryId = "files" | "code" | "docs" | "terminals" | "chats" | "branch" | "browser" | "mcp" | "plugins" | "skills" | null;
 
 const CATEGORIES: {
     id: Exclude<CategoryId, null>;
     label: string;
     icon: IconGlyph;
 }[] = [
-    { id: "files", label: "Files & Folders", icon: Folder },
-    { id: "code", label: "Code", icon: Code },
-    { id: "docs", label: "Docs", icon: File },
-    { id: "branch", label: "Git", icon: GitBranch },
-    { id: "chats", label: "Past Chats", icon: Chat },
-    { id: "plugins", label: "Plugins", icon: Grid },
+    { id: "files", label: "Files & Folders", icon: Files },
+    { id: "code", label: "Code", icon: CodeBlock },
+    { id: "docs", label: "Docs", icon: BookOpen },
+    { id: "branch", label: "Git", icon: GitPullRequest },
+    { id: "chats", label: "Past Chats", icon: ChatConversation },
+    { id: "plugins", label: "Plugins", icon: Blocks },
     { id: "skills", label: "Skills", icon: FileText },
-    { id: "mcp", label: "MCP Servers", icon: Grid },
+    { id: "mcp", label: "MCP Servers", icon: Mcp },
     { id: "terminals", label: "Terminals", icon: Terminal },
-    { id: "design", label: "Design", icon: Palette },
 ];
 
 function pathDir(path: string): string {
@@ -88,18 +86,47 @@ export function MentionPicker({
     const [pos, setPos] = useState<{ left: number; top: number; width: number } | null>(null);
     const [menuEl, setMenuEl] = useState<HTMLDivElement | null>(null);
     const [filter, setFilter] = useState("");
+    const [mounted, setMounted] = useState(open);
+    const [leaving, setLeaving] = useState(false);
+    const [wasOpen, setWasOpen] = useState(open);
+    const [ready, setReady] = useState(false);
+    const [panelMode, setPanelMode] = useState(mode);
 
     useEffect(() => {
         if (open) setFilter(query);
     }, [open, query]);
 
+    if (open !== wasOpen) {
+        setWasOpen(open);
+        if (open) {
+            setMounted(true);
+            setLeaving(false);
+            setReady(false);
+            setPanelMode(mode);
+        } else if (mounted) {
+            setLeaving(true);
+        }
+    }
+
+    if (open && mode !== panelMode) {
+        setPanelMode(mode);
+    }
+
+    useEffect(() => {
+        if (!leaving) return;
+        const timer = window.setTimeout(() => {
+            setMounted(false);
+            setLeaving(false);
+            setReady(false);
+            setPos(null);
+        }, 150);
+        return () => window.clearTimeout(timer);
+    }, [leaving]);
+
     const q = filter.trim().toLowerCase();
 
     useLayoutEffect(() => {
-        if (!open) {
-            setPos(null);
-            return;
-        }
+        if (!open) return;
         const box = boxRef?.current ?? anchorRef?.current;
         const update = () => {
             if (!box) return;
@@ -109,7 +136,12 @@ export function MentionPicker({
             const width = rect.width;
             let top = rect.top - menuHeight - 6;
             if (top < 8) top = 8;
-            setPos({ left: rect.left, top, width });
+            setPos((prev) =>
+                prev && prev.left === rect.left && prev.top === top && prev.width === width
+                    ? prev
+                    : { left: rect.left, top, width },
+            );
+            if (menuEl) setReady(true);
         };
         update();
         window.addEventListener("resize", update);
@@ -121,11 +153,11 @@ export function MentionPicker({
     }, [open, anchorRef, boxRef, filter, activeCategory, menuEl, files.length, chats.length, mode, workflows.length]);
 
     useEffect(() => {
-        if (!open) {
+        if (!open && !leaving) {
             setActiveCategory(null);
             setHighlight(0);
         }
-    }, [open, mode]);
+    }, [open, leaving, mode]);
 
     useEffect(() => {
         if (!open || mode !== "mention" || !project_path) return;
@@ -214,16 +246,6 @@ export function MentionPicker({
     useEffect(() => {
         if (open && mode === "mention") ensureFreshScan();
     }, [open, mode]);
-
-    const designItems: ChatMention[] = useMemo(() => {
-        const tokens: ChatMention[] = DESIGN_TOKEN_MENTIONS.map((t) => ({
-            kind: "design",
-            id: t.id,
-            path: t.id,
-            label: t.label,
-        }));
-        return tokens;
-    }, []);
 
     const fileMentions: ChatMention[] = useMemo(() => {
         return files
@@ -316,11 +338,6 @@ export function MentionPicker({
                     label: s.name || s.id,
                 }));
         }
-        if (activeCategory === "design") {
-            return designItems.filter(
-                (d) => !q || d.label.toLowerCase().includes(q) || (d.id || "").includes(q),
-            );
-        }
         if (activeCategory === "terminals") {
             return [{ kind: "terminal" as const, path: "active", label: "Active terminal" }];
         }
@@ -350,7 +367,7 @@ export function MentionPicker({
             return items;
         }
         return [];
-    }, [activeCategory, fileMentions, files, chats, designItems, mcpServers, pluginMentions, skills, scanItems, project_path, q, filter]);
+    }, [activeCategory, fileMentions, files, chats, mcpServers, pluginMentions, skills, scanItems, project_path, q, filter]);
 
     const rootItems = useMemo(() => {
         if (activeCategory) return categoryItems;
@@ -395,8 +412,8 @@ export function MentionPicker({
         return CATEGORIES.filter((c) => c.label.toLowerCase().includes(q));
     }, [activeCategory, q]);
 
-    const showCategories = mode === "mention" && !activeCategory;
-    const listLen = mode === "slash" ? slashItems.length : rootItems.length;
+    const showCategories = panelMode === "mention" && !activeCategory;
+    const listLen = panelMode === "slash" ? slashItems.length : rootItems.length;
 
     useEffect(() => {
         setHighlight(0);
@@ -441,36 +458,45 @@ export function MentionPicker({
         return () => window.removeEventListener("keydown", onKey, true);
     }, [open, activeCategory, rootItems, slashItems, highlight, onClose, mode, listLen]);
 
-    if (!open || !pos) return null;
+    if (!mounted) return null;
 
+    const placed = Boolean(pos && ready);
     return createPortal(
         <div
             ref={setMenuEl}
-            className="shape-popover-content fixed z-dropdown overflow-hidden squircle-2xl border border-border-secondary bg-surface-4/80 backdrop-blur-sm shadow-md"
-            style={{ left: pos.left, top: pos.top, width: pos.width }}
+            data-state={leaving ? "closed" : placed ? "open" : undefined}
+            className="mention-picker-panel shape-popover-content fixed z-dropdown overflow-hidden squircle-2xl border border-border bg-surface-5 shadow-md"
+            style={{
+                left: pos?.left ?? 0,
+                top: pos?.top ?? 0,
+                width: pos?.width ?? 0,
+                visibility: placed || leaving ? "visible" : "hidden",
+            }}
         >
             <SearchInput
                 borderless
+                hideIcon
                 value={filter}
                 onChange={(e) => setFilter(e.target.value)}
-                placeholder={mode === "slash" ? "Search workflows…" : "Add files, folders, docs..."}
-                aria-label={mode === "slash" ? "Search workflows" : "Search mentions"}
+                placeholder={panelMode === "slash" ? "Search workflows…" : "Add files, folders, docs..."}
+                aria-label={panelMode === "slash" ? "Search workflows" : "Search mentions"}
             />
 
-            {mode === "mention" && activeCategory ? (
+            {panelMode === "mention" && activeCategory ? (
                 <button
                     type="button"
                     className="flex w-full items-center gap-2 px-2.5 py-1.5 text-sm text-text-secondary hover:bg-panel-hover hover:text-text-primary"
                     onMouseDown={(e) => e.preventDefault()}
                     onClick={() => setActiveCategory(null)}
                 >
-                    <Icon icon={ArrowLeft} />
+                    <Icon icon={ArrowLeft} radius="round" size={18} />
                     {CATEGORIES.find((c) => c.id === activeCategory)?.label ?? "Back"}
                 </button>
             ) : null}
 
+            <div className="relative">
             <div className="max-h-72 overflow-y-auto no-scrollbar px-1 pb-1">
-                {mode === "slash" ? (
+                {panelMode === "slash" ? (
                     slashItems.length === 0 ? (
                         <div className="px-2.5 py-2 text-sm text-text-muted">
                             No matching commands. Try a shorter name.
@@ -494,11 +520,11 @@ export function MentionPicker({
                                     <PluginLogo
                                         toolkit={w.pluginToolkit}
                                         name={w.name}
-                                        size={14}
+                                        size={18}
                                         className="rounded-sm"
                                     />
                                 ) : (
-                                    <Icon icon={Code} className="shrink-0 text-text-muted" />
+                                    <Icon icon={Code} radius="round" size={18} className="shrink-0 text-text-muted" />
                                 )}
                                 <span className="min-w-0 flex-1 truncate font-medium">{workflowSlashToken(w)}</span>
                                 <span className="ml-auto max-w-[50%] truncate text-sm text-text-muted">{w.name}</span>
@@ -529,17 +555,18 @@ export function MentionPicker({
                             <FileIcon
                                 name={item.label}
                                 isDir={item.kind === "folder"}
-                                className="h-4 w-4 shrink-0"
+                                size={18}
+                                className="shrink-0"
                             />
                         ) : item.kind === "plugin" ? (
                             <PluginLogo
                                 toolkit={item.id || item.path || item.label}
                                 name={item.label}
-                                size={14}
+                                size={18}
                                 className="rounded-sm"
                             />
                         ) : item.kind === "browser" && item.path && item.path !== "current" ? (
-                            <Favicon url={item.path} size={14} />
+                            <Favicon url={item.path} size={18} />
                         ) : (
                             <Icon
                                 icon={
@@ -547,24 +574,24 @@ export function MentionPicker({
                                         ? Search
                                         : item.kind === "selection"
                                           ? Code
-                                          : item.kind === "design"
-                                            ? (designTokenById(item.id || item.path)?.icon ?? Palette)
-                                            : item.kind === "chat"
-                                              ? Chat
-                                              : item.kind === "terminal"
-                                                ? Terminal
-                                                : item.kind === "branch"
-                                                  ? GitBranch
-                                                  : item.kind === "browser"
-                                                    ? Globe
-                                                    : item.kind === "mcp"
-                                                      ? Grid
-                                                      : item.kind === "element"
-                                                        ? Target
-                                                        : item.kind === "skill"
-                                                          ? FileText
-                                                          : File
+                                          : item.kind === "chat"
+                                            ? ChatConversation
+                                            : item.kind === "terminal"
+                                              ? Terminal
+                                              : item.kind === "branch"
+                                                ? GitPullRequest
+                                                : item.kind === "browser"
+                                                  ? Globe
+                                                  : item.kind === "mcp"
+                                                    ? Mcp
+                                                    : item.kind === "element"
+                                                      ? Target
+                                                      : item.kind === "skill"
+                                                        ? FileText
+                                                        : File
                                 }
+                                radius="round"
+                                size={18}
                                 className="shrink-0 text-text-muted"
                             />
                         )}
@@ -573,7 +600,7 @@ export function MentionPicker({
                                 ? `Visit ${item.label}`
                                 : item.label}
                         </span>
-                        {item.path && item.kind !== "design" && item.kind !== "browser" && item.kind !== "chat" ? (
+                        {item.path && item.kind !== "browser" && item.kind !== "chat" ? (
                             <span className="ml-auto max-w-[48%] truncate text-sm text-text-muted">
                                 {pathDir(item.path) || item.path}
                             </span>
@@ -592,15 +619,17 @@ export function MentionPicker({
                                 onMouseDown={(e) => e.preventDefault()}
                                 onClick={() => setActiveCategory(cat.id)}
                             >
-                                <Icon icon={cat.icon} className="shrink-0 text-text-muted" />
+                                <Icon icon={cat.icon} radius="round" size={18} className="shrink-0 text-text-muted" />
                                 <span className="flex-1 font-medium">{cat.label}</span>
-                                <Icon icon={ChevronRight} className="text-text-muted" />
                             </button>
                         ))}
                     </>
                 ) : null}
                     </>
                 )}
+            </div>
+            <div className="pointer-events-none absolute inset-x-0 top-0 h-5 bg-gradient-to-b from-surface-5 to-transparent" />
+            <div className="pointer-events-none absolute inset-x-0 bottom-0 h-5 bg-gradient-to-t from-surface-5 to-transparent" />
             </div>
         </div>,
         document.body,

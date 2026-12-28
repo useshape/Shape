@@ -16,6 +16,7 @@ const SCOPE_LABEL: Record<string, string> = {
     repo: "Repository access",
     env: "Environment names",
     env_values: "Environment values",
+    env_write: "Environment file changes",
 };
 
 function reasonText(content: string): string {
@@ -125,7 +126,7 @@ export function AccessRequestCard({
                         <Button variant="secondary" size="lg" onClick={() => finish("denied")}>
                             Deny
                         </Button>
-                        <Button variant="default" size="lg" onClick={() => finish("granted")}>
+                        <Button variant={scope === "env_write" ? "danger" : "default"} size="lg" onClick={() => finish("granted")}>
                             Grant access
                         </Button>
                     </>

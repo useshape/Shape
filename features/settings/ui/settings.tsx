@@ -1071,6 +1071,7 @@ export function SettingsView({
                                 <div className="shrink-0 px-2 pb-2 mt-1">
                                     <SearchInput
                                         ref={searchRef}
+                                        hideIcon
                                         placeholder="Search Settings"
                                         value={query}
                                         onChange={(e) => setQuery(e.target.value)}
@@ -1225,10 +1226,23 @@ export function SettingsView({
         <Dialog.Root open onOpenChange={(open) => { if (!open) onBack(); }}>
             <Dialog.Portal container={overlayRoot}>
                 <Dialog.Overlay className="fixed inset-0 z-overlay bg-black/55" />
+                <div data-tauri-drag-region className="fixed inset-x-0 top-0 z-titlebar-controls h-titlebar bg-transparent" />
                 <Dialog.Content
                     className={cn("fixed left-1/2 top-1/2 z-overlay-content -translate-x-1/2 -translate-y-1/2 outline-none", panelClass)}
                     aria-describedby={undefined}
                     aria-modal="true"
+                    onPointerDownOutside={(event) => {
+                        const node = event.target;
+                        if (node instanceof Element && node.closest("[data-tauri-drag-region]")) {
+                            event.preventDefault();
+                        }
+                    }}
+                    onInteractOutside={(event) => {
+                        const node = event.target;
+                        if (node instanceof Element && node.closest("[data-tauri-drag-region]")) {
+                            event.preventDefault();
+                        }
+                    }}
                     onOpenAutoFocus={(event) => {
                         focusReturn.capture();
                         if (searchRef.current) {

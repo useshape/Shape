@@ -1,7 +1,9 @@
 const STORAGE_KEY = "shape-workspace-folders";
 
 function normalizePath(path: string): string {
-    return path.replace(/\\/g, "/").replace(/\/+$/, "");
+    const normalized = path.replace(/\\/g, "/");
+    if (/^[A-Za-z]:\/+$/.test(normalized)) return `${normalized.slice(0, 2)}/`;
+    return normalized.replace(/\/+$/, "") || (normalized.startsWith("/") ? "/" : "");
 }
 
 export function getExtraWorkspaceFolders(): string[] {

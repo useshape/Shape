@@ -180,7 +180,7 @@ function runCargo(env, { plain }) {
       stdio: ["ignore", "pipe", "pipe"],
       shell: false,
     });
-    let buf = "";
+    const buffers = { stdout: "", stderr: "" };
     let phase = "compiling";
     let current = null;
     let note = "";
@@ -253,19 +253,19 @@ function runCargo(env, { plain }) {
       }
     };
 
-    const consume = (chunk) => {
-      buf += chunk.toString();
-      const parts = buf.split(/\r?\n/);
-      buf = parts.pop() ?? "";
+    const consume = (stream, chunk) => {
+      buffers[stream] += chunk.toString();
+      const parts = buffers[stream].split(/\r?\n/);
+      buffers[stream] = parts.pop() ?? "";
       for (const line of parts) take(line);
       paint();
     };
 
-    child.stdout.on("data", consume);
-    child.stderr.on("data", consume);
+    child.stdout.on("data", (chunk) => consume("stdout", chunk));
+    child.stderr.on("data", (chunk) => consume("stderr", chunk));
     child.on("error", reject);
-    child.on("exit", (code, signal) => {
-      if (buf) take(buf);
+    child.on("close", (code, signal) => {
+      for (const buf of Object.values(buffers)) if (buf) take(buf);
       paint(true);
       if (signal) reject(new Error(`cargo run killed (${signal})`));
       else resolve(code ?? 1);

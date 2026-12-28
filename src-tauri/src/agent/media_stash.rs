@@ -325,26 +325,57 @@ pub fn read_media(id: String) -> Result<MediaPayload, String> {
 }
 
 #[cfg(test)]
-pub fn reset_index_for_tests() {
+fn reset_index_for_tests() {
     if let Ok(mut guard) = INDEX.lock() {
         *guard = load_index();
     }
 }
 
 #[cfg(test)]
+pub struct TestMediaDir {
+    path: PathBuf,
+    previous: Option<std::ffi::OsString>,
+    _lock: std::sync::MutexGuard<'static, ()>,
+}
+
+#[cfg(test)]
+impl TestMediaDir {
+    pub fn new() -> Self {
+        static LOCK: Mutex<()> = Mutex::new(());
+        let lock = LOCK.lock().unwrap_or_else(|err| err.into_inner());
+        let path = std::env::temp_dir().join(format!("shape-media-test-{}", Uuid::new_v4()));
+        fs::create_dir(&path).unwrap();
+        let previous = std::env::var_os("SHAPE_MEDIA_DIR");
+        std::env::set_var("SHAPE_MEDIA_DIR", &path);
+        reset_index_for_tests();
+        Self {
+            path,
+            previous,
+            _lock: lock,
+        }
+    }
+}
+
+#[cfg(test)]
+impl Drop for TestMediaDir {
+    fn drop(&mut self) {
+        if let Some(previous) = &self.previous {
+            std::env::set_var("SHAPE_MEDIA_DIR", previous);
+        } else {
+            std::env::remove_var("SHAPE_MEDIA_DIR");
+        }
+        reset_index_for_tests();
+        let _ = fs::remove_dir_all(&self.path);
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::Mutex;
-
-    static LOCK: Mutex<()> = Mutex::new(());
 
     #[test]
     fn stashes_png_with_ledger() {
-        let _g = LOCK.lock().unwrap();
-        let dir = std::env::temp_dir().join(format!("shape-media-test-{}", Uuid::new_v4()));
-        let _ = fs::create_dir_all(&dir);
-        std::env::set_var("SHAPE_MEDIA_DIR", &dir);
-        reset_index_for_tests();
+        let _media = TestMediaDir::new();
         let bytes = b"\x89PNG\r\n\x1a\n";
         let entry = stash_bytes_meta(
             bytes,
@@ -369,8 +400,5 @@ mod tests {
         let loaded = payload(&entry.id).unwrap();
         assert_eq!(loaded.bytes, bytes);
         assert_eq!(loaded.parent_id.as_deref(), Some("parent-9"));
-        let _ = fs::remove_dir_all(&dir);
-        std::env::remove_var("SHAPE_MEDIA_DIR");
-        reset_index_for_tests();
     }
 }

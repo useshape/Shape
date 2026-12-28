@@ -129,6 +129,8 @@ pub struct TurnPolicy {
     pub env_keys: bool,
     /// This task may see environment-file values. Never copied from settings.
     pub env_values: bool,
+    /// This task may create or change environment files. Never copied from settings.
+    pub env_write: bool,
     /// Tool names the user turned off in settings.
     pub disabled_tools: Vec<String>,
     /// After the model says it is done, inject one completion check.
@@ -160,6 +162,7 @@ impl Default for TurnPolicy {
             max_context_lines: 200,
             env_keys: false,
             env_values: false,
+            env_write: false,
             disabled_tools: Vec::new(),
             confirm_done: false,
             mega_cook: false,

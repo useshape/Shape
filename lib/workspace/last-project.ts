@@ -18,7 +18,11 @@ export function saveLastProject(path: string | null) {
             window.localStorage.removeItem(LAST_PROJECT_KEY);
             return;
         }
-        window.localStorage.setItem(LAST_PROJECT_KEY, path.trim().replace(/[\\/]+$/, ""));
+        const trimmed = path.trim();
+        const normalized = /^(?:[A-Za-z]:)?[\\/]+$/.test(trimmed)
+            ? trimmed.replace(/([\\/])[\\/]*$/, "$1")
+            : trimmed.replace(/[\\/]+$/, "");
+        window.localStorage.setItem(LAST_PROJECT_KEY, normalized);
     } catch {
         /* ignore quota / private mode */
     }

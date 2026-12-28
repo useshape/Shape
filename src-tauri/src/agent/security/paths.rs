@@ -169,42 +169,31 @@ pub fn resolve_safe_path(user_path: &str, project_root: &str) -> Result<PathBuf,
         root.join(&cleaned)
     };
 
-    // For existing paths, canonicalize to resolve symlinks
-    let resolved = if target.exists() {
-        target.canonicalize().map_err(|e| {
-            AppError::Message(format!("Cannot resolve path: {}", e))
-        })?
-    } else {
-        // For new files, canonicalize the parent and append the filename
-        if let Some(parent) = target.parent() {
-            if parent.exists() {
-                let canonical_parent = parent.canonicalize().map_err(|e| {
-                    AppError::Message(format!("Cannot resolve parent: {}", e))
+    // Resolve the nearest existing ancestor, including symlinks, before appending
+    // the missing components. Checking only the immediate parent misses a link
+    // further up the path when multiple directories have yet to be created.
+    let mut ancestor = target.as_path();
+    loop {
+        match std::fs::symlink_metadata(ancestor) {
+            Ok(_) => break,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                ancestor = ancestor.parent().ok_or_else(|| {
+                    AppError::Message("Cannot resolve path ancestor.".to_string())
                 })?;
-                if let Some(file_name) = target.file_name() {
-                    canonical_parent.join(file_name)
-                } else {
-                    return Err(AppError::Message("Invalid file path.".to_string()));
-                }
-            } else {
-                // Parent doesn't exist yet — validate each component has no traversal
-                let mut check = canonical_root.clone();
-                for component in target.strip_prefix(&root).unwrap_or(&target).components() {
-                    match component {
-                        std::path::Component::Normal(c) => check.push(c),
-                        std::path::Component::ParentDir => {
-                            return Err(AppError::Message(
-                                "Path traversal (..) is not allowed.".to_string(),
-                            ));
-                        }
-                        _ => {}
-                    }
-                }
-                check
             }
-        } else {
-            target
+            Err(e) => return Err(AppError::Message(format!("Cannot resolve path: {}", e))),
         }
+    }
+    let canonical_ancestor = ancestor.canonicalize().map_err(|e| {
+        AppError::Message(format!("Cannot resolve path: {}", e))
+    })?;
+    let remainder = target.strip_prefix(ancestor).map_err(|e| {
+        AppError::Message(format!("Cannot resolve path: {}", e))
+    })?;
+    let resolved = if remainder.as_os_str().is_empty() {
+        canonical_ancestor
+    } else {
+        canonical_ancestor.join(remainder)
     };
 
     // Path::starts_with matches whole components (not string prefixes), so
@@ -264,7 +253,7 @@ pub fn redact_env_values(content: &str) -> String {
             out.push_str(line);
             continue;
         }
-        let exported = trimmed.len() > 7 && trimmed[..7].eq_ignore_ascii_case("export ");
+        let exported = trimmed.get(..7).is_some_and(|prefix| prefix.eq_ignore_ascii_case("export "));
         let body = if exported { &trimmed[7..] } else { trimmed };
         if let Some((key, _)) = body.split_once('=') {
             let key = key.trim();
@@ -321,19 +310,7 @@ pub fn is_sensitive_path(path: &Path) -> bool {
         return true;
     }
 
-    // Check if any component is a protected directory (case-insensitive).
-    for component in path.components() {
-        if let std::path::Component::Normal(c) = component {
-            let c_str = c.to_string_lossy();
-            for dir in PROTECTED_DIRS {
-                if ascii_eq_ignore_case(&c_str, dir) {
-                    return true;
-                }
-            }
-        }
-    }
-
-    false
+    under_protected_dir(path)
 }
 
 /// Block UI/IPC access to home credential directories.
@@ -450,11 +427,49 @@ pub fn validate_read_path(user_path: &str, project_root: &str) -> Result<PathBuf
     Ok(resolved)
 }
 
+fn under_protected_dir(path: &Path) -> bool {
+    for component in path.components() {
+        if let std::path::Component::Normal(c) = component {
+            let c_str = c.to_string_lossy();
+            for dir in PROTECTED_DIRS {
+                if ascii_eq_ignore_case(&c_str, dir) {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
+/// Environment files stay closed unless this task granted `env_write`.
+/// Other secret files stay closed either way.
+pub fn write_blocked_as_sensitive(path: &Path, allow_env: bool) -> bool {
+    if !is_sensitive_path(path) {
+        return false;
+    }
+    if allow_env && is_env_file(path) && !under_protected_dir(path) {
+        return false;
+    }
+    true
+}
+
+pub fn env_write_required_message() -> &'static str {
+    "Creating or changing an environment file needs an explicit grant. Call request_access with scope env_write and wait for it to return. That grant lasts for the rest of this task. No setting opens this."
+}
+
 /// Validate a path for write operations. More restrictive than read.
 pub fn validate_write_path(user_path: &str, project_root: &str) -> Result<PathBuf, AppError> {
+    validate_write_path_for(user_path, project_root, false)
+}
+
+pub fn validate_write_path_for(
+    user_path: &str,
+    project_root: &str,
+    allow_env: bool,
+) -> Result<PathBuf, AppError> {
     let resolved = resolve_safe_path(user_path, project_root)?;
 
-    if is_sensitive_path(&resolved) {
+    if write_blocked_as_sensitive(&resolved, allow_env) {
         return Err(AppError::Message(format!(
             "Access denied: '{}' is a sensitive/protected file and cannot be modified by the AI.",
             user_path
@@ -466,9 +481,17 @@ pub fn validate_write_path(user_path: &str, project_root: &str) -> Result<PathBu
 
 /// Validate a path for delete operations. Most restrictive — no directory deletion.
 pub fn validate_delete_path(user_path: &str, project_root: &str) -> Result<PathBuf, AppError> {
+    validate_delete_path_for(user_path, project_root, false)
+}
+
+pub fn validate_delete_path_for(
+    user_path: &str,
+    project_root: &str,
+    allow_env: bool,
+) -> Result<PathBuf, AppError> {
     let resolved = resolve_safe_path(user_path, project_root)?;
 
-    if is_sensitive_path(&resolved) {
+    if write_blocked_as_sensitive(&resolved, allow_env) {
         return Err(AppError::Message(format!(
             "Access denied: '{}' is a protected path and cannot be deleted.",
             user_path
@@ -546,6 +569,44 @@ mod tests {
         assert!(!is_env_file_name(".env.example"));
         assert!(is_env_file_name(".env.local"));
         assert!(is_env_file_name("local.env"));
+        assert!(write_blocked_as_sensitive(Path::new("/project/.env"), false));
+        assert!(!write_blocked_as_sensitive(Path::new("/project/.env"), true));
+        assert!(write_blocked_as_sensitive(Path::new("/project/.git/.env"), true));
+        assert!(write_blocked_as_sensitive(Path::new("/project/id_rsa"), true));
+    }
+
+    #[test]
+    fn env_redaction_accepts_non_ascii_lines() {
+        let raw = "éééé=value\nexport KEY=secret\n";
+        assert_eq!(redact_env_values(raw), "éééé=value\nexport KEY=\n");
+    }
+
+    #[test]
+    fn missing_descendants_of_symlink_cannot_escape_project() {
+        let temp = std::env::temp_dir().join(format!("shape-path-link-{}", uuid::Uuid::new_v4()));
+        let root = temp.join("project");
+        let outside = temp.join("outside");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+        let link = root.join("link");
+        #[cfg(windows)]
+        let linked = std::os::windows::fs::symlink_dir(&outside, &link);
+        #[cfg(unix)]
+        let linked = std::os::unix::fs::symlink(&outside, &link);
+        if linked.is_ok() {
+            assert!(resolve_safe_path("link/new/file.txt", &root.to_string_lossy()).is_err());
+        }
+        let _ = std::fs::remove_dir_all(&temp);
+    }
+
+    #[test]
+    fn existing_file_resolves_without_a_trailing_separator() {
+        let root = std::env::temp_dir().join(format!("shape-path-file-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("file.txt"), "content").unwrap();
+        let resolved = resolve_safe_path("file.txt", &root.to_string_lossy()).unwrap();
+        assert_eq!(std::fs::read_to_string(resolved).unwrap(), "content");
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

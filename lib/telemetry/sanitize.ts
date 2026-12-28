@@ -25,14 +25,7 @@ export function classifyError(message: string, stack?: string): string {
 }
 
 function redactText(input: string, max = 180): string {
-  return input
-    .replace(EMAIL_RE, "[email]")
-    .replace(HOME_PATH_RE, "~")
-    .replace(/\/[^\s'"]+\/[^\s'"]+\/[^\s'"]+/g, (m) => {
-      const parts = m.split("/");
-      return parts.length > 2 ? `…/${parts.slice(-2).join("/")}` : m;
-    })
-    .slice(0, max);
+  return redactSecrets(input, max);
 }
 
 export function redactSecrets(input: string, max = 8000): string {
@@ -95,7 +88,7 @@ export function sanitizeTelemetryProperties(
   const out: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(properties)) {
     const lower = key.toLowerCase();
-    if (blocked.has(lower) || lower.includes("password") || lower.includes("secret")) continue;
+    if (blocked.has(lower) || lower.includes("password") || lower.includes("secret") || lower.endsWith("_token")) continue;
 
     if (typeof value === "string") {
       out[key] = redactText(value, 120);
@@ -104,7 +97,13 @@ export function sanitizeTelemetryProperties(
     } else if (Array.isArray(value)) {
       out[key] = value
         .slice(0, 8)
-        .map((item) => (typeof item === "string" ? redactText(item, 60) : item));
+        .map((item) => {
+          if (typeof item === "string") return redactText(item, 60);
+          if (item && typeof item === "object" && !Array.isArray(item)) {
+            return sanitizeTelemetryProperties(item as Record<string, unknown>);
+          }
+          return typeof item === "number" || typeof item === "boolean" || item === null ? item : undefined;
+        });
     } else if (typeof value === "object") {
       out[key] = sanitizeTelemetryProperties(value as Record<string, unknown>);
     }

@@ -73,7 +73,7 @@ describe("chat-mentions: formatMentionToken / round-trip", () => {
                 id: "115151",
                 label: "Project setup",
             }),
-        ).toBe("@chat:Project-setup");
+        ).toBe("@Project-setup");
     });
 
     it("formats plugin tokens with the toolkit slug", () => {
@@ -84,11 +84,23 @@ describe("chat-mentions: formatMentionToken / round-trip", () => {
                 path: "slack",
                 label: "Slack",
             }),
-        ).toBe("@plugin:slack");
+        ).toBe("@Slack");
     });
 
     it("parses @plugin:slack", () => {
         expect(parseMentionTokens("use @plugin:slack to post")).toEqual([
+            { kind: "plugin", path: "slack", id: "slack", label: "slack" },
+        ]);
+    });
+
+    it("parses a formatted plugin token back through the registry", () => {
+        const token = formatMentionToken({
+            kind: "plugin",
+            id: "slack",
+            path: "slack",
+            label: "Slack",
+        });
+        expect(parseMentionTokens(`use ${token} to post`)).toEqual([
             { kind: "plugin", path: "slack", id: "slack", label: "Slack" },
         ]);
     });

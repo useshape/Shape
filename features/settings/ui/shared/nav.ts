@@ -1,6 +1,6 @@
 "use client";
 
-import { Bell, Blocks, Plug, Download, ChartBarVertical, GitBranch, Bug, Agent, Chat, GitCompare, Settings, Shield, Sparkle, Terminal } from "@coolicons/react";
+import { Bell, Blocks, Mcp, Download, Gauge, ServerSettingsCorner, GitBranch, Bug, ListPlus, Settings, ListMinus, GitCompare, UserAlt, Shield, Sparkle, Terminal } from "@coolicons/react";
 
 import type { IconGlyph } from "@/components/ui/icon";
 
@@ -29,19 +29,19 @@ export const SETTINGS_NAV: SettingsNavGroup[] = [
         id: "account",
         label: "You",
         children: [
-            { id: "account-profile", label: "Profile", icon: Settings, targetId: "settings-account" },
-            { id: "account-usage", label: "Usage", icon: ChartBarVertical, targetId: "settings-usage" },
+            { id: "account-profile", label: "Profile", icon: UserAlt, targetId: "settings-account" },
+            { id: "account-usage", label: "Usage", icon: Gauge, targetId: "settings-usage" },
         ],
     },
     {
         id: "agents",
         label: "Agents",
         children: [
-            { id: "ai-models", label: "Models", icon: Agent, targetId: "settings-ai-models" },
-            { id: "ai-subagents", label: "Subagents", icon: Chat, targetId: "settings-ai-subagents" },
-            { id: "ai-agent", label: "Agent", icon: Sparkle, targetId: "settings-ai-agent" },
+            { id: "ai-models", label: "Models", icon: ListPlus, targetId: "settings-ai-models" },
+            { id: "ai-subagents", label: "Subagents", icon: ListMinus, targetId: "settings-ai-subagents" },
+            { id: "ai-agent", label: "Agent", icon: ServerSettingsCorner, targetId: "settings-ai-agent" },
             { id: "plugins", label: "Plugins", icon: Blocks, targetId: "settings-ai-plugins" },
-            { id: "mcp", label: "MCP", icon: Plug, targetId: "settings-mcp" },
+            { id: "mcp", label: "MCP", icon: Mcp, targetId: "settings-mcp" },
         ],
     },
     {

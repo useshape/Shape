@@ -226,17 +226,3 @@ export function isFileResolvedForCurrentConversation(
     return isFileResolved(currentConversationId, file, currentReplacement);
 }
 
-/** @deprecated Use isFileResolved instead - kept for gradual migration */
-export function loadEditStatuses(): Record<string, "applied" | "rejected"> {
-    return {};
-}
-
-/** @deprecated No longer persisted */
-export function saveEditStatuses(_statuses: Record<string, "applied" | "rejected">) {
-    // no-op: resolvedFiles is the single source of truth
-}
-
-/** @deprecated No longer used */
-export function clearEditStatuses() {
-    // no-op
-}

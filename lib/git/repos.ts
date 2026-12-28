@@ -36,6 +36,7 @@ export async function discoverGitRepos(workspaceRoot: string): Promise<GitRepoIn
 }
 
 export function invalidateGitRepoCache(): void {
+    discoverSeq += 1;
     cachedRepos = [];
     cachedWorkspace = null;
     repoForFileCache.clear();
@@ -49,8 +50,9 @@ export async function resolveRepoForFile(
     if (repoForFileCache.has(cacheKey)) {
         return repoForFileCache.get(cacheKey) ?? null;
     }
+    const seq = discoverSeq;
     const resolved = await commands.gitResolveRepoForFile(workspaceRoot, filePath);
-    repoForFileCache.set(cacheKey, resolved);
+    if (seq === discoverSeq) repoForFileCache.set(cacheKey, resolved);
     return resolved;
 }
 

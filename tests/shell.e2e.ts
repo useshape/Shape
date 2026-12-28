@@ -1,16 +1,6 @@
+import type { Browser } from "@e2e-dev/web";
 import { expect, test } from "e2e";
-
-const account = {
-  id: "user-audit",
-  email: "audit@example.test",
-  name: "Audit User",
-  tier: "plus",
-  creditsRemaining: 10,
-  creditsIncluded: 20,
-  freeAutoPercent: 3,
-  currentPeriodEnd: null,
-  imageUrl: null,
-};
+import { openDesktopSession } from "./desktop-harness";
 
 const catalogBody = {
   tiers: [],
@@ -59,59 +49,14 @@ const catalogBody = {
   allowedModelIds: ["openai/gpt-oss-20b", "openai/gpt-4o"],
 };
 
-async function signIn(browser: {
-  addInitScript: (fn: () => void) => Promise<void>;
-  route: (url: string, handler: (route: { fulfill: (body: object) => Promise<void> }) => unknown) => Promise<void>;
-}, extras?: () => void) {
-  await browser.route("http://localhost:3000/api/**", (route) => route.fulfill({ status: 204, body: "" }));
-  await browser.addInitScript(() => {
-    if (location.origin === "null") return;
-    localStorage.setItem("shape-auth-token", "e2e-audit-token");
-    localStorage.setItem("shape-auth-refresh-token", "e2e-refresh");
-    localStorage.setItem("shape-auth-profile", JSON.stringify({
-      userId: "user-audit",
-      email: "audit@example.test",
-      name: "Audit User",
-      tier: "plus",
-      creditsRemaining: 10,
-      creditsIncluded: 20,
-      freeAutoPercent: 3,
-      currentPeriodEnd: null,
-      imageUrl: null,
-      cachedAt: Date.now(),
-    }));
-  });
-  if (extras) await browser.addInitScript(extras);
-  await browser.route("http://localhost:3000/api/account", (route) => route.fulfill({ json: account }));
+async function signIn(browser: Browser, seed?: Parameters<typeof openDesktopSession>[2]) {
+  await openDesktopSession(browser, false, seed);
   await browser.route("http://localhost:3000/api/catalog", (route) => route.fulfill({ json: catalogBody }));
-  await browser.route("http://localhost:3000/api/usage/**", (route) => route.fulfill({
-    json: { allowed: true, creditsRemaining: 10, tier: "plus" },
-  }));
-  await browser.route("http://localhost:3000/api/client/compat", (route) => route.fulfill({
-    json: { status: "ok", message: null, downloadUrl: "" },
-  }));
 }
 
 test.describe("shell surfaces", () => {
   test("the composer lists real models and keeps a draft unsent", async ({ app, browser, screen }) => {
-    await signIn(browser, () => {
-      const holder = globalThis as typeof globalThis & {
-        __shapeProjectState?: {
-          currentState: { project_path: string; open_files: []; active_file: null };
-          subscribers: Set<() => void>;
-          initialized: boolean;
-        };
-      };
-      holder.__shapeProjectState = {
-        currentState: {
-          project_path: "C:\\Users\\User\\Desktop\\shape-monorepo\\shape",
-          open_files: [],
-          active_file: null,
-        },
-        subscribers: new Set(),
-        initialized: true,
-      };
-    });
+    await signIn(browser);
 
     await app.open("/");
     const draft = screen.getByRole("textbox", "Build with Shape");
@@ -133,43 +78,26 @@ test.describe("shell surfaces", () => {
   });
 
   test("model label and selection while the catalog is pending", async ({ app, browser, screen }) => {
-    await signIn(browser, () => {
-      if (location.origin === "null") return;
-      const key = "shape-e2e-seeded-composer-model";
-      if (!sessionStorage.getItem(key)) {
-        localStorage.setItem("shape-composer", JSON.stringify({ model: "openai/gpt-4o" }));
-        sessionStorage.setItem(key, "1");
-      }
-      const holder = globalThis as typeof globalThis & {
-        __shapeProjectState?: {
-          currentState: { project_path: string; open_files: []; active_file: null };
-          subscribers: Set<() => void>;
-          initialized: boolean;
-        };
-      };
-      holder.__shapeProjectState = {
-        currentState: {
-          project_path: "C:\\Users\\User\\Desktop\\shape-monorepo\\shape",
-          open_files: [],
-          active_file: null,
-        },
-        subscribers: new Set(),
-        initialized: true,
-      };
-    });
+    await signIn(browser, { composerModel: "openai/gpt-4o" });
 
     let catalogCalls = 0;
     let catalogResponses = 0;
+    const catalogGate = Promise.withResolvers<void>();
     await browser.route("http://localhost:3000/api/catalog", async (route) => {
       catalogCalls += 1;
-      await new Promise((resolve) => setTimeout(resolve, 1000));
+      if (catalogCalls === 1) await catalogGate.promise;
       await route.fulfill({ json: catalogBody });
       catalogResponses += 1;
     });
 
-    await app.open("/");
-    await expect(screen.getByRole("button", "Gpt 4o")).toBeVisible();
-    expect(catalogResponses).toBe(0);
+    try {
+      await app.open("/");
+      await expect(screen.getByRole("button", "Gpt 4o")).toBeVisible();
+      await expect.poll(() => catalogCalls).toBe(1);
+      expect(catalogResponses).toBe(0);
+    } finally {
+      catalogGate.resolve();
+    }
     await expect(screen.getByRole("button", "GPT-4o")).toBeVisible();
     expect(catalogCalls).toBe(1);
 
@@ -184,32 +112,11 @@ test.describe("shell surfaces", () => {
     const catalogCallsBeforeReload = catalogCalls;
     await browser.evaluate(() => location.reload());
     await expect(screen.getByRole("button", "GPT-OSS 20B")).toBeVisible();
-    expect(catalogCalls).toBeGreaterThan(catalogCallsBeforeReload);
+    await expect.poll(() => catalogCalls).toBe(catalogCallsBeforeReload + 1);
   });
 
   test("a changed account tier forces a fresh startup catalog", async ({ app, browser, screen }) => {
-    await signIn(browser, () => {
-      if (location.origin === "null") return;
-      const profile = JSON.parse(localStorage.getItem("shape-auth-profile") ?? "{}");
-      profile.tier = "free";
-      localStorage.setItem("shape-auth-profile", JSON.stringify(profile));
-      const holder = globalThis as typeof globalThis & {
-        __shapeProjectState?: {
-          currentState: { project_path: string; open_files: []; active_file: null };
-          subscribers: Set<() => void>;
-          initialized: boolean;
-        };
-      };
-      holder.__shapeProjectState = {
-        currentState: {
-          project_path: "C:\\Users\\User\\Desktop\\shape-monorepo\\shape",
-          open_files: [],
-          active_file: null,
-        },
-        subscribers: new Set(),
-        initialized: true,
-      };
-    });
+    await signIn(browser, { tier: "free" });
 
     let catalogCalls = 0;
     await browser.route("http://localhost:3000/api/catalog", async (route) => {

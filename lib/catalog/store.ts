@@ -118,7 +118,10 @@ export function isCatalogModelAllowed(modelId: string): boolean {
   return isModelAllowedInCatalog(catalog, modelId);
 }
 
-export async function refreshShapeCatalog(token?: string | null): Promise<ShapeCatalog> {
+export async function refreshShapeCatalog(
+  token?: string | null,
+  options?: { fresh?: boolean },
+): Promise<ShapeCatalog> {
   const gen = ++generation;
   const tokenKey = catalogTokenKey(token);
   const remembered = readStoredCatalog(tokenKey) ?? (state.catalog?.models?.length ? state.catalog : null);
@@ -130,7 +133,7 @@ export async function refreshShapeCatalog(token?: string | null): Promise<ShapeC
   let last: unknown;
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
-      const catalog = await fetchCatalog(token, { fresh: true });
+      const catalog = await fetchCatalog(token, { fresh: options?.fresh !== false });
       if (gen !== generation) return catalog;
       writeStoredCatalog(tokenKey, catalog);
       setState({ catalog, loading: false, error: null });

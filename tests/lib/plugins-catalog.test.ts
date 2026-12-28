@@ -50,6 +50,12 @@ describe("plugin catalog", () => {
         expect(peekPluginsCache()?.plugins[0]?.connected).toBe(false);
         expect(fetchMock).toHaveBeenCalledTimes(1);
 
+        window.dispatchEvent(new Event("focus"));
+        await Promise.resolve();
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+
+        const fetchedAt = Date.now();
+        const nowSpy = vi.spyOn(Date, "now").mockReturnValue(fetchedAt + 31_000);
         fetchMock.mockResolvedValueOnce({ plugins: [canva(true)], configured: true });
         window.dispatchEvent(new Event("focus"));
 
@@ -58,5 +64,6 @@ describe("plugin catalog", () => {
         });
         expect(updates).toContain(true);
         expect(fetchMock).toHaveBeenCalledTimes(2);
+        nowSpy.mockRestore();
     });
 });

@@ -65,6 +65,7 @@ const DIR_MARKERS = [
     "frontend",
     "packages",
 ];
+const NESTED_WEB_ROOTS = new Set(["apps", "packages", "frontend", "web", "client", "site"]);
 
 function matchesConfig(name: string): boolean {
     return CONFIG_PREFIXES.some(
@@ -116,8 +117,8 @@ export async function isWebProject(path: string): Promise<boolean> {
         if (WEB_MARKERS.some((m) => names.includes(m))) return true;
         if (ENTRY_FILES.some((f) => names.includes(f))) return true;
         if (names.some(matchesConfig)) return true;
-        if (names.includes("apps") || names.includes("packages") || names.includes("frontend")) {
-            const nested = await scanNestedWebRoots(path, entries);
+        if (entries.some((entry) => entry.is_dir && NESTED_WEB_ROOTS.has(entry.name.toLowerCase()))) {
+            const nested = await scanNestedWebRoots(entries);
             if (nested) return true;
         }
 
@@ -137,15 +138,12 @@ export async function isWebProject(path: string): Promise<boolean> {
 }
 
 async function scanNestedWebRoots(
-    root: string,
     entries: { name: string; path: string; is_dir: boolean }[],
 ): Promise<boolean> {
     const candidates = entries.filter(
         (e) =>
             e.is_dir
-            && ["apps", "packages", "frontend", "web", "client", "site"].includes(
-                e.name.toLowerCase(),
-            ),
+            && NESTED_WEB_ROOTS.has(e.name.toLowerCase()),
     );
     for (const dir of candidates.slice(0, 4)) {
         try {
@@ -176,7 +174,6 @@ async function scanNestedWebRoots(
             /* skip */
         }
     }
-    void root;
     return false;
 }
 

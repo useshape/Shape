@@ -69,8 +69,11 @@ export function setTestRunning(running: boolean, pattern: string | null = null) 
         ...state,
         running,
         error: running ? null : state.error,
-        lastPattern: pattern ?? state.lastPattern,
+        lastPattern: running ? pattern : state.lastPattern,
         summary: running ? null : state.summary,
+        suites: running && pattern === null
+            ? state.suites.map((suite) => ({ ...suite, tests: [], passed: 0, failed: 0, skipped: 0 }))
+            : state.suites,
     };
     emit();
 }

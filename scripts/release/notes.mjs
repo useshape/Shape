@@ -11,7 +11,7 @@
  *   node scripts/release/notes.mjs [--from <ref>] [--to <ref>] [--output <file>]
  *   node scripts/release/notes.mjs --overview "Ships trust prompts and tab scroll fixes."
  */
-import { execSync } from "node:child_process";
+import { execFileSync, execSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 
 /** Area key → release section title. First match wins for aliases. */
@@ -123,8 +123,8 @@ function gitLog(from, to) {
     const range = from ? `${from}..${to}` : to;
     // RS (\x1e) between commits; US (\x1f) between fields.
     try {
-        return execSync(
-            `git log ${range} --pretty=format:%H%x1f%an%x1f%ae%x1f%s%x1f%b%x1e`,
+        return execFileSync(
+            "git", ["log", range, "--pretty=format:%H%x1f%an%x1f%ae%x1f%s%x1f%b%x1e"],
             { encoding: "utf8" },
         )
             .split("\x1e")

@@ -30,6 +30,189 @@ import type { Chunk } from "./renderer-chunk";
 
 type ChatMessageContent = { content: string };
 const parsedByChatMessage = new WeakMap<ChatMessageContent, { content: string; chunks: Chunk[] }>();
+const parsedByText = new Map<string, Chunk[]>();
+const PARSED_TEXT_CACHE_LIMIT = 12;
+const HUGE_PARSE_CHARS = 4096;
+
+type TagSpec = { type: string; start: string; end: string };
+type TagMatch = { type: string; index: number; startTag: string; endTag: string };
+type IncrementalParse = {
+    raw: string;
+    normalized: string;
+    resume: number;
+    prefixText: string;
+    prefixChunks: Chunk[];
+    chunks: Chunk[];
+};
+
+let lastIncremental: IncrementalParse | null = null;
+
+const SEARCH_TAGS: TagSpec[] = [
+    { type: 'edit', start: '<edit', end: '</edit>' },
+    // Longer tag wins the same-index tie-break against '<edit'.
+    { type: 'edit_pending', start: '<edit_pending', end: '</edit_pending>' },
+    { type: 'design_previews', start: '<design_previews', end: '</design_previews>' },
+    { type: 'review_debate', start: '<review_debate', end: '</review_debate>' },
+    { type: 'persona_review', start: '<persona_review', end: '</persona_review>' },
+    { type: 'questions', start: '<questions', end: '</questions>' },
+    { type: 'question', start: '<question', end: '</question>' },
+    { type: 'inspect_runtime', start: '<inspect_runtime', end: '</inspect_runtime>' },
+    { type: 're_view', start: '<re_view', end: '</re_view>' },
+    { type: 'search_result', start: '<search_result', end: '</search_result>' },
+    { type: 'search', start: '<search', end: '</search>' },
+    { type: 'grep', start: '<grep', end: '</grep>' },
+    { type: 'web_search', start: '<web_search', end: '</web_search>' },
+    { type: 'status', start: '<status', end: '</status>' },
+    { type: 'think', start: '<think>', end: '</think>' },
+    { type: 'think', start: '<think', end: '</think>' },
+    { type: 'thought', start: '<thought', end: '</thought>' },
+    { type: 'plan', start: '<plan', end: '</plan>' },
+    { type: 'plan_saved', start: '<plan_saved', end: '</plan_saved>' },
+    { type: 'todos', start: '<todos', end: '</todos>' },
+    { type: 'web_result', start: '<web_result', end: '</web_result>' },
+    { type: 'place_map', start: '<place_map', end: '</place_map>' },
+    { type: 'shown_images', start: '<shown_images', end: '</shown_images>' },
+    { type: 'web_visit', start: '<web_visit', end: '</web_visit>' },
+    { type: 'generated_svg', start: '<generated_svg', end: '</generated_svg>' },
+    { type: 'generated_svg', start: '<recraft_svg', end: '</recraft_svg>' },
+    { type: 'generated_image', start: '<generated_image', end: '</generated_image>' },
+    { type: 'generated_audio', start: '<generated_audio', end: '</generated_audio>' },
+    { type: 'plugin_call', start: '<plugin_call', end: '</plugin_call>' },
+    { type: 'plugin_connect', start: '<plugin_connect', end: '</plugin_connect>' },
+    { type: 'browse_session', start: '<browse_session', end: '</browse_session>' },
+    { type: 'chart', start: '<chart', end: '</chart>' },
+    { type: 'insight_card', start: '<insight_card', end: '</insight_card>' },
+    { type: 'ls', start: '<ls', end: '</ls>' },
+    { type: 'cat', start: '<cat', end: '</cat>' },
+    { type: 'run', start: '<run', end: '</run>' },
+    { type: 'create_file', start: '<create_file', end: '</create_file>' },
+    { type: 'mkdir', start: '<mkdir', end: '</mkdir>' },
+    { type: 'delete_file', start: '<delete_file', end: '</delete_file>' },
+    { type: 'rename_file', start: '<rename_file', end: '</rename_file>' },
+    { type: 'rename_chat', start: '<rename_chat', end: '</rename_chat>' },
+    { type: 'subagent_ref', start: '<subagent_ref', end: '/>' },
+    { type: 'subagent', start: '<subagent', end: '</subagent>' },
+    { type: 'terminal_command', start: '<terminal_command', end: '</terminal_command>' },
+    { type: 'git_operation', start: '<git_operation', end: '</git_operation>' },
+    // Hidden tool/result scaffolding (Shape UI + cross-model leak grammars).
+    // Defense-in-depth with stripLeakedToolCode — never render as prose.
+    { type: 'tool_result', start: '<tool_result', end: '</tool_result>' },
+    { type: 'tool_result', start: '<terminal_read', end: '</terminal_read>' },
+    { type: 'tool_result', start: '<terminal_input', end: '</terminal_input>' },
+    { type: 'tool_result', start: '<list_terminals', end: '</list_terminals>' },
+    { type: 'tool_result', start: '<tool_code', end: '</tool_code>' },
+    { type: 'tool_result', start: '<tool_call', end: '</tool_call>' },
+    { type: 'tool_result', start: '<tool_calls', end: '</tool_calls>' },
+    { type: 'tool_result', start: '<tool_response', end: '</tool_response>' },
+    { type: 'tool_result', start: '<function_call', end: '</function_call>' },
+    { type: 'tool_result', start: '<function_calls', end: '</function_calls>' },
+    { type: 'tool_result', start: '<function_response', end: '</function_response>' },
+    { type: 'tool_result', start: '<minimax:tool_call', end: '</minimax:tool_call>' },
+    { type: 'tool_result', start: '<invoke', end: '</invoke>' },
+    { type: 'tool_result', start: '<parameter', end: '</parameter>' },
+    { type: 'tool_result', start: '<arg_key', end: '</arg_key>' },
+    { type: 'tool_result', start: '<arg_value', end: '</arg_value>' },
+    { type: 'tool_result', start: '<pre_dispatch_explanation', end: '</pre_dispatch_explanation>' },
+    { type: 'tool_result', start: '<tools', end: '</tools>' },
+    { type: 'tool_result', start: '<new_path', end: '</new_path>' },
+    { type: 'tool_result', start: '<content', end: '</content>' },
+    { type: 'tool_result', start: '<analysis', end: '</analysis>' },
+    { type: 'tool_result', start: '<file_content', end: '</file_content>' },
+    { type: 'attached_image', start: '<attached_image', end: '</attached_image>' },
+    { type: 'sent_file', start: '<sent_file', end: '</sent_file>' },
+    { type: 'file_chip', start: '<file_chip', end: '</file_chip>' },
+    { type: 'access_request', start: '<access_request', end: '</access_request>' },
+];
+
+function normalizeParseInput(text: string): string {
+    return stripLeakedToolCode(text.replace(/<turn_stopped\s*\/>/gi, ""));
+}
+
+function findFirstTag(text: string, from: number): TagMatch | null {
+    let firstMatch: TagMatch | null = null;
+    for (const tag of SEARCH_TAGS) {
+        const index = text.indexOf(tag.start, from);
+        if (index !== -1) {
+            if (
+                !firstMatch
+                || index < firstMatch.index
+                || (index === firstMatch.index && tag.start.length > firstMatch.startTag.length)
+            ) {
+                firstMatch = { type: tag.type, index, startTag: tag.start, endTag: tag.end };
+            }
+        }
+    }
+    return firstMatch;
+}
+
+/** Start of the still-growing tail: open tag, dangling `<`, or prose after the last closed block. */
+function unstableTailStart(text: string): number {
+    let index = 0;
+    let stable = 0;
+    while (index < text.length) {
+        const match = findFirstTag(text, index);
+        if (!match) {
+            const tail = text.slice(index);
+            const dangling = tail.lastIndexOf("<");
+            if (dangling >= 0 && !tail.slice(dangling).includes(">")) return index + dangling;
+            return stable;
+        }
+        if (match.index > index) stable = match.index;
+        const gtIndex = text.indexOf(">", match.index);
+        if (gtIndex === -1) return match.index;
+        const selfClosing = gtIndex > match.index && text[gtIndex - 1] === "/";
+        if (selfClosing) {
+            stable = gtIndex + 1;
+            index = stable;
+            continue;
+        }
+        const endIndex = text.indexOf(match.endTag, gtIndex + 1);
+        if (endIndex === -1) return match.index;
+        stable = endIndex + match.endTag.length;
+        index = stable;
+    }
+    return stable;
+}
+
+function mergePrefixTail(prefix: Chunk[], tail: Chunk[]): Chunk[] {
+    if (prefix.length === 0) return tail;
+    if (tail.length === 0) return prefix;
+    const last = prefix[prefix.length - 1];
+    const first = tail[0];
+    if (last?.type === "text" && first?.type === "text") {
+        return [
+            ...prefix.slice(0, -1),
+            { type: "text", content: `${last.content || ""}${first.content || ""}` },
+            ...tail.slice(1),
+        ];
+    }
+    return [...prefix, ...tail];
+}
+
+function rememberParsed(text: string, chunks: Chunk[]) {
+    if (text.length >= HUGE_PARSE_CHARS) {
+        for (const key of parsedByText.keys()) {
+            if (key.length >= HUGE_PARSE_CHARS) parsedByText.delete(key);
+        }
+    }
+    parsedByText.set(text, chunks);
+    if (parsedByText.size > PARSED_TEXT_CACHE_LIMIT) {
+        const oldest = parsedByText.keys().next().value;
+        if (oldest !== undefined) parsedByText.delete(oldest);
+    }
+}
+
+function rememberIncremental(raw: string, normalized: string, chunks: Chunk[]) {
+    const resume = unstableTailStart(normalized);
+    const prefixText = normalized.slice(0, resume);
+    const prefixChunks =
+        lastIncremental
+        && lastIncremental.resume === resume
+        && lastIncremental.prefixText === prefixText
+            ? lastIncremental.prefixChunks
+            : (resume === 0 ? [] : parseNormalizedBody(prefixText));
+    lastIncremental = { raw, normalized, resume, prefixText, prefixChunks, chunks };
+}
 
 /** Reuse parsed chunks for unchanged transcript messages across chat consumers. */
 export function parseMessageForChat(message: ChatMessageContent): Chunk[] {
@@ -42,7 +225,35 @@ export function parseMessageForChat(message: ChatMessageContent): Chunk[] {
 }
 
 export function parseMessageContent(text: string): Chunk[] {
-    text = stripLeakedToolCode(text.replace(/<turn_stopped\s*\/>/gi, ""));
+    const cached = parsedByText.get(text);
+    if (cached) return cached;
+
+    const normalized = normalizeParseInput(text);
+    let chunks: Chunk[];
+    if (
+        lastIncremental
+        && text.startsWith(lastIncremental.raw)
+        && text.length >= lastIncremental.raw.length
+        && normalized.startsWith(lastIncremental.normalized)
+    ) {
+        const resume = lastIncremental.resume;
+        const prefixText = normalized.slice(0, resume);
+        const prefixChunks =
+            prefixText === lastIncremental.prefixText
+                ? lastIncremental.prefixChunks
+                : (resume === 0 ? [] : parseNormalizedBody(prefixText));
+        const tailChunks = parseNormalizedBody(normalized.slice(resume));
+        chunks = dedupeTerminalChunks(mergePrefixTail(prefixChunks, tailChunks));
+    } else {
+        chunks = dedupeTerminalChunks(parseNormalizedBody(normalized));
+    }
+
+    rememberIncremental(text, normalized, chunks);
+    rememberParsed(text, chunks);
+    return chunks;
+}
+
+function parseNormalizedBody(text: string): Chunk[] {
     // Older transcripts may have saved the model's outer result wrapper.
     const prose = (raw: string) => stripOrphanThinkTags(raw)
         .replace(/^\s*<result>([\s\S]*?)<\/result>\s*$/i, "$1");
@@ -147,10 +358,8 @@ export function parseMessageContent(text: string): Chunk[] {
         };
     };
 
-    const pushOrReplaceTodos = (chunk: Chunk) => {
-        const idx = chunks.findIndex((c) => c.type === 'todos');
-        if (idx >= 0) chunks[idx] = chunk;
-        else chunks.push(chunk);
+    const pushTodos = (chunk: Chunk) => {
+        chunks.push(chunk);
     };
 
     const parseSubagentBlock = (tagFull: string, inner: string, isGenerating: boolean): Chunk => {
@@ -449,96 +658,7 @@ function unescapeXml(s: string): string {
     };
 
     while (currentIndex < text.length) {
-        const searchTags = [
-            { type: 'edit', start: '<edit', end: '</edit>' },
-            // Longer tag wins the same-index tie-break against '<edit'.
-            { type: 'edit_pending', start: '<edit_pending', end: '</edit_pending>' },
-            { type: 'design_previews', start: '<design_previews', end: '</design_previews>' },
-            { type: 'review_debate', start: '<review_debate', end: '</review_debate>' },
-            { type: 'persona_review', start: '<persona_review', end: '</persona_review>' },
-            { type: 'questions', start: '<questions', end: '</questions>' },
-            { type: 'question', start: '<question', end: '</question>' },
-            { type: 'inspect_runtime', start: '<inspect_runtime', end: '</inspect_runtime>' },
-            { type: 're_view', start: '<re_view', end: '</re_view>' },
-            { type: 'search_result', start: '<search_result', end: '</search_result>' },
-            { type: 'search', start: '<search', end: '</search>' },
-            { type: 'grep', start: '<grep', end: '</grep>' },
-            { type: 'web_search', start: '<web_search', end: '</web_search>' },
-            { type: 'status', start: '<status', end: '</status>' },
-            { type: 'think', start: '<think>', end: '</think>' },
-            { type: 'think', start: '<think', end: '</think>' },
-            { type: 'thought', start: '<thought', end: '</thought>' },
-            { type: 'plan', start: '<plan', end: '</plan>' },
-            { type: 'plan_saved', start: '<plan_saved', end: '</plan_saved>' },
-            { type: 'todos', start: '<todos', end: '</todos>' },
-            { type: 'web_result', start: '<web_result', end: '</web_result>' },
-            { type: 'place_map', start: '<place_map', end: '</place_map>' },
-            { type: 'shown_images', start: '<shown_images', end: '</shown_images>' },
-            { type: 'web_visit', start: '<web_visit', end: '</web_visit>' },
-            { type: 'generated_svg', start: '<generated_svg', end: '</generated_svg>' },
-            { type: 'generated_svg', start: '<recraft_svg', end: '</recraft_svg>' },
-            { type: 'generated_image', start: '<generated_image', end: '</generated_image>' },
-            { type: 'generated_audio', start: '<generated_audio', end: '</generated_audio>' },
-            { type: 'plugin_call', start: '<plugin_call', end: '</plugin_call>' },
-            { type: 'plugin_connect', start: '<plugin_connect', end: '</plugin_connect>' },
-            { type: 'browse_session', start: '<browse_session', end: '</browse_session>' },
-            { type: 'chart', start: '<chart', end: '</chart>' },
-            { type: 'insight_card', start: '<insight_card', end: '</insight_card>' },
-            { type: 'ls', start: '<ls', end: '</ls>' },
-            { type: 'cat', start: '<cat', end: '</cat>' },
-            { type: 'run', start: '<run', end: '</run>' },
-            { type: 'create_file', start: '<create_file', end: '</create_file>' },
-            { type: 'mkdir', start: '<mkdir', end: '</mkdir>' },
-            { type: 'delete_file', start: '<delete_file', end: '</delete_file>' },
-            { type: 'rename_file', start: '<rename_file', end: '</rename_file>' },
-            { type: 'rename_chat', start: '<rename_chat', end: '</rename_chat>' },
-            { type: 'subagent_ref', start: '<subagent_ref', end: '/>' },
-            { type: 'subagent', start: '<subagent', end: '</subagent>' },
-            { type: 'terminal_command', start: '<terminal_command', end: '</terminal_command>' },
-            { type: 'git_operation', start: '<git_operation', end: '</git_operation>' },
-            // Hidden tool/result scaffolding (Shape UI + cross-model leak grammars).
-            // Defense-in-depth with stripLeakedToolCode — never render as prose.
-            { type: 'tool_result', start: '<tool_result', end: '</tool_result>' },
-            { type: 'tool_result', start: '<terminal_read', end: '</terminal_read>' },
-            { type: 'tool_result', start: '<terminal_input', end: '</terminal_input>' },
-            { type: 'tool_result', start: '<list_terminals', end: '</list_terminals>' },
-            { type: 'tool_result', start: '<tool_code', end: '</tool_code>' },
-            { type: 'tool_result', start: '<tool_call', end: '</tool_call>' },
-            { type: 'tool_result', start: '<tool_calls', end: '</tool_calls>' },
-            { type: 'tool_result', start: '<tool_response', end: '</tool_response>' },
-            { type: 'tool_result', start: '<function_call', end: '</function_call>' },
-            { type: 'tool_result', start: '<function_calls', end: '</function_calls>' },
-            { type: 'tool_result', start: '<function_response', end: '</function_response>' },
-            { type: 'tool_result', start: '<minimax:tool_call', end: '</minimax:tool_call>' },
-            { type: 'tool_result', start: '<invoke', end: '</invoke>' },
-            { type: 'tool_result', start: '<parameter', end: '</parameter>' },
-            { type: 'tool_result', start: '<arg_key', end: '</arg_key>' },
-            { type: 'tool_result', start: '<arg_value', end: '</arg_value>' },
-            { type: 'tool_result', start: '<pre_dispatch_explanation', end: '</pre_dispatch_explanation>' },
-            { type: 'tool_result', start: '<tools', end: '</tools>' },
-            { type: 'tool_result', start: '<new_path', end: '</new_path>' },
-            { type: 'tool_result', start: '<content', end: '</content>' },
-            { type: 'tool_result', start: '<analysis', end: '</analysis>' },
-            { type: 'tool_result', start: '<file_content', end: '</file_content>' },
-            { type: 'attached_image', start: '<attached_image', end: '</attached_image>' },
-            { type: 'sent_file', start: '<sent_file', end: '</sent_file>' },
-            { type: 'file_chip', start: '<file_chip', end: '</file_chip>' },
-            { type: 'access_request', start: '<access_request', end: '</access_request>' },
-        ];
-
-        let firstMatch: { type: string, index: number, startTag: string, endTag: string } | null = null;
-        for (const tag of searchTags) {
-            const index = text.indexOf(tag.start, currentIndex);
-            if (index !== -1) {
-                if (
-                    !firstMatch
-                    || index < firstMatch.index
-                    || (index === firstMatch.index && tag.start.length > firstMatch.startTag.length)
-                ) {
-                    firstMatch = { type: tag.type, index, startTag: tag.start, endTag: tag.end };
-                }
-            }
-        }
+        const firstMatch = findFirstTag(text, currentIndex);
 
         if (!firstMatch) {
             let tail = prose(text.slice(currentIndex));
@@ -587,7 +707,7 @@ function unescapeXml(s: string): string {
             } else if (firstMatch.type === 'plan_saved') {
                 chunks.push(parsePlanSavedBlock(tagFull, content));
             } else if (firstMatch.type === 'todos') {
-                pushOrReplaceTodos(parseTodosBlock(tagFull));
+                pushTodos(parseTodosBlock(tagFull));
             } else if (firstMatch.type === 'terminal_command') {
                 const statusMatch = tagFull.match(/status="([^"]+)"/);
                 const idMatch = tagFull.match(/id="([^"]+)"/);
@@ -670,7 +790,7 @@ function unescapeXml(s: string): string {
             } else if (firstMatch.type === 'plan_saved') {
                 chunks.push(parsePlanSavedBlock(fullTag, content));
             } else if (firstMatch.type === 'todos') {
-                pushOrReplaceTodos(parseTodosBlock(fullTag));
+                pushTodos(parseTodosBlock(fullTag));
             } else if (firstMatch.type === 'terminal_command') {
                 const tagFull = text.slice(firstMatch.index, contentStartIndex);
                 const statusMatch = tagFull.match(/status="([^"]+)"/);
@@ -776,7 +896,7 @@ function unescapeXml(s: string): string {
             } else if (firstMatch.type === 'plan_saved') {
                 chunks.push(parsePlanSavedBlock(fullBlock, content));
             } else if (firstMatch.type === 'todos') {
-                pushOrReplaceTodos(parseTodosBlock(fullBlock));
+                pushTodos(parseTodosBlock(fullBlock));
             } else if (firstMatch.type === 'terminal_command') {
                 const tagFull = text.slice(firstMatch.index, contentStartIndex);
                 const statusMatch = tagFull.match(/status="([^"]+)"/);
@@ -873,7 +993,7 @@ function unescapeXml(s: string): string {
         }
     }
 
-    return dedupeTerminalChunks(chunks);
+    return chunks;
 }
 
 /** Merge consecutive plain-text segments so markdown renders as one block. */

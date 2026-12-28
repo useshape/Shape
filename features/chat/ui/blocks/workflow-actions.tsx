@@ -298,6 +298,16 @@ export function getWorkflowActionConfig(block: Chunk, isActive?: boolean) {
                 expandable: false,
                 content: block.content,
             };
+        case "todos": {
+            const items = block.todos ?? [];
+            const done = items.filter((todo) => todo.status === "done").length;
+            return {
+                label: items.length === 0 ? "Cleared tasks" : inFlight ? "Updating tasks" : "Updated tasks",
+                query: items.length === 0 ? undefined : `${done}/${items.length} done`,
+                expandable: items.length > 0,
+                content: items.map((todo) => `${todo.status}: ${todo.label}`).join("\n"),
+            };
+        }
         default:
             return null;
     }

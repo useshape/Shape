@@ -34,6 +34,7 @@ export const WORKFLOW_CHUNK_TYPES = new Set<Chunk["type"]>([
     "plugin_call",
     "subagent",
     "re_view",
+    "todos",
 ]);
 
 export function resolvePath(filePath: string): string {

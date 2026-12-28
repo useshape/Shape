@@ -53,7 +53,7 @@ import { estimateThoughtSeconds, fileName, GroupActionLabel, groupDetail, Subage
 export const HEAVY_WORK = new Set<Chunk["type"]>([
     "edit", "edit_pending", "terminal_command", "git_operation", "run",
     "ls", "cat", "create_file", "mkdir", "delete_file", "rename_file", "rename_chat",
-    "tool_result", "plugin_call", "subagent", "subagent_ref", "inspect_runtime", "re_view",
+    "tool_result", "plugin_call", "subagent", "subagent_ref", "inspect_runtime", "re_view", "todos",
 ]);
 
 /** A thought, or one or two short lookups, is not enough to open a worked list. */

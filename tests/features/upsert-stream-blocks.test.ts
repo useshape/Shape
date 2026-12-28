@@ -2,12 +2,12 @@
 import { upsertTaggedBlockInContent } from "@/features/chat/lib/upsert-stream-blocks";
 
 describe("upsertTaggedBlockInContent", () => {
-  it("replaces an existing todos block instead of appending a duplicate", () => {
+  it("appends a later todos update so each change stays in the transcript", () => {
     const content =
       "Working.\n<todos>\n- [ ] One\n</todos>\nMore text.";
     const chunk = "<todos>\n- [x] One\n- [ ] Two\n</todos>";
     const out = upsertTaggedBlockInContent(content, chunk);
-    expect(out.match(/<todos/g)?.length).toBe(1);
+    expect(out.match(/<todos/g)?.length).toBe(2);
     expect(out).toContain("- [x] One");
     expect(out).toContain("- [ ] Two");
     expect(out).toContain("Working.");

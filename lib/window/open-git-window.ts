@@ -15,7 +15,3 @@ export async function openGitWindow(_section?: string) {
     }, 80);
 }
 
-/** @deprecated Use openGitWindow */
-export async function openBranchWindow() {
-    return openGitWindow("branches");
-}

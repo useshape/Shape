@@ -9,21 +9,31 @@ import {
 } from "./store";
 import type { TestDiscovery, TestFramework, TestResultEvent } from "./types";
 
-let listenerInitialized = false;
 let unlisten: (() => void) | null = null;
+let pendingListener: Promise<void> | null = null;
+let listenerGeneration = 0;
 
 export async function initTestRunnerEvents() {
-    if (listenerInitialized) return;
-    listenerInitialized = true;
-    unlisten = await listen<TestResultEvent>("test-result", (event) => {
+    if (unlisten) return;
+    if (pendingListener) return pendingListener;
+    const generation = listenerGeneration;
+    const pending = listen<TestResultEvent>("test-result", (event) => {
         applyTestResultEvent(event.payload);
+    }).then((dispose) => {
+        if (generation !== listenerGeneration) dispose();
+        else unlisten = dispose;
+    }).finally(() => {
+        if (pendingListener === pending) pendingListener = null;
     });
+    pendingListener = pending;
+    return pending;
 }
 
 export function disposeTestRunnerEvents() {
+    listenerGeneration++;
     unlisten?.();
     unlisten = null;
-    listenerInitialized = false;
+    pendingListener = null;
 }
 
 export async function discoverProjectTests(projectPath: string): Promise<TestDiscovery> {

@@ -134,7 +134,7 @@ async fn call_fast_apply_model(
         return Err(AppError::Message(format!(
             "fast-apply API error {}: {}",
             status,
-            &text[..text.len().min(500)]
+            text.chars().take(500).collect::<String>()
         )));
     }
 

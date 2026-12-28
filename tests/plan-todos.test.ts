@@ -36,7 +36,7 @@ describe("parseMessageContent todos", () => {
         });
     });
 
-    it("keeps only the latest todos block when updates stream in", () => {
+    it("keeps each todos update so the chat can show the tool call", () => {
         const text = `
 <todos title="Plan">
 <todo id="1" status="in_progress">First</todo>
@@ -49,8 +49,8 @@ Working…
 
         const chunks = parseMessageContent(text);
         const todos = chunks.filter((c) => c.type === "todos");
-        expect(todos).toHaveLength(1);
-        expect(todos[0]?.todos?.map((t) => t.status)).toEqual(["done", "active"]);
+        expect(todos).toHaveLength(2);
+        expect(todos[1]?.todos?.map((t) => t.status)).toEqual(["done", "active"]);
     });
 });
 

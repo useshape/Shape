@@ -70,7 +70,7 @@ Stable releases are recommended. Nightly builds provide the latest updates but m
 
 ## Build from source
 
-Node.js 18+, Rust, and [Tauri 2](https://v2.tauri.app/start/prerequisites/).
+Node.js 20.9+, Rust, and [Tauri 2](https://v2.tauri.app/start/prerequisites/).
 
 ```bash
 npm install

@@ -93,21 +93,24 @@ mod tests {
         let blocked = intercept_file_mutation_command(
             "python -c \"print(open('a.txt').read())\"",
             false,
+            false,
         )
         .expect("blocked");
         assert!(blocked.tool_result.contains("read_file"), "{}", blocked.tool_result);
 
-        let write = intercept_file_mutation_command("python -c \"open('a.txt','w').write('x')\"", false)
+        let write = intercept_file_mutation_command("python -c \"open('a.txt','w').write('x')\"", false, false)
             .expect("blocked");
         assert!(write.tool_result.contains("edit_file") || write.tool_result.contains("automation"), "{}", write.tool_result);
     }
 
     #[test]
     fn automation_allows_scripts_and_blocks_secrets() {
-        assert!(intercept_file_mutation_command("python script.py", true).is_none());
-        assert!(intercept_file_mutation_command("python -c \"print(1)\"", true).is_none());
-        let secret = intercept_file_mutation_command("python -c \"open('.env').read()\"", true)
+        assert!(intercept_file_mutation_command("python script.py", true, false).is_none());
+        assert!(intercept_file_mutation_command("python -c \"print(1)\"", true, false).is_none());
+        let secret = intercept_file_mutation_command("python -c \"open('.env').read()\"", true, false)
             .expect("secret blocked");
         assert!(secret.tool_result.starts_with("BLOCKED:"), "{}", secret.tool_result);
+        assert!(secret.tool_result.contains("env_write"), "{}", secret.tool_result);
+        assert!(intercept_file_mutation_command("python -c \"open('.env').read()\"", true, true).is_none());
     }
 }

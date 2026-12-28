@@ -448,6 +448,7 @@ pub async fn send_chat_message(
         // and no setting can open environment files.
         env_keys: false,
         env_values: false,
+        env_write: false,
     };
     state.set_turn_policy_for(&owned_conversation_id, turn_policy);
     if !state.try_begin_in_flight(turn_id.clone(), Some(owned_conversation_id.clone())) {
@@ -1020,11 +1021,9 @@ pub async fn send_chat_message(
             turn_context.push('\n');
         }
     }
-    if state.turn_policy_for(Some(&owned_conversation_id)).mega_cook
-        && !crate::agent::subagents::tiny_or_simple_request(&message)
-    {
+    if state.turn_policy_for(Some(&owned_conversation_id)).mega_cook {
         turn_context.push_str(
-            "\nMega cook is on. Keep checking the work against the original request. After a few steps, name anything unfinished, untested, or claimed without evidence, then keep working. Do not stop at a first draft.",
+            "\nMega cook is on. Decide from the request whether extra reasoning and verification are needed. Simple questions and small changes can finish directly. Use extra checking, and check_done, when the work is complex or easy to get wrong.",
         );
     }
     turn_context.push_str("\n");

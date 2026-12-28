@@ -11,7 +11,6 @@ import {
 } from '../blocks/workflow';
 import { TurnWorkflowSummary, workflowIsVisible } from '../blocks/turn';
 import { GeneratingIndicator, pinnedActivityLabel } from '../blocks/generating';
-import { ProgressTracker } from '../blocks/progress-tracker';
 import { PluginConnectCard } from '../blocks/plugin-connect';
 import { PlanningBlock, PlanSavedBlock } from '../blocks/plan';
 import { GeneratedMediaCard } from '../blocks/generated-media';
@@ -250,16 +249,6 @@ export function MessageRenderer({
                     isGenerating={isGenerating}
                 />
             );
-        }
-        if (chunk.type === 'todos' && chunk.todos?.length) {
-            const steps = chunk.todos.filter((todo) => todo.status !== "cancelled").map((todo) => ({
-                id: todo.id || todo.label,
-                label: todo.label,
-                done: todo.status === "done",
-                active: todo.status === "active",
-                assigneeId: todo.assigneeId,
-            }));
-            return <ProgressTracker key={`todos-${index}`} steps={steps} />;
         }
         if (chunk.type === 'place_map') {
             return <PlaceMap key={`map-${index}`} content={chunk.content} />;

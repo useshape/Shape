@@ -11,7 +11,7 @@
  *   npm run release -- --patch --pre --commit --tag --push
  *   npm run release -- --patch --overview "Ships …" --commit --tag --push
  */
-import { execSync } from "node:child_process";
+import { execFileSync, execSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -135,13 +135,6 @@ function tagExists(tag) {
     return Boolean(capture(`git tag -l ${tag}`));
 }
 
-function shellQuote(s) {
-    if (process.platform === "win32") {
-        return `"${String(s).replace(/"/g, '\\"')}"`;
-    }
-    return `'${String(s).replace(/'/g, `'\\''`)}'`;
-}
-
 function main() {
     const args = parseArgs(process.argv.slice(2));
     if (args.help || (!args.version && !args.bump)) {
@@ -187,10 +180,10 @@ function main() {
 
     run("node scripts/release/version.mjs", { dryRun: args.dryRun });
 
-    const notesCmd = args.overview
-        ? `node scripts/release/notes.mjs --overview ${shellQuote(args.overview)}`
-        : "node scripts/release/notes.mjs";
-    run(notesCmd, { dryRun: false });
+    const notesArgs = ["scripts/release/notes.mjs"];
+    if (args.overview) notesArgs.push("--overview", args.overview);
+    console.log("$ node scripts/release/notes.mjs");
+    execFileSync(process.execPath, notesArgs, { cwd: root, stdio: "inherit" });
 
     if (args.commit) {
         run(`git add ${VERSION_FILES.join(" ")}`, { dryRun: args.dryRun });

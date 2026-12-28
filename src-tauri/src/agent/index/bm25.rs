@@ -36,27 +36,16 @@ impl Bm25Index {
 
     pub fn add_chunk(&mut self, chunk: IndexedChunk) {
         let doc_id = self.chunks.len();
-        let mut seen_terms = std::collections::HashSet::new();
         for (term, freq) in &chunk.term_freqs {
             self.inverted
                 .entry(term.clone())
                 .or_default()
                 .push((doc_id, *freq));
-            if seen_terms.insert(term.clone()) {
-                *self.doc_freq.entry(term.clone()).or_insert(0) += 1;
-            }
+            *self.doc_freq.entry(term.clone()).or_insert(0) += 1;
         }
+        let count = self.chunks.len() as f64;
+        self.avg_doc_len = (self.avg_doc_len * count + chunk.length as f64) / (count + 1.0);
         self.chunks.push(chunk);
-        self.recompute_avg_len();
-    }
-
-    fn recompute_avg_len(&mut self) {
-        if self.chunks.is_empty() {
-            self.avg_doc_len = 0.0;
-            return;
-        }
-        let total: usize = self.chunks.iter().map(|c| c.length).sum();
-        self.avg_doc_len = total as f64 / self.chunks.len() as f64;
     }
 
     pub fn remove_paths(&mut self, paths: &std::collections::HashSet<String>) -> Vec<u32> {
@@ -86,8 +75,8 @@ impl Bm25Index {
     pub fn rebuild_inverted(&mut self) {
         self.inverted.clear();
         self.doc_freq.clear();
+        self.avg_doc_len = 0.0;
         let old = std::mem::take(&mut self.chunks);
-        self.chunks.clear();
         for chunk in old {
             self.add_chunk(chunk);
         }
@@ -198,4 +187,24 @@ fn truncate_excerpt(text: &str, max_chars: usize) -> String {
     }
     let truncated: String = text.chars().take(max_chars).collect();
     format!("{truncated}…")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn average_and_postings_remain_correct_after_removing_files() {
+        let mut index = Bm25Index::default();
+        index.add_chunk(build_indexed_chunk("a", 1, 1, "one two", 1));
+        index.add_chunk(build_indexed_chunk("b", 1, 1, "one two three four", 2));
+        assert_eq!(index.avg_doc_len, 3.0);
+        assert_eq!(index.doc_freq["one"], 2);
+        assert_eq!(index.remove_paths(&["a".to_string()].into_iter().collect()), vec![1]);
+        assert_eq!(index.avg_doc_len, 4.0);
+        assert_eq!(index.doc_freq["one"], 1);
+        assert_eq!(index.search("one", 10)[0].file, "b");
+        index.remove_paths(&["b".to_string()].into_iter().collect());
+        assert_eq!(index.avg_doc_len, 0.0);
+    }
 }

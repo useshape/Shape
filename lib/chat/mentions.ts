@@ -141,21 +141,21 @@ export function formatMentionToken(mention: ChatMention): string {
         const base = pathBasename(mention.path ?? mention.label);
         token = `@${base}`;
     } else if (mention.kind === "chat") {
-        token = `@chat:${slugifyMentionLabel(mention.label || "Chat")}`;
+        token = `@${slugifyMentionLabel(mention.label || "Chat")}`;
     } else if (mention.kind === "terminal") {
-        token = `@terminal:${slugifyMentionLabel(mention.label || "Terminal")}`;
+        token = `@${slugifyMentionLabel(mention.label || "Terminal")}`;
     } else if (mention.kind === "branch") {
-        token = `@branch:${slugifyMentionLabel(mention.label || mention.path || "main")}`;
+        token = `@${slugifyMentionLabel(mention.label || mention.path || "main")}`;
     } else if (mention.kind === "browser") {
         const resolved = resolveBrowserMentionPath(mention.path) || mention.path || "";
         const host =
             hostnameOf(resolved) ||
             (resolved === "current" || !resolved ? "current" : slugifyMentionLabel(mention.label || "page"));
-        token = `@browser:${host}`;
+        token = `@${slugifyMentionLabel(host)}`;
     } else if (mention.kind === "mcp") {
-        token = `@mcp:${slugifyMentionLabel(mention.id || mention.label || "server")}`;
+        token = `@${slugifyMentionLabel(mention.label || mention.id || "server")}`;
     } else if (mention.kind === "plugin") {
-        token = `@plugin:${slugifyMentionLabel(mention.id || mention.path || mention.label || "plugin")}`;
+        token = `@${slugifyMentionLabel(mention.label || mention.id || mention.path || "plugin")}`;
     } else if (mention.kind === "skill") {
         const source = skillMentionSource(mention.path);
         token = `@skill:${slugifyMentionLabel(source || mention.id || mention.path || mention.label || "skill")}`;
@@ -303,20 +303,30 @@ export function shortenMentionTokensInText(text: string): string {
         const parsed = parseMentionTokens(token)[0];
         if (!parsed) return token;
         if (
-            parsed.kind !== "file" &&
-            parsed.kind !== "docs" &&
-            parsed.kind !== "folder"
+            parsed.kind === "file" ||
+            parsed.kind === "docs" ||
+            parsed.kind === "folder"
         ) {
-            return token;
+            const fullPath = (parsed.path || token.replace(/^@/, "")).replace(/\/$/, "");
+            if (!fullPath.includes("/")) return token;
+            return formatMentionToken({
+                ...parsed,
+                path: parsed.kind === "folder" ? `${fullPath}/` : fullPath,
+                label: pathBasename(fullPath),
+            });
         }
-        const fullPath = (parsed.path || token.replace(/^@/, "")).replace(/\/$/, "");
-        if (!fullPath.includes("/")) return token;
-        const short = formatMentionToken({
-            ...parsed,
-            path: parsed.kind === "folder" ? `${fullPath}/` : fullPath,
-            label: pathBasename(fullPath),
-        });
-        return short;
+        if (
+            parsed.kind === "chat" ||
+            parsed.kind === "terminal" ||
+            parsed.kind === "branch" ||
+            parsed.kind === "browser" ||
+            parsed.kind === "mcp" ||
+            parsed.kind === "plugin"
+        ) {
+            const short = formatMentionToken(parsed);
+            return short === token ? token : short;
+        }
+        return token;
     });
 }
 

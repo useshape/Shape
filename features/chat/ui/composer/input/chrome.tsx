@@ -67,12 +67,28 @@ import { useShapeAuth } from "@/lib/cloud/store";
 import { SearchInput } from "@/components/ui/search";
 import { composerSteerQuery, estimateSendCredits, samePredictorPacks, type PredictorPacks } from "@/lib/chat/estimate-tokens";
 import { loadSteerExtras } from "@/lib/chat/steer-preview";
-import { ContextChip, MentionChipIcon, WorkflowChipIcon } from "../../message/context-chip";
 import { effortDisplayLabel, effortsForModel, type ReasoningEffort } from "../reasoning-effort";
 import { ShapeAutoIcon } from "@/lib/ui/provider-icon";
 import { WorkerMark } from "@/features/agent/sidebar/worker-mark";
 
 import { formatContextWindow, contextWindowTokens, CREDIT_USD, COST_MARKUP, ESTIMATE_INPUT_TOKENS, ESTIMATE_OUTPUT_TOKENS, estimateCredits, QUALITY_STOPS, QUALITY_STOP_COLORS, intelligenceFor, ModelTooltip, ModelItem } from "./model-picker";
+
+/** Inline mention: the icon sits in the `@` / `/` slot so the caret stays on the text. */
+export function ComposerInlineMention({ raw, icon }: { raw: string; icon: React.ReactNode }) {
+    const sigil = raw.startsWith("@") || raw.startsWith("/") ? raw[0] : "";
+    const rest = sigil ? raw.slice(1) : raw;
+    return (
+        <span className="inline whitespace-pre text-accent-text">
+            <span className="relative inline-block w-[1em] align-[-0.125em]">
+                <span className="invisible">{sigil || "@"}</span>
+                <span className="absolute inset-0 inline-flex items-center justify-center [&_img]:h-[0.95em] [&_img]:w-[0.95em] [&_svg]:h-[0.95em] [&_svg]:w-[0.95em]">
+                    {icon}
+                </span>
+            </span>
+            {rest}
+        </span>
+    );
+}
 
 export const COMPOSER_HINTS = [
     "Build with Shape",

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ArrowDown, CloseSmall } from "@coolicons/react";
 import { cn } from "@/lib/utils";
 import { useChatSession } from "../lib/use-chat-session";
@@ -155,7 +155,7 @@ export default function Chat({
         for (let i = session.messages.length - 1; i >= 0; i--) {
             const message = session.messages[i];
             if (message?.role !== "assistant") continue;
-            const found = parseMessageForChat(message).find((chunk) => chunk.type === "todos");
+            const found = parseMessageForChat(message).findLast((chunk) => chunk.type === "todos");
             if (found) {
                 block = found;
                 break;
@@ -229,19 +229,29 @@ export default function Chat({
         };
     }, [session.messages]);
 
+    const liveAssistant = session.messages[session.messages.length - 1];
+    const settledMessages = useMemo(
+        () => (session.isLoading ? session.messages.slice(0, -1) : session.messages),
+        // Freeze settled turns while the live assistant text grows.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+        [session.isLoading, session.messages.length, session.conversationId, session.isLoading ? 0 : session.messages],
+    );
     const extractedSubagents = useMemo(() => {
         if (session.historyLoading) return [];
         const parentId = session.conversationId ?? session.activeChatTabId ?? undefined;
         const seen = new Map<string, ReturnType<typeof extractSubagentsFromText>[number] & { startedAt: number; updatedAt: number }>();
-        for (const m of session.messages) {
-            for (const item of extractSubagentsFromText(m.content || "", parentId)) {
-                seen.set(item.id, {
-                    ...item,
-                    startedAt: seen.get(item.id)?.startedAt ?? toTimestampMs(m.timestamp),
-                    updatedAt: toTimestampMs(m.timestamp),
-                });
+        const ingest = (messages: ChatMessage[]) => {
+            for (const m of messages) {
+                for (const item of extractSubagentsFromText(m.content || "", parentId)) {
+                    seen.set(item.id, {
+                        ...item,
+                        startedAt: seen.get(item.id)?.startedAt ?? toTimestampMs(m.timestamp),
+                        updatedAt: toTimestampMs(m.timestamp),
+                    });
+                }
             }
-        }
+        };
+        ingest(settledMessages);
         return [...seen.values()].map((item) => ({
             id: item.id,
             title: item.title,
@@ -254,7 +264,28 @@ export default function Chat({
             startedAt: item.startedAt,
             updatedAt: item.updatedAt,
         }));
-    }, [session.messages, session.conversationId, session.activeChatTabId, session.historyLoading]);
+    }, [settledMessages, session.conversationId, session.activeChatTabId, session.historyLoading]);
+    const liveExtractedSubagents = useMemo(() => {
+        if (session.historyLoading || !session.isLoading || !liveAssistant) return extractedSubagents;
+        const parentId = session.conversationId ?? session.activeChatTabId ?? undefined;
+        const seen = new Map(extractedSubagents.map((item) => [item.id, item]));
+        for (const item of extractSubagentsFromText(liveAssistant.content || "", parentId)) {
+            const previous = seen.get(item.id);
+            seen.set(item.id, {
+                id: item.id,
+                title: item.title,
+                activity: item.task || "Working…",
+                task: item.task,
+                model: item.model,
+                transcript: item.transcript,
+                status: item.status,
+                parentId,
+                startedAt: previous?.startedAt ?? toTimestampMs(liveAssistant.timestamp),
+                updatedAt: toTimestampMs(liveAssistant.timestamp),
+            });
+        }
+        return [...seen.values()];
+    }, [extractedSubagents, liveAssistant, session.conversationId, session.activeChatTabId, session.historyLoading, session.isLoading]);
 
     const activeTab = session.openChatTabs.find((tab) => tab.id === session.activeChatTabId);
     const conv = (session.recentConvs ?? []).find((item) => item.id === session.activeChatTabId);
@@ -316,7 +347,7 @@ export default function Chat({
             title={crumbTitle}
             conversationId={parentChatId}
             subagentId={viewingThread?.id}
-            extractedSubagents={extractedSubagents}
+            extractedSubagents={liveExtractedSubagents}
             busy={session.isLoading}
             onCloseSubagent={() => closeSubagent(parentChatId)}
         />
@@ -428,6 +459,81 @@ export default function Chat({
     };
     const composerInput = viewingThread ? threadDraft : session.inputValue;
     const composerLoading = viewingThread ? !!threadBusy : session.isLoading;
+    const composerHistory = useMemo(
+        () => session.messages,
+        // Freeze history identity while a turn streams so the composer can skip token paints.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+        [session.isLoading, session.conversationId, session.isLoading ? 0 : session.messages],
+    );
+    const composerActions = useRef({
+        viewingThread,
+        sendToThread,
+        updateThreadDraft,
+        handleInputChange: session.handleInputChange,
+        handleKeyDown: session.handleKeyDown,
+        handleSendMessage: session.handleSendMessage,
+        handleStopMessage: session.handleStopMessage,
+        handleAcceptAll: session.handleAcceptAll,
+        handleRejectAll: session.handleRejectAll,
+        handleAcceptEdit: session.handleAcceptEdit,
+        handleRejectEdit: session.handleRejectEdit,
+        handleNewChat: session.handleNewChat,
+    });
+    useLayoutEffect(() => {
+        composerActions.current = {
+            viewingThread,
+            sendToThread,
+            updateThreadDraft,
+            handleInputChange: session.handleInputChange,
+            handleKeyDown: session.handleKeyDown,
+            handleSendMessage: session.handleSendMessage,
+            handleStopMessage: session.handleStopMessage,
+            handleAcceptAll: session.handleAcceptAll,
+            handleRejectAll: session.handleRejectAll,
+            handleAcceptEdit: session.handleAcceptEdit,
+            handleRejectEdit: session.handleRejectEdit,
+            handleNewChat: session.handleNewChat,
+        };
+    });
+    const onComposerInputChange = useCallback((event: React.ChangeEvent<HTMLTextAreaElement>) => {
+        const thread = composerActions.current.viewingThread;
+        if (thread) composerActions.current.updateThreadDraft(thread.id, event.target.value);
+        else composerActions.current.handleInputChange(event);
+    }, []);
+    const onComposerKeyDown = useCallback((event: React.KeyboardEvent) => {
+        if (composerActions.current.viewingThread) {
+            if (event.key === "Enter" && !event.shiftKey) {
+                event.preventDefault();
+                composerActions.current.sendToThread();
+            }
+            return;
+        }
+        composerActions.current.handleKeyDown(event);
+    }, []);
+    const onComposerSend = useCallback(() => {
+        if (composerActions.current.viewingThread) composerActions.current.sendToThread();
+        else void composerActions.current.handleSendMessage();
+    }, []);
+    const onComposerStop = useCallback(() => {
+        const thread = composerActions.current.viewingThread;
+        if (thread) void commands.stopChatMessage(thread.id);
+        else void composerActions.current.handleStopMessage();
+    }, []);
+    const onComposerAcceptAll = useCallback(() => {
+        void composerActions.current.handleAcceptAll();
+    }, []);
+    const onComposerRejectAll = useCallback(() => {
+        void composerActions.current.handleRejectAll();
+    }, []);
+    const onComposerAcceptEdit = useCallback((id: string) => {
+        void composerActions.current.handleAcceptEdit(id);
+    }, []);
+    const onComposerRejectEdit = useCallback((id: string) => {
+        void composerActions.current.handleRejectEdit(id);
+    }, []);
+    const onComposerNewChat = useCallback(() => {
+        void composerActions.current.handleNewChat();
+    }, []);
 
     const composer = (
         <ChatInput
@@ -436,24 +542,10 @@ export default function Chat({
             uploadedFiles={viewingThread ? [] : session.uploadedFiles}
             threadReply={!!viewingThread}
             sendPending={viewingThreadId ? sendingThreads.has(viewingThreadId) : !session.draftReady || session.historyLoading || session.historyFailed}
-            onInputChange={viewingThread ? (event) => {
-                const next = event.target.value;
-                updateThreadDraft(viewingThread.id, next);
-            } : session.handleInputChange}
-            onKeyDown={viewingThread ? (event) => {
-                if (event.key === "Enter" && !event.shiftKey) {
-                    event.preventDefault();
-                    sendToThread();
-                }
-            } : session.handleKeyDown}
-            onSendMessage={() => {
-                if (viewingThread) sendToThread();
-                else void session.handleSendMessage();
-            }}
-            onStopMessage={() => {
-                if (viewingThread) void commands.stopChatMessage(viewingThread.id);
-                else void session.handleStopMessage();
-            }}
+            onInputChange={onComposerInputChange}
+            onKeyDown={onComposerKeyDown}
+            onSendMessage={onComposerSend}
+            onStopMessage={onComposerStop}
             setUploadedFiles={session.setUploadedFiles}
             addUploadedFiles={session.addUploadedFiles}
             selectedModel={viewingThread?.model || session.selectedModel}
@@ -469,16 +561,14 @@ export default function Chat({
             setReasoningEffort={session.setReasoningEffort}
             modelEfforts={session.modelEfforts}
             setModelEffort={session.setModelEffort}
-            historyMessages={session.messages}
+            historyMessages={composerHistory}
             pendingEdits={session.pendingEdits}
-            onAcceptAllEdits={() => void session.handleAcceptAll()}
-            onRejectAllEdits={() => void session.handleRejectAll()}
-            onAcceptEdit={(id) => void session.handleAcceptEdit(id)}
-            onRejectEdit={(id) => void session.handleRejectEdit(id)}
+            onAcceptAllEdits={onComposerAcceptAll}
+            onRejectAllEdits={onComposerRejectAll}
+            onAcceptEdit={onComposerAcceptEdit}
+            onRejectEdit={onComposerRejectEdit}
             projectRuleFiles={session.projectRuleFiles}
-            onNewChat={() => {
-                void session.handleNewChat();
-            }}
+            onNewChat={onComposerNewChat}
             variant={embedded || !isEmpty ? "default" : "empty"}
             folderLocked={workspaceModeId === "Code" && !session.project_path}
         />

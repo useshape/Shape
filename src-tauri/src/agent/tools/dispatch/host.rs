@@ -337,12 +337,7 @@ async fn approve(ctx: &ToolCtx<'_>, tool: &str, label: &str) -> Option<ToolOutco
 mod tests {
     #[test]
     fn desktop_capture_keeps_pixels_out_of_the_tool_result() {
-        let dir = std::env::temp_dir().join(format!("shape-shot-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        let previous = std::env::var("SHAPE_MEDIA_DIR").ok();
-        std::env::set_var("SHAPE_MEDIA_DIR", &dir);
-        crate::agent::media_stash::reset_index_for_tests();
+        let _media = crate::agent::media_stash::TestMediaDir::new();
         let shot = crate::agent::tools::desktop::WindowShot {
             png: vec![0x89, b'P', b'N', b'G', 9],
             title: "Sessions".into(),
@@ -358,12 +353,5 @@ mod tests {
         };
         assert!(tag.contains("name=\"screen.png\""));
         assert!(tag.contains("data:image/png;base64,"));
-        if let Some(prev) = previous {
-            std::env::set_var("SHAPE_MEDIA_DIR", prev);
-        } else {
-            std::env::remove_var("SHAPE_MEDIA_DIR");
-        }
-        crate::agent::media_stash::reset_index_for_tests();
-        let _ = std::fs::remove_dir_all(&dir);
     }
 }

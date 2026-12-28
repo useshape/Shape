@@ -115,4 +115,39 @@ describe("chat transcript parse cache", () => {
         expect(parseMessageForChat(streamed)).toBe(streamedChunks);
         expect(streamedChunks).toEqual(parseMessageContent(streamed.content));
     });
+
+    it("matches a cold parse when a live transcript grows through closed and open blocks", () => {
+        const steps = [
+            "Looking at the repo.",
+            "Looking at the repo.\n<think>Check",
+            "Looking at the repo.\n<think>Check the layout</think>\n",
+            "Looking at the repo.\n<think>Check the layout</think>\n<search query=\"chat\">ui</search>\n",
+            "Looking at the repo.\n<think>Check the layout</think>\n<search query=\"chat\">ui</search>\nThe list is memoized.",
+            "Looking at the repo.\n<think>Check the layout</think>\n<search query=\"chat\">ui</search>\nThe list is memoized.\n<think>Still working",
+            "Looking at the repo.\n<think>Check the layout</think>\n<search query=\"chat\">ui</search>\nThe list is memoized.\n<think>Still working</think>\nDone.",
+        ];
+        const finalText = steps[steps.length - 1]!;
+
+        parseMessageContent("cold-parse-seed");
+        const cold = parseMessageContent(finalText);
+
+        parseMessageContent("stream-parse-seed");
+        let streamed = parseMessageContent(steps[0]!);
+        for (const step of steps) streamed = parseMessageContent(step);
+
+        expect(streamed).toEqual(cold);
+        expect(streamed.some((chunk) => chunk.type === "think")).toBe(true);
+        expect(streamed.some((chunk) => chunk.type === "search")).toBe(true);
+        expect(streamed.at(-1)?.content).toContain("Done.");
+    });
+
+    it("falls back to a full parse when a tagged block is rewritten in place", () => {
+        const pending = '<terminal_command status="pending" id="cmd-1">npm test';
+        const completed = '<terminal_command status="completed" id="cmd-1">npm test</terminal_command>';
+        parseMessageContent(pending);
+        const rewritten = parseMessageContent(completed);
+        parseMessageContent("rewrite-seed");
+        expect(rewritten).toEqual(parseMessageContent(completed));
+        expect(rewritten.find((chunk) => chunk.type === "terminal_command")?.commandStatus).toBe("completed");
+    });
 });

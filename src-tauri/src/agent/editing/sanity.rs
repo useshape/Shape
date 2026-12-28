@@ -145,7 +145,10 @@ fn best_local_window(original: &str, search: &str, window_lines: usize) -> Optio
     }
     let mut best_idx = None;
     for (i, line) in lines.iter().enumerate() {
-        if line.contains(search_first) || search_first.contains(line.trim()) {
+        let trimmed_line = line.trim();
+        if !trimmed_line.is_empty()
+            && (line.contains(search_first) || search_first.contains(trimmed_line))
+        {
             best_idx = Some(i);
             break;
         }
@@ -218,5 +221,12 @@ mod tests {
         assert!(excerpt.contains("truncated"), "expected char cap, got: {}", excerpt.len());
         assert!(excerpt.len() < 4_000, "excerpt still huge: {}", excerpt.len());
         assert!(!excerpt.contains(&"a".repeat(2_000)));
+    }
+
+    #[test]
+    fn local_window_ignores_blank_lines_before_match() {
+        let original = format!("\n{}\nneedle\n", "unrelated\n".repeat(100));
+        let window = best_local_window(&original, "needle", 10).unwrap();
+        assert!(window.contains("needle"));
     }
 }

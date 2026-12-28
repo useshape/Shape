@@ -7,30 +7,32 @@ export function normalizePath(filePath: string): string {
 /** Collapse `.` / `..` segments and duplicate slashes. */
 export function cleanPath(filePath: string): string {
     const normalized = normalizePath(filePath);
-    const isWindowsAbs = /^[A-Za-z]:\//.test(normalized);
-    const isUnixAbs = normalized.startsWith("/");
-    const parts = normalized.split("/");
+    const drive = normalized.match(/^[A-Za-z]:\//)?.[0] ?? "";
+    const unc = !drive && normalized.startsWith("//")
+        ? normalized.match(/^\/\/[^/]+\/[^/]+/)?.[0] ?? ""
+        : "";
+    const root = drive || unc || (normalized.startsWith("/") ? "/" : "");
+    const parts = normalized.slice(root.length).split("/");
     const stack: string[] = [];
 
     for (const part of parts) {
         if (!part || part === ".") continue;
         if (part === "..") {
             if (stack.length > 0 && stack[stack.length - 1] !== "..") stack.pop();
-            else if (!isWindowsAbs && !isUnixAbs) stack.push("..");
+            else if (!root) stack.push("..");
             continue;
         }
         stack.push(part);
     }
 
-    if (isWindowsAbs) return `${parts[0]}/${stack.slice(1).join("/")}`;
-    if (isUnixAbs) return `/${stack.join("/")}`;
-    return stack.join("/") || "";
+    if (unc) return stack.length ? `${unc}/${stack.join("/")}` : unc;
+    return root + stack.join("/");
 }
 
 /** Use OS-native separators for Tauri fs commands on Windows. */
 export function toFsPath(filePath: string): string {
     const cleaned = cleanPath(normalizePath(filePath));
-    if (/^[A-Za-z]:\//.test(cleaned)) {
+    if (/^[A-Za-z]:\//.test(cleaned) || cleaned.startsWith("//")) {
         return cleaned.replace(/\//g, "\\");
     }
     return cleaned;
@@ -39,7 +41,11 @@ export function toFsPath(filePath: string): string {
 export function dirname(filePath: string): string {
     const normalized = cleanPath(normalizePath(filePath));
     const idx = normalized.lastIndexOf("/");
-    return idx === -1 ? "" : normalized.slice(0, idx);
+    if (idx === -1) return "";
+    if (idx === 0 || (idx === 2 && /^[A-Za-z]:\//.test(normalized))) {
+        return normalized.slice(0, idx + 1);
+    }
+    return normalized.slice(0, idx);
 }
 
 export function joinPath(...parts: string[]): string {
@@ -63,7 +69,7 @@ export function resolveProjectFilePath(
     raw = stripLineColumnSuffix(raw);
     raw = raw.replace(/^\.\//, "").replace(/^\.\\/, "");
 
-    if (/^[a-zA-Z]:[\\/]/.test(raw) || raw.startsWith("/")) {
+    if (/^[a-zA-Z]:[\\/]/.test(raw) || raw.startsWith("/") || raw.startsWith("\\\\")) {
         return toFsPath(raw);
     }
     if (!projectPath) return toFsPath(raw);

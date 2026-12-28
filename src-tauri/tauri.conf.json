@@ -6,7 +6,7 @@
   "build": {
     "frontendDist": "../out",
     "devUrl": "http://localhost:48921",
-    "beforeDevCommand": "node scripts/build/preview.mjs && node scripts/kill-stale.mjs && npm run dev",
+    "beforeDevCommand": "node scripts/build/preview.mjs && npm run dev",
     "beforeBuildCommand": "npm run build"
   },
   "app": {

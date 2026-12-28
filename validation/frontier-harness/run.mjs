@@ -1,8 +1,7 @@
 /**
  * FrontierHarness Eval v1.1 through Shape's headless validator.
  *
- * Folder is fixed so a later run does not depend on the shell cwd:
- *   C:\Users\User\Desktop\shape-monorepo\shape\validation\frontier-harness
+ * Resolve paths from this script so runs do not depend on the shell cwd.
  *
  * Model is GLM 5.3 Flash (`z-ai/glm-5.3-flash`): free in the Shape catalog,
  * and one of the five models in the published v1.1 leaderboard.
@@ -21,8 +20,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { resolveToken } from "../auth.mjs";
 
-const EVAL_ROOT =
-  "C:\\Users\\User\\Desktop\\shape-monorepo\\shape\\validation\\frontier-harness";
+const EVAL_ROOT = path.dirname(fileURLToPath(import.meta.url));
 const SHAPE_ROOT = path.resolve(EVAL_ROOT, "..", "..");
 const REPO_ROOT = path.resolve(SHAPE_ROOT, "..");
 const TAURI_DIR = path.join(SHAPE_ROOT, "src-tauri");
@@ -90,6 +88,9 @@ async function hfTree(repo, rev, prefix) {
 }
 
 async function downloadTask(name) {
+  if (!/^[a-z0-9][a-z0-9_.-]*$/i.test(name) || name === "." || name === "..") {
+    throw new Error(`Invalid task name: ${name}`);
+  }
   const dest = path.join(EVAL_ROOT, "tasks", name);
   const marker = path.join(dest, "instruction.md");
   try {
@@ -114,8 +115,14 @@ async function downloadTask(name) {
   for (const row of listing) {
     if (row.type !== "file") continue;
     if (row.path.includes("/solution/")) continue;
-    const rel = row.path.slice(`tasks/${name}/`.length);
-    const file = path.join(dest, rel);
+    const prefix = `tasks/${name}/`;
+    if (!row.path.startsWith(prefix)) throw new Error(`Unexpected task path: ${row.path}`);
+    const rel = row.path.slice(prefix.length);
+    const file = path.resolve(dest, rel);
+    const relative = path.relative(dest, file);
+    if (!relative || relative.startsWith("..") || path.isAbsolute(relative)) {
+      throw new Error(`Invalid task path: ${row.path}`);
+    }
     await mkdir(path.dirname(file), { recursive: true });
     const rawUrl = `https://huggingface.co/datasets/${source.repo}/resolve/${source.rev}/${row.path}`;
     const res = await fetch(rawUrl);
@@ -440,8 +447,7 @@ async function runAgent(slice, perTaskTimeout) {
   const session = await resolveToken({ forceLogin: false });
   const secret = await buildSecret();
   if (!secret) {
-    console.error("No SHAPE_CLOUD_BUILD_SECRET found. Cloud AI rejects unsigned debug builds.");
-    process.exit(2);
+    throw new Error("No SHAPE_CLOUD_BUILD_SECRET found. Cloud AI rejects unsigned debug builds.");
   }
   const apiBase = (
     process.env.NEXT_PUBLIC_SHAPE_WEBSITE_URL || "https://www.useshape.org"

@@ -220,6 +220,35 @@ function phaseFromTool(tool: string | undefined): TurnPhase {
     return "tool";
 }
 
+function toolActivityLabel(tool: string | undefined): string | null {
+    switch (tool) {
+        case "read_file":
+            return "Reading a file";
+        case "edit_file":
+        case "apply_patch":
+        case "create_file":
+            return "Editing a file";
+        case "grep":
+        case "search_files":
+        case "search_codebase":
+            return "Searching the project";
+        case "list_dir":
+            return "Listing files";
+        case "run_terminal":
+            return "Running a command";
+        case "update_todos":
+            return "Updating tasks";
+        case "report_progress":
+            return "Updating progress";
+        case "check_done":
+            return "Checking the work";
+        case "read_lints":
+            return "Checking lints";
+        default:
+            return tool ? "Working" : null;
+    }
+}
+
 function labelForPhase(phase: TurnPhase, label?: string): string | null {
     switch (phase) {
         case "thinking":
@@ -561,9 +590,22 @@ export function ChatStreamProvider({ children }: { children: React.ReactNode }) 
             resolveLiveTurnKey(conversationId, liveTurnsRef.current.keys(), viewingIdRef.current, PENDING_KEY);
 
         let paintTimer = 0;
+        let paintRaf = 0;
         let lastPaint = 0;
+        const MIN_PAINT_MS = 32;
+        const cancelPaint = () => {
+            if (paintTimer) {
+                window.clearTimeout(paintTimer);
+                paintTimer = 0;
+            }
+            if (paintRaf) {
+                window.cancelAnimationFrame(paintRaf);
+                paintRaf = 0;
+            }
+        };
         const paintLive = () => {
             paintTimer = 0;
+            paintRaf = 0;
             lastPaint = performance.now();
             const live = liveForView();
             if (!live) return;
@@ -576,9 +618,14 @@ export function ChatStreamProvider({ children }: { children: React.ReactNode }) 
             setTurnId(live.turnId);
         };
         const schedulePaint = () => {
-            if (paintTimer) return;
-            const wait = Math.max(0, 80 - (performance.now() - lastPaint));
-            paintTimer = window.setTimeout(paintLive, wait);
+            if (paintTimer || paintRaf) return;
+            const wait = Math.max(0, MIN_PAINT_MS - (performance.now() - lastPaint));
+            const armFrame = () => {
+                paintTimer = 0;
+                paintRaf = window.requestAnimationFrame(paintLive);
+            };
+            if (wait === 0) armFrame();
+            else paintTimer = window.setTimeout(armFrame, wait);
         };
         const patchLive = (conversationId: string | null | undefined, update: (live: LiveTurn) => void) => {
             const key = resolveLiveKey(conversationId);
@@ -674,8 +721,7 @@ export function ChatStreamProvider({ children }: { children: React.ReactNode }) 
                 replaceLiveSessionIds(liveTurnsRef.current.keys());
                 const stayOnThisTurn = viewingIdRef.current === convId || claimPending;
                 if (stayOnThisTurn) {
-                    if (paintTimer) window.clearTimeout(paintTimer);
-                    paintTimer = 0;
+                    cancelPaint();
                     lastPaint = -Infinity;
                     if (convId) viewingIdRef.current = convId;
                     turnIdRef.current = tid;
@@ -1033,10 +1079,10 @@ export function ChatStreamProvider({ children }: { children: React.ReactNode }) 
                     nextLabel = label?.trim() || "Waiting for approval";
                 } else if (phase === "model") {
                     nextPhase = "thinking";
-                    nextLabel = label?.trim() || "Thinking";
+                    nextLabel = label?.trim() || null;
                 } else if (phase === "tool") {
                     nextPhase = phaseFromTool(tool);
-                    nextLabel = labelForPhase(nextPhase, label);
+                    nextLabel = labelForPhase(nextPhase, label) || toolActivityLabel(tool);
                 } else if (label?.trim()) {
                     nextLabel = label.trim();
                 }
@@ -1069,10 +1115,7 @@ export function ChatStreamProvider({ children }: { children: React.ReactNode }) 
             liveTurnsRef.current.delete(id);
             snapshotsRef.current.delete(id);
             setChatGenerating(id, false);
-            if (paintTimer) {
-                window.clearTimeout(paintTimer);
-                paintTimer = 0;
-            }
+            cancelPaint();
             void Promise.resolve(commands.stopChatMessage(id)).catch(() => {});
             if (viewingIdRef.current !== id) return;
             turnIdRef.current = null;
@@ -1093,7 +1136,7 @@ export function ChatStreamProvider({ children }: { children: React.ReactNode }) 
         return () => {
             disposed = true;
             window.removeEventListener("shape-chat-tab-closed", onChatTabClosed);
-            if (paintTimer) window.clearTimeout(paintTimer);
+            cancelPaint();
             unlisteners.forEach((fn) => fn());
         };
     }, [syncFromBackend]);

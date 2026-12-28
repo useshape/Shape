@@ -33,16 +33,14 @@ type Action =
     | { type: "CLOSE_SPLIT" }
     | { type: "SET_FOCUSED"; group: EditorGroupId }
     | { type: "SET_GROUP_ACTIVE"; group: EditorGroupId; path: string }
-    | { type: "SYNC_OPEN_FILES"; paths: string[]; backendActive: string | null }
-    | { type: "OPEN_IN_FOCUSED"; path: string };
+    | { type: "SYNC_OPEN_FILES"; paths: string[] };
 
 function pickNeighbor(active: string, tabs: string[]): string | null {
-    if (tabs.length === 0) return null;
     const idx = tabs.indexOf(active);
-    if (idx === -1) return tabs[0];
+    if (idx === -1) return tabs[0] ?? null;
     if (idx + 1 < tabs.length) return tabs[idx + 1];
     if (idx - 1 >= 0) return tabs[idx - 1];
-    return tabs[0];
+    return null;
 }
 
 function reducer(state: EditorGroupsState, action: Action): EditorGroupsState {
@@ -52,7 +50,7 @@ function reducer(state: EditorGroupsState, action: Action): EditorGroupsState {
             if (!activePath) return state;
 
             const remaining = allPaths.filter((p) => p !== activePath);
-            const leftActive = pickNeighbor(activePath, remaining);
+            const leftActive = pickNeighbor(activePath, allPaths);
 
             return {
                 split: {
@@ -82,22 +80,7 @@ function reducer(state: EditorGroupsState, action: Action): EditorGroupsState {
                     active: action.path,
                 },
             };
-            if (group === "left") commands.setActiveFile(action.path);
             return { split: next };
-
-        case "OPEN_IN_FOCUSED": {
-            if (!state.split) return state;
-            const g = state.split.focused;
-            const tabs = state.split[g].tabs.includes(action.path)
-                ? state.split[g].tabs
-                : [...state.split[g].tabs, action.path];
-            return {
-                split: {
-                    ...state.split,
-                    [g]: { tabs, active: action.path },
-                },
-            };
-        }
 
         case "SYNC_OPEN_FILES": {
             const open = new Set(action.paths);
@@ -176,8 +159,7 @@ export function EditorSplitProvider({ children }: { children: React.ReactNode })
         const activePath = active_file ?? openPaths[0] ?? null;
         if (!activePath) return;
         dispatch({ type: "SPLIT_RIGHT", activePath, allPaths: openPaths });
-        const remaining = openPaths.filter((p) => p !== activePath);
-        const leftActive = pickNeighbor(activePath, remaining);
+        const leftActive = pickNeighbor(activePath, openPaths);
         if (leftActive) commands.setActiveFile(leftActive);
     }, [active_file, openPaths, split]);
 
@@ -203,6 +185,7 @@ export function EditorSplitProvider({ children }: { children: React.ReactNode })
             return;
         }
         dispatch({ type: "SET_GROUP_ACTIVE", group, path });
+        if (group === "left") commands.setActiveFile(path);
     }, [split]);
 
     const getGroupTabs = useCallback(
@@ -234,7 +217,7 @@ export function EditorSplitProvider({ children }: { children: React.ReactNode })
         const nextKey = openPaths.join("\0");
         if (prevKey === nextKey) return;
         prevPathsRef.current = openPaths;
-        dispatch({ type: "SYNC_OPEN_FILES", paths: openPaths, backendActive: active_file });
+        dispatch({ type: "SYNC_OPEN_FILES", paths: openPaths });
     }, [openPaths, split]);
 
     useEffect(() => {

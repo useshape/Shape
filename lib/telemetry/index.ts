@@ -30,7 +30,7 @@ async function syncTelemetryOptIn(enabled: boolean) {
   const token = getShapeAccessToken();
   if (!token) return;
   try {
-    await fetch(`${SHAPE_API_BASE}/api/account/telemetry`, {
+    const res = await fetch(`${SHAPE_API_BASE}/api/account/telemetry`, {
       method: "PATCH",
       headers: {
         "Content-Type": "application/json",
@@ -38,15 +38,19 @@ async function syncTelemetryOptIn(enabled: boolean) {
       },
       body: JSON.stringify({ enabled }),
     });
+    if (!res.ok && lastSyncedTelemetry === enabled) lastSyncedTelemetry = null;
   } catch {
-    /* best-effort */
+    if (lastSyncedTelemetry === enabled) lastSyncedTelemetry = null;
   }
 }
 
 let initialized = false;
 let errorHandlersInstalled = false;
+let lastSyncedTelemetry: boolean | null = null;
 
 export async function applyTelemetryPreference(enabled: boolean) {
+  if (lastSyncedTelemetry === enabled) return;
+  lastSyncedTelemetry = enabled;
   void syncTelemetryOptIn(enabled);
 }
 
@@ -54,8 +58,12 @@ export async function initTelemetry() {
   if (initialized) return;
   initialized = true;
 
+  let lastTelemetry = getSettings().privacy.telemetryEnabled;
   subscribeSettings(() => {
-    void applyTelemetryPreference(getSettings().privacy.telemetryEnabled);
+    const next = getSettings().privacy.telemetryEnabled;
+    if (next === lastTelemetry) return;
+    lastTelemetry = next;
+    void applyTelemetryPreference(next);
   });
 
   initErrorTelemetry();

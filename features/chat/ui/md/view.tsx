@@ -410,8 +410,10 @@ export const ChatMarkdown = React.memo(({
     // After generation ends, keep typing for a moment if this paragraph is
     // still the tail. A paragraph that a tool run has moved off the tail
     // is not live, so useRevealText shows it in full.
+    const animateReveal = content.length < 280;
     const [hold, setHold] = useState(false);
     useEffect(() => {
+        if (!animateReveal) return;
         if (isGenerating && isLast) {
             setHold(true);
             return;
@@ -419,9 +421,9 @@ export const ChatMarkdown = React.memo(({
         if (!hold) return;
         const t = window.setTimeout(() => setHold(false), 700);
         return () => window.clearTimeout(t);
-    }, [isGenerating, isLast, hold]);
+    }, [animateReveal, isGenerating, isLast, hold]);
 
-    const live = !nested && !!isLast && (!!isGenerating || hold);
+    const live = animateReveal && !nested && !!isLast && (!!isGenerating || hold);
     const visible = content;
     const seenWords = useRef(new Set<string>());
     const wordSeq = useRef({ n: 0, fresh: 0 });

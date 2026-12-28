@@ -1,12 +1,12 @@
 "use client";
 
-import { useCallback, useLayoutEffect, useRef, useState, type RefObject, ReactNode } from "react";
+import React, { useCallback, useLayoutEffect, useRef, useState, type RefObject, ReactNode } from "react";
 import { ChatMessageItem } from "./item";
 import type { ChatMessage } from "@/lib/backend";
 import { cn } from "@/lib/utils";
 import { chatDayKey, formatChatStamp } from "@/lib/ui/timestamp";
 
-export function ChatMessageList({
+export const ChatMessageList = React.memo(function ChatMessageList({
     messageGroups,
     messages,
     isLoading,
@@ -154,4 +154,4 @@ export function ChatMessageList({
             <div ref={messagesEndRef} className="h-28 shrink-0" aria-hidden />
         </div>
     );
-}
+});

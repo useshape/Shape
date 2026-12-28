@@ -83,17 +83,15 @@ function ModelRow({
     unavailableReason?: string;
 }) {
     return (
-        <div className="flex items-start justify-between gap-4 px-4 py-3.5">
-            <div className="min-w-0 space-y-0.5">
-                <div className="flex items-center gap-1.5 text-sm font-medium text-text-primary">
-                    <span className="min-w-0 truncate">{model.name}</span>
-                    {isApiModel(model) ? (
-                        <Icon icon={Link} className="shrink-0 text-text-muted" />
-                    ) : null}
-                </div>
-                <div className="text-sm text-text-muted">
+        <div className="flex items-center justify-between gap-4 px-4 py-2.5">
+            <div className="flex min-w-0 items-baseline gap-2">
+                <span className="shrink-0 truncate text-sm font-medium text-text-primary">{model.name}</span>
+                {isApiModel(model) ? (
+                    <Icon icon={Link} className="shrink-0 self-center text-text-muted" />
+                ) : null}
+                <span className="min-w-0 truncate text-sm text-text-muted">
                     {unavailableReason ?? model.description}
-                </div>
+                </span>
             </div>
             <SettingSwitch checked={enabled} onChange={onToggle} disabled={!!unavailableReason} />
         </div>
@@ -560,7 +558,7 @@ export function AiSettingsPanel({
                 </SettingRow>
                 <SettingRow
                     title="Mega cook"
-                    description="Sanity check the agent during the turn and keep it working until the request is actually checked."
+                    description="Lets the agent add extra reasoning and verification when the task is complex enough to need it."
                 >
                     <SettingSwitch
                         checked={Boolean(a.megaCook)}

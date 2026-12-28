@@ -21,7 +21,7 @@ const SKIP_ARGS: &[&str] = &[
 
 /// Run ripgrep and return top file:line hits with short excerpts.
 pub fn rg_search(project_path: &str, query: &str, top_k: usize) -> Vec<RgHit> {
-    if query.trim().is_empty() || !Path::new(project_path).exists() {
+    if top_k == 0 || query.trim().is_empty() || !Path::new(project_path).exists() {
         return vec![];
     }
 
@@ -32,6 +32,7 @@ pub fn rg_search(project_path: &str, query: &str, top_k: usize) -> Vec<RgHit> {
         .arg("-m")
         .arg("3")
         .arg("-F")
+        .arg("-e")
         .arg(query)
         .arg(project_path);
     for arg in SKIP_ARGS {
@@ -57,13 +58,10 @@ fn parse_rg_output(project_root: &str, stdout: &[u8], top_k: usize) -> Vec<RgHit
     let mut seen = std::collections::HashSet::new();
 
     for line in text.lines() {
-        let Some((path_part, rest)) = line.split_once(':') else {
-            continue;
-        };
-        let Some((line_str, excerpt)) = rest.split_once(':') else {
-            continue;
-        };
-        let Ok(line_num) = line_str.parse::<usize>() else {
+        let Some((path_part, line_num, excerpt)) = line.match_indices(':').find_map(|(pos, _)| {
+            let (line_str, excerpt) = line[pos + 1..].split_once(':')?;
+            Some((&line[..pos], line_str.parse::<usize>().ok()?, excerpt))
+        }) else {
             continue;
         };
         let rel = Path::new(path_part)
@@ -88,7 +86,7 @@ fn parse_rg_output(project_root: &str, stdout: &[u8], top_k: usize) -> Vec<RgHit
 
 fn git_grep_fallback(project_path: &str, query: &str, top_k: usize) -> Vec<RgHit> {
     let output = crate::core::git_bin::git_command()
-        .and_then(|mut cmd| Ok(cmd.args(["-C", project_path, "grep", "-n", "-I", query]).output()?));
+        .and_then(|mut cmd| Ok(cmd.args(["-C", project_path, "grep", "-n", "-I", "-F", "-e", query]).output()?));
     let Ok(output) = output else {
         return vec![];
     };
@@ -96,4 +94,19 @@ fn git_grep_fallback(project_path: &str, query: &str, top_k: usize) -> Vec<RgHit
         return vec![];
     }
     parse_rg_output(project_path, &output.stdout, top_k)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_windows_drive_prefix_and_colons_in_excerpt() {
+        let hits = parse_rg_output(r"C:\project", b"C:\\project\\src\\file.rs:42: key: value\n", 10);
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].line, 42);
+        assert_eq!(hits[0].excerpt, "key: value");
+        #[cfg(windows)]
+        assert_eq!(hits[0].file, "src/file.rs");
+    }
 }
