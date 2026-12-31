@@ -129,12 +129,7 @@ pub async fn get_conversations(
         }
     }
 
-    all_convs.sort_by(|a, b| {
-        b.timestamp
-            .partial_cmp(&a.timestamp)
-            .unwrap_or(std::cmp::Ordering::Equal)
-    });
-    Ok(all_convs)
+    Ok(history::keep_newest_conversations(all_convs))
 }
 
 #[tauri::command]

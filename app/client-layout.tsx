@@ -53,6 +53,10 @@ function pathMatches(pathname: string | null, base: string) {
 }
 
 export default function ClientLayout({ children }: { children: React.ReactNode }) {
+    return <WorkspaceClientLayout>{children}</WorkspaceClientLayout>;
+}
+
+function WorkspaceClientLayout({ children }: { children: React.ReactNode }) {
     const pathname = usePathname();
     const auth = useShapeAuth();
     const chrome = useChromeKind();
@@ -69,7 +73,7 @@ export default function ClientLayout({ children }: { children: React.ReactNode }
 
     useEffect(() => {
         const bootstrap = async () => {
-            void initSettings();
+            await initSettings();
             void import("@/lib/cloud/store").then(({ initShapeAuth }) => initShapeAuth());
 
             const isMain = !isTauriRuntime() || await isMainTauriWindow();

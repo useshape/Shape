@@ -1407,18 +1407,55 @@ pub async fn complete_chat_messages(
         "messages": messages,
         "max_tokens": max_tokens,
     });
-    if matches!(
+    let disable_reasoning = matches!(
         proxy_ctx.feature.as_str(),
         "commit" | "title" | "file-edit" | "caption" | "review" | "goldfish" | "prompt"
-    ) {
+    );
+    if disable_reasoning {
         body["reasoning"] = json!({ "enabled": false, "exclude": true });
         body["tool_choice"] = json!("none");
     }
 
-    let send_fut = shape_proxy_request(client, api_key, proxy_ctx)
-        .json(&body)
-        .send();
+    let mut resp = post_completion(client, api_key, proxy_ctx, &body, cancel).await?;
+    if disable_reasoning && !resp.status().is_success() {
+        let status = resp.status();
+        let text = resp.text().await.map_err(|e| e.to_string())?;
+        if reasoning_cannot_be_disabled(&text) {
+            if let Some(object) = body.as_object_mut() {
+                object.remove("reasoning");
+            }
+            resp = post_completion(client, api_key, proxy_ctx, &body, cancel).await?;
+        } else {
+            return Err(completion_status_error(status, &text, &proxy_ctx.provider));
+        }
+    }
 
+    if cancel.is_some_and(|t| t.is_cancelled()) {
+        return Err(AppError::Message("Cancelled".to_string()));
+    }
+
+    let json = completion_json(resp, &proxy_ctx.provider).await?;
+    let content = json["choices"][0]["message"]["content"]
+        .as_str()
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    Ok(content)
+}
+
+async fn post_completion(
+    client: &Client,
+    api_key: &str,
+    proxy_ctx: &ProxyContext,
+    body: &Value,
+    cancel: Option<&tokio_util::sync::CancellationToken>,
+) -> Result<reqwest::Response, AppError> {
+    if cancel.is_some_and(|t| t.is_cancelled()) {
+        return Err(AppError::Message("Cancelled".to_string()));
+    }
+    let send_fut = shape_proxy_request(client, api_key, proxy_ctx)
+        .json(body)
+        .send();
     let resp = match cancel {
         Some(token) => {
             tokio::select! {
@@ -1432,18 +1469,21 @@ pub async fn complete_chat_messages(
         None => send_fut.await,
     }
     .map_err(|e| AppError::Message(format!("Caption failed: {}", e)))?;
+    Ok(resp)
+}
 
-    if cancel.is_some_and(|t| t.is_cancelled()) {
-        return Err(AppError::Message("Cancelled".to_string()));
-    }
+fn reasoning_cannot_be_disabled(text: &str) -> bool {
+    text.to_ascii_lowercase().contains("reasoning is mandatory")
+}
 
-    let json = completion_json(resp, &proxy_ctx.provider).await?;
-    let content = json["choices"][0]["message"]["content"]
-        .as_str()
-        .unwrap_or("")
-        .trim()
-        .to_string();
-    Ok(content)
+fn completion_status_error(status: reqwest::StatusCode, text: &str, provider: &LlmProvider) -> AppError {
+    let json: Value = serde_json::from_str(text).unwrap_or(Value::Null);
+    let msg = api_error_message(&json, text);
+    AppError::Message(if msg.is_empty() {
+        format!("{} API error ({status})", provider.label())
+    } else {
+        format!("{} API error {}: {}", provider.label(), status, msg)
+    })
 }
 
 fn api_error_message(json: &Value, fallback: &str) -> String {
@@ -1467,12 +1507,7 @@ async fn completion_json(
     let text = resp.text().await.map_err(|e| e.to_string())?;
     let json: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
     if !status.is_success() {
-        let msg = api_error_message(&json, &text);
-        return Err(AppError::Message(if msg.is_empty() {
-            format!("{} API error ({status})", provider.label())
-        } else {
-            format!("{} API error {}: {}", provider.label(), status, msg)
-        }));
+        return Err(completion_status_error(status, &text, provider));
     }
     Ok(json)
 }
@@ -1583,6 +1618,14 @@ fn reasoning_config_for_model(model: &str, user_effort: Option<&str>) -> Option<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reasoning_mandatory_errors_are_detected() {
+        assert!(reasoning_cannot_be_disabled(
+            r#"{"error":{"message":"Reasoning is mandatory for this endpoint and cannot be disabled.","code":400}}"#
+        ));
+        assert!(!reasoning_cannot_be_disabled("Invalid JSON"));
+    }
 
     #[test]
     fn shape_auto_uses_the_included_model() {

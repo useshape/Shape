@@ -17,7 +17,7 @@ import {
     WidgetType,
     drawSelection,
 } from "@codemirror/view";
-import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
+import { defaultKeymap, history, historyKeymap, indentWithTab, redo, selectAll, undo } from "@codemirror/commands";
 import { HighlightStyle, syntaxHighlighting, syntaxTree } from "@codemirror/language";
 import { markdown, markdownKeymap, markdownLanguage } from "@codemirror/lang-markdown";
 import { tags as t } from "@lezer/highlight";
@@ -34,6 +34,13 @@ import {
     DropdownMenuTrigger,
 } from "@/components/ui/dropdown";
 import { shapeEditorChrome } from "../codemirror/theme";
+import {
+    ContextMenu,
+    ContextMenuContent,
+    ContextMenuItem,
+    ContextMenuSeparator,
+    ContextMenuTrigger,
+} from "@/components/ui/context";
 
 /*
  * Markdown that reads like a document while you type: markup is hidden on
@@ -486,22 +493,75 @@ export function MarkdownLiveEditor({
         fn(view);
     };
 
+    const selectedText = () => {
+        const view = viewRef.current;
+        if (!view) return "";
+        const range = view.state.selection.main;
+        if (range.empty) return view.state.doc.lineAt(range.head).text;
+        return view.state.sliceDoc(range.from, range.to);
+    };
+
     return (
-        <div className={cn("relative flex h-full min-h-0 flex-col", className)}>
-            <div ref={hostRef} className="min-h-0 flex-1" />
-            {bubble && !raw ? (
-                <FormatBar
-                    top={bubble.top}
-                    left={bubble.left}
-                    above={bubble.above}
-                    onFormat={(mark, end) => run((view) => wrapSelection(view, mark, end))}
-                    onHeading={(level) => run(setHeading(level))}
-                    onList={(prefix) => run(prefixLines(prefix))}
-                    onLink={() => run(insertLink)}
-                    onColor={(color) => run((view) => wrapSelection(view, `<span style="color:${color}">`, "</span>"))}
-                />
-            ) : null}
-        </div>
+        <ContextMenu>
+            <ContextMenuTrigger asChild>
+                <div className={cn("relative flex h-full min-h-0 flex-col", className)}>
+                    <div ref={hostRef} className="min-h-0 flex-1" />
+                    {bubble && !raw ? (
+                        <FormatBar
+                            top={bubble.top}
+                            left={bubble.left}
+                            above={bubble.above}
+                            onFormat={(mark, end) => run((view) => wrapSelection(view, mark, end))}
+                            onHeading={(level) => run(setHeading(level))}
+                            onList={(prefix) => run(prefixLines(prefix))}
+                            onLink={() => run(insertLink)}
+                            onColor={(color) => run((view) => wrapSelection(view, `<span style="color:${color}">`, "</span>"))}
+                        />
+                    ) : null}
+                </div>
+            </ContextMenuTrigger>
+            <ContextMenuContent className="min-w-44" onCloseAutoFocus={(event) => {
+                event.preventDefault();
+                viewRef.current?.focus();
+            }}>
+                <ContextMenuItem onSelect={() => run((view) => undo(view))}>Undo</ContextMenuItem>
+                <ContextMenuItem onSelect={() => run((view) => redo(view))}>Redo</ContextMenuItem>
+                <ContextMenuSeparator />
+                <ContextMenuItem onSelect={() => {
+                    const view = viewRef.current;
+                    if (!view) return;
+                    const range = view.state.selection.main;
+                    const text = selectedText();
+                    if (!text) return;
+                    void navigator.clipboard.writeText(text).then(() => {
+                        if (range.empty) {
+                            const line = view.state.doc.lineAt(range.head);
+                            view.dispatch({ changes: { from: line.from, to: Math.min(line.to + 1, view.state.doc.length) } });
+                        } else {
+                            view.dispatch({ changes: { from: range.from, to: range.to } });
+                        }
+                        view.focus();
+                    });
+                }}>Cut</ContextMenuItem>
+                <ContextMenuItem onSelect={() => {
+                    const text = selectedText();
+                    if (text) void navigator.clipboard.writeText(text);
+                }}>Copy</ContextMenuItem>
+                <ContextMenuItem onSelect={() => {
+                    const view = viewRef.current;
+                    if (!view) return;
+                    void navigator.clipboard.readText().then((text) => {
+                        const range = view.state.selection.main;
+                        view.dispatch({
+                            changes: { from: range.from, to: range.to, insert: text },
+                            selection: { anchor: range.from + text.length },
+                        });
+                        view.focus();
+                    });
+                }}>Paste</ContextMenuItem>
+                <ContextMenuItem onSelect={() => run((view) => selectAll(view))}>Select All</ContextMenuItem>
+            </ContextMenuContent>
+        </ContextMenu>
     );
 }
 

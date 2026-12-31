@@ -156,12 +156,7 @@ export const ChatInput = React.memo(function ChatInput({
     folderLocked = false,
     threadReply = false,
     sendPending = false,
-    activityLabel = null,
-    optimizingPrompt = false,
-}: Omit<ChatInputProps, "webSearch" | "setWebSearch" | "handleFileUpload"> & {
-    activityLabel?: string | null;
-    optimizingPrompt?: boolean;
-}) {
+}: Omit<ChatInputProps, "webSearch" | "setWebSearch" | "handleFileUpload">) {
 
     const settings = useSettings();
     const shapeAuth = useShapeAuth();
@@ -479,7 +474,6 @@ export const ChatInput = React.memo(function ChatInput({
     const workerExtra = multiSelectModels
         ? selectedWorkerModels.filter((id) => id && id !== selectedModel)
         : [];
-    const tightening = optimizingPrompt || activityLabel === "Tightening the prompt";
     const steerQuery = composerSteerQuery(inputValue, talkSurface);
     const [steerPacks, setSteerPacks] = React.useState<PredictorPacks | null>(null);
     const [steerFor, setSteerFor] = React.useState<string | null>(null);
@@ -683,7 +677,6 @@ export const ChatInput = React.memo(function ChatInput({
             setModelQuery={setModelQuery}
             MODELS={MODELS}
             modelInfo={modelInfo}
-            tightening={tightening}
             sendEstimate={sendEstimate}
             modelName={modelName}
             providerOrder={providerOrder}

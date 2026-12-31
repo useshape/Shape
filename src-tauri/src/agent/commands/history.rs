@@ -104,6 +104,30 @@ pub fn load_conversations(proj_path: &str) -> Vec<Conversation> {
     Vec::new()
 }
 
+/// The same chat can be copied into several project files. Keep the newest
+/// copy of each id so a global list does not repeat one conversation.
+pub fn keep_newest_conversations(convs: Vec<Conversation>) -> Vec<Conversation> {
+    let mut newest: std::collections::HashMap<String, Conversation> = std::collections::HashMap::new();
+    for conv in convs {
+        match newest.get(&conv.id) {
+            Some(existing)
+                if existing.timestamp > conv.timestamp
+                    || (existing.timestamp == conv.timestamp
+                        && existing.history.len() >= conv.history.len()) => {}
+            _ => {
+                newest.insert(conv.id.clone(), conv);
+            }
+        }
+    }
+    let mut out: Vec<Conversation> = newest.into_values().collect();
+    out.sort_by(|a, b| {
+        b.timestamp
+            .partial_cmp(&a.timestamp)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+    out
+}
+
 pub fn save_conversations(proj_path: &str, convs: &[Conversation]) {
     save_conversations_inner(proj_path, convs, &[], true);
 }
@@ -875,6 +899,30 @@ mod tests {
         assert_eq!(loaded.len(), 1);
         assert_eq!(loaded[0].history.len(), 1);
         assert_eq!(loaded[0].history[0].content, "hello world");
+    }
+
+    #[test]
+    fn keep_newest_conversations_drops_older_copies() {
+        let older = Conversation {
+            id: "chat-1".into(),
+            title: "Older".into(),
+            history: vec![msg("user", "old")],
+            project_path: "a".into(),
+            timestamp: 1.0,
+            title_locked: false,
+            title_anchor_turns: 1,
+            archived: false,
+            kind: "chat".into(),
+            parent_id: None,
+        };
+        let mut newer = older.clone();
+        newer.title = "Newer".into();
+        newer.timestamp = 2.0;
+        newer.history = vec![msg("user", "old"), msg("assistant", "reply")];
+        let kept = keep_newest_conversations(vec![older, newer]);
+        assert_eq!(kept.len(), 1);
+        assert_eq!(kept[0].title, "Newer");
+        assert_eq!(kept[0].history.len(), 2);
     }
 
     #[test]

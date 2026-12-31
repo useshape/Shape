@@ -664,7 +664,7 @@ export function AiSettingsPanel({
                 </SettingRow>
                 <SettingRow
                     title="Prompt intelligence"
-                    description="Refine and sharpen messages before sending."
+                    description="The agent receives a tighter version of long messages. The chat still shows what you typed."
                 >
                     <SettingSwitch
                         checked={a.promptOptimizeEnabled}

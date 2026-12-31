@@ -1108,7 +1108,4 @@ export const commands = {
         invokeCommand<void>("diagnostics_heartbeat", { telemetryEnabled, sentryDsn }),
     diagnosticsNote: (source: string, message: string) =>
         invokeCommand<void>("diagnostics_note", { source, message }),
-    dictationStart: () => invokeCommand<void>("dictation_start"),
-    dictationStop: () => invokeCommand<void>("dictation_stop"),
-    dictationPush: (wav: number[]) => invokeCommand<void>("dictation_push", { wav }),
 };

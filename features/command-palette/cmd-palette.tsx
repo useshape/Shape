@@ -434,10 +434,17 @@ export function CommandPalette() {
                 }
             }
             for (const child of children.values()) {
-                const section = scope === "current" ? "Subagents" : "Chats";
+                const title = subagentDisplayTitle(child);
+                const childMatches = Boolean(query) && (
+                    matchingThreads.has(child.id)
+                    || fuzzyScore(query, title) > 0
+                    || fuzzyScore(query, child.task || "") > 0
+                );
+                if (scope !== "current" && !childMatches) continue;
+                const section = scope === "current" ? "Subagents" : "Threads";
                 agents.push({
                     id: `agent:${id}:sub:${child.id}`,
-                    label: subagentDisplayTitle(child),
+                    label: title,
                     shortcut: "",
                     section,
                     meta: child.task,

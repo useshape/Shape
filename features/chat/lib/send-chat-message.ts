@@ -2,7 +2,6 @@
 
 import { readAsDataUrl } from "../ui/composer/attachments";
 import { isZipFile, MAX_ZIP_ATTACH_BYTES } from "../ui/composer/files";
-import { listen } from "@tauri-apps/api/event";
 import type React from "react";
 import { commands } from "@/lib/backend";
 import { isMockChatId } from "@/lib/dev/mock-chats";
@@ -13,7 +12,6 @@ import { getCatalogModels, isCatalogModelAllowed } from "@/lib/catalog/store";
 import { captureTelemetry, captureTelemetryError } from "@/lib/telemetry";
 import { isIncognitoChat } from "@/lib/chat/incognito";
 import { messageLengthBucket } from "@/lib/telemetry/sanitize";
-import { shouldOptimizePrompt } from "@/lib/chat/estimate-tokens";
 import { chatMark } from "@/lib/sidebar/chat-lanes";
 import { isPlaceholderView } from "./live-turn-key";
 import { getWorkspaceMode, isTalkWorkspace } from "@/lib/ui/workspace-mode";
@@ -57,7 +55,6 @@ type SendDeps = {
     selectionContextRef: React.MutableRefObject<SelectionSnapshot | null>;
     selectedModelRef: React.MutableRefObject<string>;
     chatTitle: string;
-    setOptimizingPrompt: React.Dispatch<React.SetStateAction<boolean>>;
     reasoningEffort: string;
     refreshMetadata: () => Promise<void>;
 };
@@ -90,7 +87,6 @@ export async function sendChatMessage(
         selectionContextRef,
         selectedModelRef,
         chatTitle,
-        setOptimizingPrompt,
         reasoningEffort,
         refreshMetadata,
     } = deps;
@@ -353,25 +349,7 @@ export async function sendChatMessage(
             const talkName =
                 loop?.name
                 || (isTalkWorkspace(workspace) ? chatTitle : undefined);
-            const tighten = !fromQueue && !systemResume && shouldOptimizePrompt(userMsg, settings.ai.promptOptimizeEnabled);
-            let unlistenStatus: (() => void) | undefined;
-            let sawTighten = false;
-            if (tighten) {
-                unlistenStatus = await listen<{ phase?: string; label?: string; conversationId?: string }>("chat_status", (event) => {
-                    if (!sendConversationId || event.payload?.conversationId !== sendConversationId) return;
-                    if (event.payload?.label === "Tightening the prompt") {
-                        sawTighten = true;
-                        return;
-                    }
-                    if (sawTighten && event.payload?.phase === "model") {
-                        sawTighten = false;
-                        setOptimizingPrompt(false);
-                        clearDraft();
-                    }
-                });
-            }
             if (switchedDuringSend()) {
-                unlistenStatus?.();
                 return false;
             }
             if (directed.directive) armDirective(sendConversationId, directed.directive);
@@ -391,8 +369,7 @@ export async function sendChatMessage(
                 attachment_count: readyFiles.length,
                 attachment_kinds: attachmentKinds,
             });
-            if (tighten) setOptimizingPrompt(true);
-            else clearDraft();
+            clearDraft();
             let sent = false;
             const taskGrant = peekTaskGrant(sendConversationId);
             try {
@@ -453,9 +430,6 @@ export async function sendChatMessage(
             return true;
             } finally {
                 if (sent) clearTaskGrantIfSame(sendConversationId, taskGrant);
-                unlistenStatus?.();
-                setOptimizingPrompt(false);
-                if (sent && tighten) clearDraft();
             }
         } catch (err) {
             console.error("Failed to send message:", err);

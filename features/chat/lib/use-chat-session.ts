@@ -40,7 +40,6 @@ import {
     setIncognitoChat,
 } from "@/lib/chat/incognito";
 import { messageLengthBucket } from "@/lib/telemetry/sanitize";
-import { shouldOptimizePrompt } from "@/lib/chat/estimate-tokens";
 import { chatMark, clearNextChat, ensureDraftForCurrentMode, laneFor, lastLaneChat, sealNextChat } from "@/lib/sidebar/chat-lanes";
 import { isPlaceholderView } from "./live-turn-key";
 import { restoredChatId } from "./restore-chat";
@@ -104,7 +103,6 @@ export function useChatSession() {
     }, []);
     const uploadedFilesRef = React.useRef(uploadedFiles);
     uploadedFilesRef.current = uploadedFiles;
-    const [optimizingDraft, setOptimizingDraft] = React.useState<string | null>(null);
     const [historyLoading, setHistoryLoading] = React.useState(false);
     const [historyFailed, setHistoryFailed] = React.useState(false);
     const [projectRuleFiles, setProjectRuleFiles] = React.useState<string[]>([]);
@@ -114,6 +112,7 @@ export function useChatSession() {
         isLoading,
         activityLabel,
         statusText,
+        turnPhase,
         sendError,
         setSendError,
         contextSummarized,
@@ -991,9 +990,6 @@ export function useChatSession() {
             selectionContextRef,
             selectedModelRef,
             chatTitle,
-            setOptimizingPrompt: (next) => {
-                setOptimizingDraft((current) => next ? key : current === key ? null : current);
-            },
             reasoningEffort,
             refreshMetadata,
         });
@@ -1751,7 +1747,6 @@ export function useChatSession() {
         isLoading,
         activityLabel,
         statusText,
-        optimizingPrompt: optimizingDraft === composerDraftKey(conversationId),
         sendError,
         setSendError,
         contextSummarized,

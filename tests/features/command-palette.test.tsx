@@ -10,7 +10,14 @@ const { getConversations, searchProjectFiles, project } = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/backend", () => ({
-    commands: { getConversations, searchProjectFiles, setActiveFile: vi.fn() },
+    commands: {
+        getConversations,
+        searchProjectFiles,
+        setActiveFile: vi.fn(),
+        deleteConversation: vi.fn(),
+        setConversationArchived: vi.fn(),
+        revealPath: vi.fn(),
+    },
     useProjectState: () => project,
 }));
 vi.mock("@/features/chat/lib/chat-stream-store", () => ({
@@ -52,5 +59,40 @@ it("offers slash scopes, keeps recent files, and returns keyboard focus on Escap
         await act(async () => root.unmount());
         host.remove();
         opener.remove();
+    }
+});
+
+it("lists a chat once even when its threads and copies are in history", async () => {
+    const chat = {
+        id: "chat-1",
+        title: "Improve App",
+        history: [],
+        project_path: "C:/repo",
+        timestamp: 20,
+        kind: "chat",
+    };
+    getConversations.mockResolvedValue([
+        chat,
+        { ...chat, timestamp: 10, project_path: "C:/other" },
+        { id: "thread-1", title: "Write CSS", history: [], project_path: "C:/repo", timestamp: 19, kind: "thread", parent_id: "chat-1" },
+        { id: "thread-2", title: "Lint project", history: [], project_path: "C:/repo", timestamp: 18, kind: "thread", parent_id: "chat-1" },
+        { id: "thread-3", title: "Landing CSS", history: [], project_path: "C:/repo", timestamp: 17, kind: "thread", parent_id: "chat-1" },
+    ]);
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    const labels = () => Array.from(document.querySelectorAll('[aria-label]')).map((node) => node.getAttribute("aria-label"));
+
+    try {
+        await act(async () => root.render(<CommandPalette />));
+        await act(async () => window.dispatchEvent(new CustomEvent("shape-command-palette")));
+        await vi.waitFor(() => expect(labels()).toContain("Improve App"));
+        expect(labels().filter((label) => label === "Improve App")).toHaveLength(1);
+        expect(labels()).not.toContain("Write CSS");
+        expect(labels()).not.toContain("Lint project");
+        expect(labels()).not.toContain("Landing CSS");
+    } finally {
+        await act(async () => root.unmount());
+        host.remove();
     }
 });

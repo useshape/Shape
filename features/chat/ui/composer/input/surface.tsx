@@ -67,7 +67,6 @@ import { updateSettingSection, useSettings, type AutoRunModeSetting } from "@/li
 import { ContextUsageButton } from "../usage";
 import { useShapeAuth } from "@/lib/cloud/store";
 import { SearchInput } from "@/components/ui/search";
-import { AgentSnake } from "@/components/ui/agent-snake";
 import { composerSteerQuery, estimateSendCredits, samePredictorPacks, type PredictorPacks } from "@/lib/chat/estimate-tokens";
 import { loadSteerExtras } from "@/lib/chat/steer-preview";
 import { MentionChipIcon, WorkflowChipIcon } from "../../message/context-chip";
@@ -116,7 +115,7 @@ type SurfaceProps = {
 
 export function ComposerSurface(props: SurfaceProps) {
     const { threadReply } = props;
-    const { inputValue, isLoading, uploadedFiles, onInputChange, onSendMessage, onStopMessage, setUploadedFiles, selectedModel, setSelectedModel, selectedWorkerModels, setSelectedWorkerModels, multiSelectModels, reasoningEffort, setReasoningEffort, projectRuleFiles, variant, talkSurface, talkName, talkMark, folderLocked, settings, shapeAuth, catalogState, textareaRef, mentionOverlayRef, composerBoxRef, mentionOpen, setMentionOpen, mentionQuery, setMentionQuery, mentionCaret, setMentionCaret, slashOpen, setSlashOpen, slashQuery, setSlashQuery, handleInputChangeWithMentions, insertMention, insertSlash, setCaret, rememberPrompt, ghostText, ghostBase, onComposerKeyDown, handlePaste, dragOver, handleDrop, handleDragEnter, handleDragLeave, handleDragOver, handleFilteredFileUpload, modelQuery, setModelQuery, MODELS, modelInfo, tightening, sendEstimate, modelName, modelMatches, needsSignIn, acceptString, mediaViewer, setMediaViewer, sendDisabled, openFolder, runMode, setRunMode, sendActive } = props;
+    const { inputValue, isLoading, uploadedFiles, onInputChange, onSendMessage, onStopMessage, setUploadedFiles, selectedModel, setSelectedModel, selectedWorkerModels, setSelectedWorkerModels, multiSelectModels, reasoningEffort, setReasoningEffort, projectRuleFiles, variant, talkSurface, talkName, talkMark, folderLocked, settings, shapeAuth, catalogState, textareaRef, mentionOverlayRef, composerBoxRef, mentionOpen, setMentionOpen, mentionQuery, setMentionQuery, mentionCaret, setMentionCaret, slashOpen, setSlashOpen, slashQuery, setSlashQuery, handleInputChangeWithMentions, insertMention, insertSlash, setCaret, rememberPrompt, ghostText, ghostBase, onComposerKeyDown, handlePaste, dragOver, handleDrop, handleDragEnter, handleDragLeave, handleDragOver, handleFilteredFileUpload, modelQuery, setModelQuery, MODELS, modelInfo, sendEstimate, modelName, modelMatches, needsSignIn, acceptString, mediaViewer, setMediaViewer, sendDisabled, openFolder, runMode, setRunMode, sendActive } = props;
     return (
         <div
             className={cn(
@@ -198,7 +197,7 @@ export function ComposerSurface(props: SurfaceProps) {
                             aria-hidden
                             className={cn(
                                 "pointer-events-none absolute inset-0 z-0 overflow-hidden pl-3 text-sm font-normal leading-6 whitespace-pre-wrap break-words",
-                                tightening ? "agent-progress-loading-text" : "text-text-primary",
+                                "text-text-primary",
                             )}
                         >
                             {(() => {
@@ -297,7 +296,7 @@ export function ComposerSurface(props: SurfaceProps) {
                                         syncComposerOverlayScroll(e.currentTarget, mentionOverlayRef.current);
                                     }}
                                     placeholder=""
-                                    readOnly={folderLocked || tightening}
+                                    readOnly={folderLocked}
                                     aria-label={
                                         folderLocked
                                             ? "Open a folder to start coding"
@@ -307,7 +306,7 @@ export function ComposerSurface(props: SurfaceProps) {
                                     }
                                     rows={2}
                                     className="no-scrollbar relative z-[1] box-border block w-full resize-none overflow-x-hidden border-0 bg-transparent p-0 pl-3 text-sm font-normal leading-6 text-transparent outline-none selection:bg-accent/30 whitespace-pre-wrap break-words"
-                                    style={{ caretColor: tightening ? "transparent" : "var(--text-primary)" }}
+                                    style={{ caretColor: "var(--text-primary)" }}
                                 />
                             </ContextMenuTrigger>
                             <ContextMenuContent onCloseAutoFocus={(e) => e.preventDefault()}>
@@ -615,24 +614,20 @@ export function ComposerSurface(props: SurfaceProps) {
                                     onSendMessage();
                                 }
                             }}
-                            disabled={sendDisabled || tightening}
+                            disabled={sendDisabled}
                             className={cn(
                                 "flex size-8 shrink-0 items-center justify-center rounded-full text-white transition-all disabled:opacity-40",
                                 sendActive ? "bg-accent hover:opacity-90" : "bg-panel-hover text-text-muted",
                             )}
                             aria-label={
-                                tightening
-                                    ? "Tightening the prompt"
-                                    : isLoading && inputValue.trim()
+                                isLoading && inputValue.trim()
                                     ? "Queue message"
                                     : isLoading
                                       ? "Stop"
                                       : "Send"
                             }
                         >
-                            {tightening ? (
-                                <AgentSnake />
-                            ) : isLoading && !inputValue.trim() ? (
+                            {isLoading && !inputValue.trim() ? (
                                 <span role="status" aria-label="Generating" className="imsg-typing imsg-typing-sm text-text-primary">
                                     <span />
                                     <span />

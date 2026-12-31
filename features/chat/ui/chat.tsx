@@ -555,8 +555,6 @@ export default function Chat({
             talkSurface={talk}
             talkName={talkName}
             talkMark={talkMark}
-            activityLabel={session.activityLabel}
-            optimizingPrompt={!viewingThread && session.optimizingPrompt}
             reasoningEffort={session.reasoningEffort}
             setReasoningEffort={session.setReasoningEffort}
             modelEfforts={session.modelEfforts}

@@ -123,7 +123,6 @@ pub fn run() {
 
             #[cfg(windows)]
             crate::core::windows_notifications::init();
-            crate::core::mic::allow_microphone(app.handle());
             crate::core::webview_recovery::install(app.handle());
             crate::core::diagnostics::install(app.handle().clone());
             crate::browser::surface::install(app.handle());
@@ -407,9 +406,6 @@ pub fn run() {
             browser::surface::browser_surface_devtools,
             browser::surface::browser_surface_scheme,
             browser::surface::browser_surface_pick,
-            core::mic::dictation_start,
-            core::mic::dictation_stop,
-            core::mic::dictation_push,
             agent::commands::conversation::get_chat_title,
             agent::commands::conversation::get_current_conversation_id,
             agent::commands::conversation::get_conversations,

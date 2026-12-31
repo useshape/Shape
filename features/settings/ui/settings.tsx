@@ -20,8 +20,7 @@ import { notify } from "@/features/notifications";
 import { Tooltip } from "@/components/ui/tooltip";
 import { useDialogFocusReturn, useOverlayRoot } from "@/lib/ui/overlay-root";
 import { SHAPE_PACKAGE_VERSION, resolveShapeClientVersion } from "@/lib/app/client-version";
-import { appRoute } from "@/lib/window/app-route";
-import { listen, WebviewWindow } from "@/lib/tauri/client-api";
+import { listen } from "@/lib/tauri/client-api";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { SearchInput } from "@/components/ui/search";
@@ -500,7 +499,7 @@ function UpdatesSettings({ settings }: { settings: ShapeSettings }) {
                             : status.kind === "available"
                               ? "Update"
                               : status.kind === "checking" || downloading
-                                ? "Checking…"
+                                ? "Checkingâ€¦"
                                 : "Update"}
                     </Button>
                 </SettingRow>
@@ -803,7 +802,7 @@ function FeedbackSection() {
                                     disabled={sending}
                                     onChange={(e) => setLinkedId(e.target.value)}
                                 >
-                                    <option value="">None — do not attach a chat</option>
+                                    <option value="">None â€” do not attach a chat</option>
                                     {chats.map((c) => (
                                         <option key={c.id} value={c.id}>{c.title}</option>
                                     ))}
@@ -831,7 +830,7 @@ function FeedbackSection() {
                                     disabled={!message.trim() || sending}
                                     onClick={() => void send()}
                                 >
-                                    {sending ? "Sending…" : "Send report"}
+                                    {sending ? "Sendingâ€¦" : "Send report"}
                                 </Button>
                             </AlertDialogFooter>
                         </>
@@ -895,7 +894,7 @@ function PythonSettings({ settings }: { settings: ShapeSettings }) {
                             })();
                         }}
                     >
-                        Browse…
+                        Browseâ€¦
                     </Button>
                 </div>
             </SettingRow>
