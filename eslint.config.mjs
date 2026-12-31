@@ -13,6 +13,14 @@ const eslintConfig = defineConfig([
     "build/**",
     "next-env.d.ts",
     "src-tauri/target/**",
+    "src-tauri/target-validate/**",
+    "validation/runs/**",
+    "validation/scratch/**",
+    "validation/frontier-harness/tasks/**/environment/**",
+    "validation/frontier-harness/runs/**",
+    "public/preview/bundle.js",
+    "public/preview/tailwind-browser.js",
+    "src-tauri/runtime/**",
   ]),
 ]);
 

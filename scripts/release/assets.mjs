@@ -13,6 +13,7 @@ import {
     copyFileSync,
     existsSync,
     mkdirSync,
+    readFileSync,
     readdirSync,
     rmSync,
     statSync,
@@ -21,6 +22,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+const { productName, version } = JSON.parse(readFileSync(join(root, "src-tauri", "tauri.conf.json"), "utf8"));
 
 const ARCH_TARGETS = {
     windows: {
@@ -63,7 +65,7 @@ function releaseDirFor(os, arch) {
 function findNsisSetup(releaseDir) {
     const nsisDir = join(releaseDir, "bundle", "nsis");
     if (!existsSync(nsisDir)) return null;
-    const setups = readdirSync(nsisDir).filter((f) => f.endsWith("-setup.exe"));
+    const setups = readdirSync(nsisDir).filter((f) => f.startsWith(`${productName}_${version}_`) && f.endsWith("-setup.exe"));
     if (setups.length === 0) return null;
     return join(nsisDir, setups[0]);
 }
@@ -81,7 +83,7 @@ function findReleaseExe(releaseDir) {
 function findDmg(releaseDir) {
     const dmgDir = join(releaseDir, "bundle", "dmg");
     if (!existsSync(dmgDir)) return null;
-    const dmgs = readdirSync(dmgDir).filter((f) => f.endsWith(".dmg") && !f.endsWith(".sig"));
+    const dmgs = readdirSync(dmgDir).filter((f) => f.startsWith(`${productName}_${version}_`) && f.endsWith(".dmg"));
     if (dmgs.length === 0) return null;
     return join(dmgDir, dmgs[0]);
 }
@@ -89,9 +91,7 @@ function findDmg(releaseDir) {
 function findAppTarGz(releaseDir) {
     const macosDir = join(releaseDir, "bundle", "macos");
     if (!existsSync(macosDir)) return null;
-    const tars = readdirSync(macosDir).filter(
-        (f) => f.endsWith(".app.tar.gz") && !f.endsWith(".sig"),
-    );
+    const tars = readdirSync(macosDir).filter((f) => f === `${productName}.app.tar.gz`);
     if (tars.length === 0) return null;
     return join(macosDir, tars[0]);
 }
