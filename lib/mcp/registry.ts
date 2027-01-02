@@ -16,6 +16,7 @@ function asStored(server: StoredMcp): StoredMcp {
         command: server.command,
         args: server.args,
         env: server.env,
+        headers: server.headers,
         url: server.url,
         auth: server.auth,
         enabled: server.enabled,
@@ -61,13 +62,13 @@ export async function syncActiveMcpServers(): Promise<McpStatusEntry[]> {
     return commands.syncMcpServers(await withSkillHints(servers));
 }
 
-export async function addUiMcpServer(server: StoredMcp): Promise<void> {
-    const existing = await listMcpServers();
-    if (existing.some((item) => item.id === server.id)) {
-        throw new Error(`“${server.id}” is already added.`);
+export async function addUiMcpServers(servers: StoredMcp[]): Promise<void> {
+    const ids = new Set((await listMcpServers()).map(server => server.id));
+    for (const server of servers) {
+        if (ids.has(server.id)) throw new Error(`“${server.id}” is already added. Choose a different name.`);
+        ids.add(server.id);
     }
-    saveUiMcpServers([...uiMcpServers(), asStored(server)]);
-    await syncActiveMcpServers();
+    saveUiMcpServers([...uiMcpServers(), ...servers]);
 }
 
 export async function removeUiMcpServer(id: string): Promise<void> {
@@ -77,7 +78,6 @@ export async function removeUiMcpServer(id: string): Promise<void> {
     } catch {
         /* no token stored */
     }
-    await syncActiveMcpServers();
 }
 
 export function updateUiMcpServer(id: string, patch: Partial<StoredMcp>): void {

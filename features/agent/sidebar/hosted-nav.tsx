@@ -27,17 +27,8 @@ export function HostedSidebarBack({
     });
 
     useEffect(() => {
-        const find = () => {
-            const el = document.getElementById(AGENT_SIDEBAR_BACK_SLOT);
-            setSlot(el && el.isConnected ? el : null);
-        };
-        find();
-        const timer = window.setInterval(find, 80);
-        const stop = window.setTimeout(() => window.clearInterval(timer), 2000);
-        return () => {
-            window.clearInterval(timer);
-            window.clearTimeout(stop);
-        };
+        const el = document.getElementById(AGENT_SIDEBAR_BACK_SLOT);
+        setSlot(el?.isConnected ? el : null);
     }, [collapsed]);
 
     const Glyph = closeIcon ? Close : ArrowLeft;
@@ -49,9 +40,10 @@ export function HostedSidebarBack({
                     type="button"
                     onClick={onBack}
                     aria-label={label}
-                    className="flex size-7 items-center justify-center rounded-md text-text-muted hover:bg-panel-hover hover:text-text-primary"
+                    className="flex h-7 items-center justify-center gap-2 rounded-md px-1.5 text-sm text-text-muted hover:bg-panel-hover hover:text-text-primary"
                 >
                     <Glyph size={16} />
+                    {!closeIcon ? label : null}
                 </button>
             </Tooltip>,
             slot,

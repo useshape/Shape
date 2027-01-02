@@ -23,7 +23,7 @@ it("opens a real thread from assistant markdown and preserves its completed stat
     const button = host.querySelector("button")!;
     expect(button.textContent).toContain("the routing helper");
     expect(button.className).toContain("text-info");
-    expect(button.querySelector(".agent-snake")?.getAttribute("data-activity")).toBe("idle");
+    expect(button.querySelector(".agent-status-mark")?.getAttribute("data-activity")).toBe("idle");
     button.click();
     expect(getActiveSubagent(conversationId)?.id).toBe(id);
     expect(getActiveSubagent("another-chat")).toBeNull();

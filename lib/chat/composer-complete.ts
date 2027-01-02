@@ -122,7 +122,31 @@ const MISSPELL: Record<string, string> = {
     comming: "coming",
     sucess: "success",
     sucessful: "successful",
+    dont: "don't",
+    doesnt: "doesn't",
+    didnt: "didn't",
+    cant: "can't",
+    wouldnt: "wouldn't",
+    couldnt: "couldn't",
+    shouldnt: "shouldn't",
 };
+
+/** Conservative local corrections. Preserve code spans, URLs and file-like tokens. */
+export function correctComposerText(input: string, suggest?: (word: string) => string | null): { text: string; changes: string[] } {
+    const changes: string[] = [];
+    const text = input.replace(/```[\s\S]*?(?:```|$)|`[^`]*(?:`|$)|https?:\/\/\S+|\S+/g, (token) => {
+        if (/^(?:`|https?:\/\/|[-@$#<])/i.test(token) || /[/\\_=]/.test(token) || /[A-Za-z]\.[A-Za-z]/.test(token)) return token;
+        return token.replace(/[A-Za-z]+/g, (word, offset: number) => {
+            if ((offset > 0 && /\w/.test(token[offset - 1])) || /\w/.test(token[offset + word.length] ?? "")) return word;
+            const replacement = MISSPELL[word.toLowerCase()] ?? (word === word.toLowerCase() && word.length >= 5 ? suggest?.(word) : null);
+            if (!replacement) return word;
+            const corrected = matchCase(word, replacement);
+            changes.push(`${word} → ${corrected}`);
+            return corrected;
+        });
+    });
+    return { text, changes };
+}
 
 const DICTIONARY = [
     "restaurant", "message", "response", "generated", "function", "return", "length", "width",
@@ -135,6 +159,7 @@ const DICTIONARY = [
 const WORD_SET = new Set(DICTIONARY.split(" "));
 
 function matchCase(typed: string, word: string): string {
+    if (typed.length > 1 && typed === typed.toUpperCase()) return word.toUpperCase();
     if (typed[0] && typed[0] === typed[0].toUpperCase()) return word[0]!.toUpperCase() + word.slice(1);
     return word;
 }

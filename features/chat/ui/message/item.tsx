@@ -12,6 +12,7 @@ import {
     DropdownMenu,
     DropdownMenuContent,
     DropdownMenuItem,
+    DropdownMenuLabel,
     DropdownMenuSeparator,
     DropdownMenuShortcut,
     DropdownMenuTrigger,
@@ -36,6 +37,7 @@ import { parseShapeContinueAction } from "@/lib/chat/continue-action";
 import { mentionRanges, mentionDisplayLabel } from "@/lib/chat/mentions";
 import { slashCommandRanges } from "@/lib/chat/workflows";
 import { useSettings } from "@/lib/settings";
+import { useTranslation } from "@/lib/i18n/use-translation";
 import { openProjectFile } from "@/lib/window/open-project-file";
 import { Button } from "@/components/ui/button";
 import { UserMessageCard } from "./bubble";
@@ -341,6 +343,7 @@ function ChatMessageItemInner({
     talkName = "Shape",
     conversationId,
 }: ChatMessageItemProps) {
+    const t = useTranslation();
     const talk = surface === "talk";
     const [expanded, setExpanded] = React.useState(false);
     const [reportOpen, setReportOpen] = React.useState(false);
@@ -448,14 +451,6 @@ function ChatMessageItemInner({
                 onKeyDown={handleKeyDown}
             >
                 <div className="group flex w-full min-w-0 items-end justify-end gap-1">
-                    <div className="flex shrink-0 items-center gap-0.5 select-none opacity-0 transition-opacity group-hover:opacity-100">
-                            <MessageSentTime timestamp={timestamp} />
-                            <Tooltip content="Restore to this checkpoint" side="top">
-                                <Button variant="ghost" size="icon" onClick={() => onRestore?.(index)}>
-                                    <Icon icon={Shuffle} className="icon-md" />
-                                </Button>
-                            </Tooltip>
-                    </div>
                     <div className="flex w-fit max-w-[min(100%,32rem)] min-w-0 flex-col items-end gap-1.5">
                         {userParts.attachments.some((att) => att.kind === "image" && att.dataUrl) ? (
                             <PhotoStack
@@ -494,28 +489,47 @@ function ChatMessageItemInner({
                             }
                             return <MessageAttachmentPill key={i} name={att.name} />;
                         })}
+                        <div className="flex items-center gap-0.5 select-none opacity-0 transition-opacity group-hover/msg:opacity-100 group-focus-within/msg:opacity-100">
+                            <MessageSentTime timestamp={timestamp} />
+                            {index >= 0 && onRestore ? <Tooltip content={t("Restore to this checkpoint")} side="top">
+                                <Button variant="ghost" size="icon" aria-label={t("Restore to this checkpoint")} onClick={() => onRestore(index)}>
+                                    <Icon icon={Shuffle} className="icon-md" />
+                                </Button>
+                            </Tooltip> : null}
+                            <DropdownMenu>
+                                <DropdownMenuTrigger asChild><Button variant="ghost" size="icon" aria-label={t("Prompt details")}><Icon icon={MoreHorizontal} /></Button></DropdownMenuTrigger>
+                                <DropdownMenuContent align="end" className="min-w-48">
+                                    <DropdownMenuLabel>{t("Prompt details")}</DropdownMenuLabel>
+                                    {Number.isFinite(timestamp) && timestamp > 0 ? <DropdownMenuItem onSelect={(event) => event.preventDefault()}>Sent {formatSentExact(timestamp)}</DropdownMenuItem> : null}
+                                    <DropdownMenuItem onSelect={(event) => event.preventDefault()}>{displayText.length.toLocaleString()} characters</DropdownMenuItem>
+                                    <DropdownMenuItem onSelect={(event) => event.preventDefault()}>{userParts.attachments.length} attachments</DropdownMenuItem>
+                                    <DropdownMenuSeparator />
+                                    <DropdownMenuItem onSelect={handleCopy}>{t("Copy prompt")}</DropdownMenuItem>
+                                </DropdownMenuContent>
+                            </DropdownMenu>
+                        </div>
                     </div>
                 </div>
             </div>
             </ContextMenuTrigger>
             <ContextMenuContent>
                 <ContextMenuItem onClick={handleCopy}>
-                    Copy
+                    {t("Copy")}
                     <ContextMenuShortcut>Ctrl+C</ContextMenuShortcut>
                 </ContextMenuItem>
                 {typeof index === "number" && index >= 0 && onRestore ? (
                     <ContextMenuItem onClick={() => onRestore(index)}>
-                        Restore checkpoint
+                        {t("Restore checkpoint")}
                     </ContextMenuItem>
                 ) : null}
                 {typeof index === "number" && index >= 0 && onFork ? (
                     <ContextMenuItem onClick={() => onFork(index)}>
-                        Branch chat from here
+                        {t("Branch chat from here")}
                     </ContextMenuItem>
                 ) : null}
                 <ContextMenuSeparator />
                 <ContextMenuItem onClick={handleSelectAll}>
-                    Select All
+                    {t("Select All")}
                     <ContextMenuShortcut>Ctrl+A</ContextMenuShortcut>
                 </ContextMenuItem>
             </ContextMenuContent>
@@ -577,6 +591,7 @@ function ChatMessageItemInner({
                             <div className="flex min-w-0 flex-1 flex-col items-start gap-1.5">
                                 {showTypingOnly || (isGenerating && !talkProseVisible(renderContent)) ? (
                                     <AgentStatus
+                                        conversationId={conversationId}
                                         label={activityLabel}
                                         statusText={statusText}
                                         showTimer
@@ -621,6 +636,7 @@ function ChatMessageItemInner({
                         </div>
                     ) : showTypingOnly ? (
                         <GeneratingIndicator
+                            conversationId={conversationId}
                             label={activityLabel || "Thinking"}
                             statusText={statusText}
                             showTimer

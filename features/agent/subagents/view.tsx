@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { listen } from "@tauri-apps/api/event";
 import { commands, type ChatMessage } from "@/lib/backend";
 import { groupChatMessages } from "@/features/chat/lib/chat-session-utils";
 import { ChatMessageList } from "@/features/chat/ui/message/list";
@@ -13,6 +14,8 @@ import {
 export function SubagentChatView({ card }: { card: SubagentCard }) {
     const endRef = useRef<HTMLDivElement>(null);
     const [history, setHistory] = useState<ChatMessage[] | null>(null);
+    const [liveActivity, setLiveActivity] = useState<string | null>(null);
+    const historyRequest = useRef(0);
 
     useEffect(() => {
         if (!card?.id) {
@@ -20,10 +23,11 @@ export function SubagentChatView({ card }: { card: SubagentCard }) {
             return;
         }
         let cancelled = false;
+        const request = ++historyRequest.current;
         void commands.getConversation(card.id).then((conv) => {
-            if (!cancelled) setHistory(conv.history ?? []);
+            if (!cancelled && request === historyRequest.current) setHistory(conv.history ?? []);
         }).catch(() => {
-            if (!cancelled) setHistory(null);
+            if (!cancelled && request === historyRequest.current) setHistory(null);
         });
         return () => {
             cancelled = true;
@@ -31,11 +35,42 @@ export function SubagentChatView({ card }: { card: SubagentCard }) {
     }, [card?.id, card?.status, card?.updatedAt]);
 
     useEffect(() => {
+        const id = card.id;
+        let disposed = false;
+        let timer: ReturnType<typeof setTimeout> | null = null;
+        const unlisten: Array<() => void> = [];
+        setLiveActivity(null);
+        const refresh = () => {
+            if (timer) return;
+            timer = setTimeout(() => {
+                timer = null;
+                const request = ++historyRequest.current;
+                void commands.getConversation(id).then((conv) => {
+                    if (!disposed && request === historyRequest.current) setHistory(conv.history ?? []);
+                }).catch(() => undefined);
+            }, 250);
+        };
+        for (const event of ["chat_started", "chat_token", "chat_status", "chat_complete"]) {
+            void listen<{ conversationId?: string; label?: string; statusText?: string }>(event, ({ payload }) => {
+                if (payload?.conversationId !== id) return;
+                if (event === "chat_status") setLiveActivity(payload.statusText?.trim() || payload.label?.trim() || null);
+                refresh();
+            }).then((off) => { if (disposed) off(); else unlisten.push(off); }).catch(() => undefined);
+        }
+        return () => {
+            disposed = true;
+            if (timer) clearTimeout(timer);
+            for (const off of unlisten) off();
+        };
+    }, [card.id]);
+
+    useEffect(() => {
         const onRefresh = (event: Event) => {
             const id = (event as CustomEvent<{ id?: string }>).detail?.id;
             if (!id || id !== card?.id) return;
+            const request = ++historyRequest.current;
             void commands.getConversation(id).then((conv) => {
-                setHistory(conv.history ?? []);
+                if (request === historyRequest.current) setHistory(conv.history ?? []);
             }).catch(() => undefined);
         };
         window.addEventListener("shape-thread-refresh", onRefresh);
@@ -63,7 +98,7 @@ export function SubagentChatView({ card }: { card: SubagentCard }) {
                 messageGroups={groups}
                 messages={messages}
                 isLoading={card.status === "running" || card.status === "pending"}
-                activityLabel={card.status === "running" ? card.activity : null}
+                activityLabel={card.status === "running" ? liveActivity || card.activity : null}
                 messagesEndRef={endRef}
                 onRedo={() => {}}
                 onRestore={() => {}}
@@ -79,14 +114,14 @@ export function SubagentChatView({ card }: { card: SubagentCard }) {
 
     return (
         <div className="mx-auto flex min-h-full w-full min-w-0 max-w-4xl flex-col gap-3 pb-16 pt-8">
-            {live && !workflow ? <GeneratingIndicator label={card.activity || "Working"} /> : null}
+            {live && !workflow ? <GeneratingIndicator label={liveActivity || card.activity || "Working"} /> : null}
             {workflow ? (
                 <div className="min-w-0 chat-text text-text-primary">
                     <MessageRenderer
                         content={workflow}
                         isGenerating={live}
                         skipSubagentSync
-                        activityLabel={live ? card.activity : undefined}
+                        activityLabel={live ? liveActivity || card.activity : undefined}
                     />
                 </div>
             ) : null}

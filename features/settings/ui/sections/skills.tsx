@@ -32,6 +32,25 @@ import {
 } from "@/components/ui/dropdown";
 import { cn } from "@/lib/utils";
 
+export function SkillFileInput({ inputRef }: { inputRef: React.Ref<HTMLInputElement> }) {
+    return (
+        <input
+            ref={inputRef}
+            type="file"
+            accept=".md,.markdown,.mdc,text/markdown"
+            className="hidden"
+            onChange={(event) => {
+                const file = event.target.files?.[0];
+                event.target.value = "";
+                if (!file) return;
+                void file.text().then((body) => {
+                    if (body.trim()) addSkill(file.name, body);
+                });
+            }}
+        />
+    );
+}
+
 /** Where a row came from, e.g. `.claude/skills` or `~/.claude/skills`. */
 function sourceLabel(item: DiscoveredSkill): string {
     const scope = item.scope === "project" ? "project" : item.scope === "user" ? "personal" : "folder";
@@ -50,7 +69,7 @@ function rowDescription(item: DiscoveredSkill): string {
  * Settings → Skills. Lists the saved skills, the skill folders Shape scans, and
  * every skill file found in them (project, personal, and picked folders).
  */
-export function SkillsSettings() {
+export function SkillsSettings({ query = "" }: { query?: string }) {
     const { project_path: projectPath } = useProjectState();
     const [skills, setSkills] = useState<Skill[]>(() => listSkills());
     const [folders, setFolders] = useState<string[]>(() => listCustomSkillFolders());
@@ -79,6 +98,9 @@ export function SkillsSettings() {
     // scan finishes or the project changes, which is exactly when the stored
     // dismissals can have changed.
     const dismissedCount = countDismissedFiles(projectPath ?? "");
+    const matches = (value: string) => value.toLowerCase().includes(query.trim().toLowerCase());
+    const shownSkills = skills.filter(skill => matches(skill.name + " " + skill.id));
+    const shownRows = rows.filter(row => matches(row.name + " " + rowDescription(row)));
 
     async function pickFolder() {
         const { open } = await import("@tauri-apps/plugin-dialog");
@@ -97,23 +119,9 @@ export function SkillsSettings() {
             title=""
             description=""
         >
-            <input
-                ref={inputRef}
-                type="file"
-                accept=".md,.markdown,.mdc,text/markdown"
-                className="hidden"
-                onChange={(event) => {
-                    const file = event.target.files?.[0];
-                    event.target.value = "";
-                    if (!file) return;
-                    void file.text().then((body) => {
-                        if (!body.trim()) return;
-                        addSkill(file.name, body);
-                    });
-                }}
-            />
-            <SettingCard>
-                {skills.length > 0 && skills.map((skill) => (
+            <SkillFileInput inputRef={inputRef} />
+            <SettingCard className="rounded-none border-0 bg-transparent [&>div]:px-0 [&>button]:px-0 [overflow-wrap:anywhere]">
+                {shownSkills.map((skill) => (
                     <SettingRow
                         key={skill.id}
                         icon={File}
@@ -134,7 +142,7 @@ export function SkillsSettings() {
                         </DropdownMenu>
                     </SettingRow>
                 ))}
-                {folders.map((folder) => (
+                {folders.filter(matches).map((folder) => (
                     <SettingRow
                         key={folder}
                         icon={Folder}
@@ -153,7 +161,7 @@ export function SkillsSettings() {
                     </SettingRow>
                 ))}
                 <div className="flex items-center gap-2 px-3.5 py-2 text-sm font-normal text-text-muted">
-                    <span>Auto</span>
+                    <span>Automatically discovered</span>
                     <Button
                         variant="ghost"
                         size="icon"
@@ -162,21 +170,22 @@ export function SkillsSettings() {
                         disabled={busy}
                         onClick={() => void refreshSkillIndex()}
                     >
-                        <Icon icon={Reload} className={cn(busy && "animate-spin")} />
+                        <Icon icon={Reload} className={cn(busy && "motion-safe:animate-spin")} />
                     </Button>
                 </div>
                 {error && !busy ? (
                     <div className="px-3.5 py-2 text-md text-text-muted">{error}</div>
                 ) : null}
-                {rows.length === 0 && !error ? (
+                {shownRows.length === 0 && !error ? (
                     <div className="px-3.5 py-2 text-md text-text-muted">
                         {busy
                             ? "Scanning for skill files…"
+                            : query ? "No matching discoveries."
                             : projectPath
                               ? "No new skill files found."
                               : "Open a folder to discover project skills — personal folders are scanned anyway."}
                     </div>
-                ) : rows.map((d) => (
+                ) : shownRows.map((d) => (
                     <SettingRow
                         key={d.relPath}
                         icon={File}

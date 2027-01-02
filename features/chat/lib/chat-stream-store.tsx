@@ -5,7 +5,7 @@ import { listen } from "@tauri-apps/api/event";
 import { commands, useProjectState } from "@/lib/backend";
 import type { ChatMessage } from "@/lib/backend/types";
 import { ChatSnapshots } from "./snapshots";
-import { setChatGenerating } from "./generating-chats";
+import { setChatActivity, setChatGenerating } from "./generating-chats";
 import { NEW_CHAT_TAB_ID } from "../ui/shell/tabs";
 import { upsertTaggedBlockInContent } from "./upsert-stream-blocks";
 import { isPlaceholderView, isThreadConversationId, resolveLiveTurnKey, shouldClaimPending, streamVisibleToView } from "./live-turn-key";
@@ -280,6 +280,7 @@ export function ChatStreamProvider({ children }: { children: React.ReactNode }) 
     const liveTurnsRef = React.useRef<Map<string, LiveTurn>>(new Map());
     const messagesRef = React.useRef<ChatMessage[]>(messages);
     const turnIdRef = React.useRef<string | null>(null);
+    const stoppedTurnIdsRef = React.useRef(new Set<string>());
     const ignoredIdsRef = React.useRef<Set<string>>(new Set());
     const PENDING_KEY = "__pending__";
     const projectPath = useProjectState().project_path ?? "";
@@ -290,7 +291,10 @@ export function ChatStreamProvider({ children }: { children: React.ReactNode }) 
         projectEpoch.current = projectPath;
         // The first paint often has no folder yet. That is not a project change.
         if (!previous || !projectPath) return;
-        for (const id of liveTurnsRef.current.keys()) ignoredIdsRef.current.add(id);
+        for (const id of liveTurnsRef.current.keys()) {
+            ignoredIdsRef.current.add(id);
+            setChatGenerating(id, false);
+        }
         liveTurnsRef.current.clear();
         snapshotsRef.current.clear();
         replaceLiveSessionIds([]);
@@ -422,6 +426,7 @@ export function ChatStreamProvider({ children }: { children: React.ReactNode }) 
                     originView: existing?.originView ?? liveId,
                 });
                 setChatGenerating(liveId, true);
+                setChatActivity(liveId, existing?.activityLabel ?? (reported ? gen.activityLabel : null), existing?.statusText);
             }
 
             const shown = liveForView();
@@ -472,6 +477,11 @@ export function ChatStreamProvider({ children }: { children: React.ReactNode }) 
 
     const stopLiveTurn = React.useCallback(() => {
         const id = viewingIdRef.current;
+        const stoppedId = (id ? liveTurnsRef.current.get(id)?.turnId : null) ?? turnIdRef.current;
+        if (stoppedId) {
+            stoppedTurnIdsRef.current.add(stoppedId);
+            if (stoppedTurnIdsRef.current.size > 128) stoppedTurnIdsRef.current.delete(stoppedTurnIdsRef.current.values().next().value!);
+        }
         if (id) {
             ignoredIdsRef.current.add(id);
             liveTurnsRef.current.delete(id);
@@ -485,7 +495,12 @@ export function ChatStreamProvider({ children }: { children: React.ReactNode }) 
         setStatusText(null);
         setTurnPhase("cancelled");
         setTurnId(null);
-        setMessages((prev) => markLastAssistantStopped(prev));
+        setMessages((prev) => {
+            const stopped = markLastAssistantStopped(prev);
+            messagesRef.current = stopped;
+            if (id && !isPlaceholderView(id)) snapshotsRef.current.set(id, stopped);
+            return stopped;
+        });
     }, [publishLive]);
 
     const appendUserOptimistic = React.useCallback((userMsg: string) => {
@@ -495,8 +510,8 @@ export function ChatStreamProvider({ children }: { children: React.ReactNode }) 
         const key = unbound ? PENDING_KEY : id || PENDING_KEY;
         const onScreen = !unbound && displayedForRef.current === id ? messagesRef.current : null;
         const base = liveTurnsRef.current.get(key)?.messages
-            ?? (id && !unbound ? snapshotsRef.current.get(id) : undefined)
             ?? onScreen
+            ?? (id && !unbound ? snapshotsRef.current.get(id) : undefined)
             ?? [];
         const next = [
             ...base,
@@ -633,6 +648,7 @@ export function ChatStreamProvider({ children }: { children: React.ReactNode }) 
             const live = liveTurnsRef.current.get(key);
             if (!live) return;
             update(live);
+            setChatActivity(live.conversationId ?? key, live.activityLabel, live.statusText);
             const shown = streamVisibleToView(
                 viewingIdRef.current,
                 live.conversationId,
@@ -659,6 +675,7 @@ export function ChatStreamProvider({ children }: { children: React.ReactNode }) 
                 usedAuto?: boolean;
             }>("chat_started", (event) => {
                 const tid = event.payload?.turnId ?? null;
+                if (tid && stoppedTurnIdsRef.current.has(tid)) return;
                 const convId = event.payload?.conversationId ?? null;
                 if (isForeignConversation(convId)) return;
                 const startedModel = event.payload?.model;
@@ -746,7 +763,7 @@ export function ChatStreamProvider({ children }: { children: React.ReactNode }) 
                     if (!chunk) return;
                     const meta = typeof raw === "string" ? undefined : raw;
                     if (isForeignConversation(meta?.conversationId)) return;
-                    if (meta?.turnId && finishedTurns.has(meta.turnId)) return;
+                    if (meta?.turnId && (finishedTurns.has(meta.turnId) || stoppedTurnIdsRef.current.has(meta.turnId))) return;
                     const convId = meta?.conversationId ?? null;
                     if (!convId) {
                         patchLive(null, (live) => {
@@ -825,6 +842,7 @@ export function ChatStreamProvider({ children }: { children: React.ReactNode }) 
                 const completedKey = conversationId || resolveLiveKey(null);
                 if (!completedKey) return;
                 const completedTurn = liveTurnsRef.current.get(completedKey);
+                if (turnId && stoppedTurnIdsRef.current.has(turnId)) return;
                 if (turnId && completedTurn?.turnId && turnId !== completedTurn.turnId) return;
                 const viewing = viewingIdRef.current;
                 const shown = completedKey === PENDING_KEY
@@ -1079,18 +1097,20 @@ export function ChatStreamProvider({ children }: { children: React.ReactNode }) 
                     nextLabel = label?.trim() || "Waiting for approval";
                 } else if (phase === "model") {
                     nextPhase = "thinking";
-                    nextLabel = label?.trim() || null;
+                    nextLabel = label?.trim() || "Thinking";
                 } else if (phase === "tool") {
                     nextPhase = phaseFromTool(tool);
                     nextLabel = labelForPhase(nextPhase, label) || toolActivityLabel(tool);
                 } else if (label?.trim()) {
                     nextLabel = label.trim();
                 }
-                if (!nextPhase && !nextLabel) return;
+                if (!nextPhase && !nextLabel && nextStatusText === undefined) return;
                 patchLive(conversationId, (live) => {
                     if (nextPhase) live.turnPhase = nextPhase;
                     if (nextLabel) live.activityLabel = nextLabel;
-                    if (typeof nextStatusText === "string") {
+                    if (nextLabel === "Waiting for subagents" || nextStatusText === null) {
+                        live.statusText = null;
+                    } else if (typeof nextStatusText === "string") {
                         const trimmed = nextStatusText.trim();
                         live.statusText = trimmed || null;
                         if (trimmed) live.messages = stripTrailingStatusNarration(live.messages, trimmed);

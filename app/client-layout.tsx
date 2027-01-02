@@ -7,7 +7,7 @@ import { useKeyboardShortcuts } from "@/lib/ui/shortcuts";
 import { LoadingProvider } from "@/features/loading/context";
 import { NotificationProvider } from "@/components/ui/notification";
 import { GlobalContextMenu } from "@/core/providers/menu";
-import { initSettings } from "@/lib/settings";
+import { initSettings, useSettings } from "@/lib/settings";
 import { hadShapeAuthSession, useShapeAuth } from "@/lib/cloud/store";
 import { installBenignErrorFilters } from "@/lib/editor/benign-errors";
 import { isMainTauriWindow, isTauriRuntime } from "@/lib/window/tauri-window";
@@ -60,6 +60,8 @@ function WorkspaceClientLayout({ children }: { children: React.ReactNode }) {
     const pathname = usePathname();
     const auth = useShapeAuth();
     const chrome = useChromeKind();
+    const language = useSettings().appearance.language;
+    useEffect(() => { document.documentElement.lang = language; }, [language]);
     useOverflowFade();
     useLayoutEffect(() => {
         applyChromeDataset(document.documentElement, chrome);

@@ -25,6 +25,12 @@ fn attachment_name_re() -> &'static Regex {
     })
 }
 
+/// Routing and title requests need the user's instructions, never base64
+/// image bytes or a whole attached document.
+pub(super) fn request_without_attachments(message: &str) -> String {
+    attachment_block_re().replace_all(message, "").trim().to_string()
+}
+
 /// Strip huge attachment payloads before title gen / heuristics.
 /// Keeps a short `[image: name]` marker so image-only chats still get a usable title.
 pub(crate) fn text_for_title(message: &str) -> String {
@@ -32,8 +38,7 @@ pub(crate) fn text_for_title(message: &str) -> String {
         .captures_iter(message)
         .filter_map(|c| c.get(1).map(|m| m.as_str()))
         .collect();
-    let mut stripped = attachment_block_re().replace_all(message, "").to_string();
-    stripped = stripped.trim().to_string();
+    let mut stripped = request_without_attachments(message);
     if stripped.is_empty() && !names.is_empty() {
         let kind = if message.contains("<attached_image") {
             "image"

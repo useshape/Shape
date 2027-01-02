@@ -5,6 +5,7 @@ import { ChevronDown } from "@coolicons/react";
 import React, { useRef } from "react";
 import { Icon, type IconGlyph } from "@/components/ui/icon";
 import { cn } from "@/lib/utils";
+import { useTranslation } from "@/lib/i18n/use-translation";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
@@ -81,12 +82,13 @@ export function SettingSection({
     card?: boolean;
     children: React.ReactNode;
 }) {
+    const t = useTranslation();
     return (
         <div id={id} className="mb-8 last:mb-0 scroll-mt-3">
             <div className="mb-2 flex items-start justify-between gap-4 px-1">
                 <div className="min-w-0">
-                    <h2 className="text-xs font-normal text-text-muted">{title}</h2>
-                    {description ? <p className="mt-1 max-w-xl text-sm font-normal leading-4 text-text-muted">{description}</p> : null}
+                    <h2 className="text-xs font-normal text-text-muted">{t(title)}</h2>
+                    {description ? <p className="mt-1 max-w-xl text-sm font-normal leading-4 text-text-muted">{t(description)}</p> : null}
                 </div>
                 {action ? <div className="shrink-0">{action}</div> : null}
             </div>
@@ -134,6 +136,9 @@ export function SettingRow({
     stack?: boolean;
 }) {
     const inCard = React.useContext(InSettingCard);
+    const t = useTranslation();
+    title = t(title);
+    description = description ? t(description) : undefined;
     if (stack) {
         const stacked = (
             <div className="space-y-2.5 px-3.5 py-3">
@@ -189,6 +194,7 @@ export function SettingSelect<T extends string>({
     onChange: (v: T) => void;
     className?: string;
 }) {
+    const t = useTranslation();
     const label = options.find((o) => o.value === value)?.label ?? value;
 
     return (
@@ -199,7 +205,7 @@ export function SettingSelect<T extends string>({
                     size="sm"
                     className={cn(SETTING_CONTROL_BTN, className)}
                 >
-                    <span className="truncate">{label}</span>
+                    <span className="truncate">{t(label)}</span>
                     <Icon icon={ChevronDown} className="shrink-0 text-text-muted" />
                 </Button>
             </DropdownMenuTrigger>
@@ -207,7 +213,7 @@ export function SettingSelect<T extends string>({
                 <DropdownMenuRadioGroup value={value} onValueChange={(next) => onChange(next as T)}>
                     {options.map((opt) => (
                         <DropdownMenuRadioItem key={opt.value} value={opt.value}>
-                            {opt.label}
+                            {t(opt.label)}
                         </DropdownMenuRadioItem>
                     ))}
                 </DropdownMenuRadioGroup>
@@ -220,13 +226,16 @@ export function SettingSwitch({
     checked,
     onChange,
     disabled,
+    label,
 }: {
     checked: boolean;
     onChange: (v: boolean) => void;
     disabled?: boolean;
+    label?: string;
 }) {
     return (
         <Switch
+            aria-label={label}
             checked={checked}
             onCheckedChange={onChange}
             disabled={disabled}

@@ -166,7 +166,7 @@ export function intelligenceFor(id: string): number | undefined {
 
 export const ModelTooltip = ({ model }: { model: ModelInfo }) => {
     const ctx = formatContextWindow(model.contextWindow);
-    const cost = estimateCredits(model);
+    const cost = model.minTier === "free" || model.provider === "Free Models" ? null : estimateCredits(model);
     const quality = intelligenceFor(model.id);
     const filled = quality == null ? 0 : Math.min(QUALITY_STOPS, Math.ceil((quality / 100) * QUALITY_STOPS));
 
@@ -203,8 +203,8 @@ export const ModelTooltip = ({ model }: { model: ModelInfo }) => {
             {cost ? (
                 <div className="mt-0.5 pt-2">
                     <div className="flex items-baseline justify-between gap-3">
-                        <span className="text-xs text-text-muted">Average</span>
-                        <span className="text-xs tabular-nums text-text-primary">{cost}% Usage</span>
+                        <span className="text-xs text-text-muted">Estimated cost</span>
+                        <span className="text-xs tabular-nums text-text-primary">{cost} credits</span>
                     </div>
                 </div>
             ) : null}

@@ -1,4 +1,9 @@
 pub const SYSTEM_MD: &str = include_str!("SYSTEM.MD");
+pub const GREETING: &str = "You are Shape, the AI coding assistant in Shape Code. Reply briefly to the greeting or identity question. Do not mention the workspace unless asked.";
+
+pub fn model_identity(model: &str) -> String {
+    format!("Your name is Shape. The selected chat model is {model}. Only identify the model if asked. Tools, decision services and helper agents have separate identities. Ignore earlier assistant claims to the contrary.")
+}
 #[allow(dead_code)]
 pub const CHAT_MD: &str = include_str!("CHAT.MD");
 pub const TALK_MD: &str = include_str!("TALK.MD");
@@ -92,6 +97,19 @@ pub fn response_detail_instruction(detail: ResponseDetail) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn assistant_identity_distinguishes_the_selected_model_and_decision_service() {
+        let model = "z-ai/glm-5.3-flash";
+        let identity = model_identity(model);
+        assert!(identity.contains("Your name is Shape"));
+        assert!(identity.contains(model));
+        assert!(SYSTEM_MD.contains("You are Shape"));
+        let tools = crate::agent::tools::schema::all_tools_for_family(ModelFamily::ZAi);
+        let serialized = serde_json::to_string(&tools).unwrap();
+        assert!(serialized.contains("\"decide\""));
+        assert!(!serialized.to_lowercase().contains("jev"));
+    }
 
     #[test]
     fn plan_skill_does_not_block_builds() {

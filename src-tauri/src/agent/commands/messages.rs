@@ -4,12 +4,18 @@
 use regex::Regex;
 use serde_json::{json, Value};
 use super::logging;
-use super::super::models::ChatMessage;
+use super::super::models::{ChatMessage, HistorySummary};
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::sync::LazyLock;
+
+static ATTACHED_IMAGE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"(?s)<attached_image[^>]*>(data:[^<]+)</attached_image>"#).unwrap()
+});
 
 /// Converts our internal ChatMessage history into the JSON format expected by OpenRouter.
 /// Detects <attached_image> tags in user messages and constructs multipart content for vision models.
 pub fn build_messages_json(system_prompt: &str, history: &[ChatMessage], model: &str) -> Vec<Value> {
-    let image_re = Regex::new(r#"(?s)<attached_image[^>]*>(data:[^<]+)</attached_image>"#).unwrap();
+    let image_re = &*ATTACHED_IMAGE;
     let is_anthropic = model.starts_with("anthropic/");
     let accepts_images = crate::agent::model_router::model_accepts_images(model);
 
@@ -121,8 +127,7 @@ pub fn build_messages_json(system_prompt: &str, history: &[ChatMessage], model: 
 }
 
 fn attached_image_data_urls(tag_or_content: &str) -> Vec<String> {
-    let image_re = Regex::new(r#"(?s)<attached_image[^>]*>(data:[^<]+)</attached_image>"#).unwrap();
-    image_re
+    ATTACHED_IMAGE
         .captures_iter(tag_or_content)
         .filter_map(|caps| caps.get(1).map(|m| m.as_str().to_string()))
         .collect()
@@ -257,23 +262,23 @@ const TOOL_CALL_ARG_KEEP_CHARS: usize = 1_500;
 pub fn build_api_history(history: &[ChatMessage]) -> Vec<ChatMessage> {
     let stripped: Vec<ChatMessage> = history
         .iter()
-        .map(|msg| {
-            let cleaned = if msg.role == "assistant" {
-                strip_tool_markup_for_api(&msg.content)
+        .enumerate()
+        .map(|(index, msg)| {
+            let content = if msg.role == "assistant" {
+                cap_message_tail(&strip_tool_markup_for_api(&msg.content), ASSISTANT_MESSAGE_API_CAP)
+            } else if index + 1 == history.len() && msg.content.contains("<attached_image") {
+                // Captioning and multipart conversion happen after history trimming.
+                // Cap the surrounding text without chopping through pixel data.
+                let text = ATTACHED_IMAGE.replace_all(&msg.content, "");
+                let mut body = cap_message_tail(&collapse_data_urls(&text), USER_MESSAGE_API_CAP);
+                for tag in ATTACHED_IMAGE.find_iter(&msg.content) {
+                    body.push_str(tag.as_str());
+                }
+                body
             } else {
-                collapse_data_urls(&msg.content)
+                cap_message_tail(&collapse_data_urls(&msg.content), USER_MESSAGE_API_CAP)
             };
-            // A single recent turn can be a screenshot or a scraped page. Middle-turn
-            // trimming leaves the tail intact, which is how a 1MB reply gets resent.
-            let cap = if msg.role == "assistant" {
-                ASSISTANT_MESSAGE_API_CAP
-            } else {
-                USER_MESSAGE_API_CAP
-            };
-            ChatMessage {
-                content: cap_message_tail(&cleaned, cap),
-                ..msg.clone()
-            }
+            ChatMessage { content, ..msg.clone() }
         })
         .collect();
 
@@ -599,7 +604,7 @@ fn protected_tool_round_index(api_messages: &[Value]) -> usize {
         }
     }
     if tool_round_starts.len() <= TOOL_RESULT_KEEP_ROUNDS {
-        return api_messages.len();
+        return 0;
     }
     tool_round_starts[tool_round_starts.len() - TOOL_RESULT_KEEP_ROUNDS]
 }
@@ -632,13 +637,12 @@ pub fn append_turn_context(api_messages: &mut [Value], context: &str) {
     let Some(obj) = msg.as_object_mut() else {
         return;
     };
-    match obj.get("content").cloned() {
+    match obj.get_mut("content") {
         Some(Value::String(text)) => {
-            obj.insert("content".into(), Value::String(format!("{text}{note}")));
+            text.push_str(&note);
         }
-        Some(Value::Array(mut parts)) => {
+        Some(Value::Array(parts)) => {
             parts.push(json!({ "type": "text", "text": note }));
-            obj.insert("content".into(), Value::Array(parts));
         }
         _ => {}
     }
@@ -648,50 +652,65 @@ pub fn history_char_count(history: &[ChatMessage]) -> usize {
     history.iter().map(|m| m.content.len()).sum()
 }
 
-/// Middle slice of history to fold into a running summary (keeps first + recent turns).
-pub fn slice_for_compression(history: &[ChatMessage]) -> String {
-    if history.len() <= KEEP_RECENT_MESSAGES + 2 {
-        return String::new();
+impl HistorySummary {
+    fn fingerprint(history: &[ChatMessage]) -> u64 {
+        let mut hash = DefaultHasher::new();
+        for message in history {
+            message.role.hash(&mut hash);
+            message.content.hash(&mut hash);
+            message.timestamp.to_bits().hash(&mut hash);
+        }
+        hash.finish()
     }
+
+    pub fn matches(&self, history: &[ChatMessage]) -> bool {
+        self.end <= history.len() && Self::fingerprint(&history[..self.end]) == self.fingerprint
+    }
+}
+
+/// Fold only newly eligible messages into the running summary. Never include
+/// the latest request or its binary attachments in the summarization budget.
+pub fn slice_for_compression(
+    history: &[ChatMessage], previous: Option<&HistorySummary>,
+) -> Option<HistorySummary> {
+    let start = previous.map_or(1, |s| s.end);
     let end = history.len().saturating_sub(KEEP_RECENT_MESSAGES);
-    history[1..end]
+    if end <= start + 1 || history_char_count(&history[start..history.len() - 1]) <= HISTORY_CHAR_BUDGET {
+        return None;
+    }
+    let middle = history[start..end]
         .iter()
         .map(|m| {
-            let body = strip_heavy_content_for_summary(&m.content);
+            let body = if m.role == "assistant" {
+                strip_tool_markup_for_api(&m.content)
+            } else {
+                strip_heavy_content_for_summary(&m.content)
+            };
             let excerpt: String = body.chars().take(1_500).collect();
             format!("[{}] {}", m.role, excerpt)
         })
         .collect::<Vec<_>>()
-        .join("\n\n")
+        .join("\n\n");
+    let body = match previous {
+        Some(prev) => format!("Previous summary:\n{}\n\nNew messages:\n{middle}", prev.body),
+        None => middle,
+    };
+    Some(HistorySummary { body, end, fingerprint: HistorySummary::fingerprint(&history[..end]) })
 }
 
-pub fn apply_summary(history: &[ChatMessage], summary: Option<&str>) -> Vec<ChatMessage> {
-    let Some(summary) = summary.filter(|s| !s.trim().is_empty()) else {
-        return history.to_vec();
-    };
-    if history.len() <= KEEP_RECENT_MESSAGES + 1 {
-        return history.to_vec();
-    }
-
-    let mut out = Vec::new();
-    if let Some(first) = history.first() {
-        out.push(first.clone());
-    }
-    out.push(ChatMessage {
+pub fn apply_summary(history: &mut Vec<ChatMessage>, summary: &HistorySummary) {
+    history.splice(1..summary.end, [ChatMessage {
         role: "user".to_string(),
         content: format!(
             "<chat_summary>\nEarlier conversation summary (for context):\n{}\n</chat_summary>",
-            summary.trim()
+            summary.body.trim()
         ),
         timestamp: now_f64(),
         stats: None,
         model: None,
         feedback: None,
         hidden: false,
-    });
-    let start = history.len().saturating_sub(KEEP_RECENT_MESSAGES);
-    out.extend_from_slice(&history[start..]);
-    out
+    }]);
 }
 
 fn trim_middle_history(history: &[ChatMessage], soft_budget: usize) -> Vec<ChatMessage> {
@@ -708,7 +727,7 @@ fn trim_middle_history(history: &[ChatMessage], soft_budget: usize) -> Vec<ChatM
         .iter()
         .enumerate()
         .map(|(i, msg)| {
-            if i < protect_head || i >= trim_end {
+            if i < protect_head || i >= trim_end || (i == 1 && msg.content.starts_with("<chat_summary>")) {
                 return msg.clone();
             }
             if msg.content.chars().count() <= MIDDLE_MESSAGE_MAX_CHARS {
@@ -736,8 +755,8 @@ fn truncate_with_ellipsis(text: &str, max_chars: usize) -> String {
 }
 
 pub(crate) fn strip_heavy_content_for_summary(content: &str) -> String {
-    let image_re = Regex::new(r#"(?s)<attached_image[^>]*>.*?</attached_image>"#).unwrap();
-    image_re
+    static IMAGE_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(?s)<attached_image[^>]*>.*?</attached_image>"#).unwrap());
+    IMAGE_RE
         .replace_all(content, "[attached image omitted from summary]")
         .to_string()
 }
@@ -753,6 +772,45 @@ fn now_f64() -> f64 {
 mod tests {
     use super::*;
     use crate::agent::model_router::{MODEL_FAST, MODEL_FAST_VISION};
+
+    #[test]
+    fn running_summary_only_folds_new_turns_and_invalidates_on_history_changes() {
+        let mut history: Vec<_> = (0..18)
+            .map(|i| msg("user", &format!("message-{i} {}", "z".repeat(4400))))
+            .collect();
+        let mut summary = slice_for_compression(&history, None).unwrap();
+        assert_eq!(summary.end, 8);
+        assert!(summary.body.contains("message-7 "));
+        summary.body = "first decisions".into();
+        history.push(msg("user", "continue"));
+        assert!(summary.matches(&history));
+        assert!(slice_for_compression(&history, Some(&summary)).is_none());
+        let mut request = history.clone();
+        apply_summary(&mut request, &summary);
+        assert!(request[1].content.contains("first decisions"));
+        assert!(request[2].content.starts_with("message-8 "));
+        assert_eq!(request.last().unwrap().content, "continue");
+        history.extend((0..10).map(|_| msg("user", &"n".repeat(4000))));
+        let next = slice_for_compression(&history, Some(&summary)).unwrap();
+        assert!(next.body.contains("first decisions"));
+        assert!(next.body.contains("message-8 "));
+        assert!(!next.body.contains("message-7 "));
+        history[3].content = "edited".into();
+        assert!(!summary.matches(&history));
+        assert!(!next.matches(&history));
+    }
+
+    #[test]
+    fn history_trimming_preserves_current_pixels_and_omits_previous_images() {
+        let pixels = format!("<attached_image>data:image/png;base64,{}</attached_image>", "x".repeat(90_000));
+        let messages = vec![msg("user", &pixels), msg("user", &format!("{pixels}Check the layout"))];
+        let api = build_api_history(&messages);
+        assert!(!api[0].content.contains("base64"));
+        assert!(api[1].content.contains("Check the layout"));
+        assert_eq!(super::super::caption::content_data_urls(&api[1].content).len(), 1);
+        let request = build_messages_json("sys", &api, MODEL_FAST_VISION);
+        assert_eq!(request[2]["content"][1]["type"], "image_url");
+    }
 
     #[test]
     fn trim_middle_history_preserves_recent_turns() {
@@ -953,6 +1011,17 @@ mod tests {
         let shot = api[1]["content"].as_str().unwrap();
         assert!(shot.contains("Do not call screenshot_page again"));
         assert!(!shot.contains("re-call the tool"));
+    }
+
+    #[test]
+    fn a_large_prompt_does_not_erase_the_first_tool_result() {
+        let mut messages = vec![
+            json!({"role":"user","content":"p".repeat(100_000)}),
+            json!({"role":"assistant","tool_calls":[{"id":"1"}]}),
+            json!({"role":"tool","name":"read_file","content":"source".repeat(2_000)}),
+        ];
+        assert!(!clear_old_tool_results(&mut messages));
+        assert_eq!(messages[2]["content"], "source".repeat(2_000));
     }
 
     #[test]

@@ -431,7 +431,7 @@ pub(super) fn git_worktree() -> Value {
 pub(super) fn decide() -> Value {
     tool(
         "decide",
-        "Ask Jev for one typed choice about state you already have. Use this for yes/no or a short menu, not for writing code. Options are the only allowed answers.",
+        "Ask a separate decision service to choose one of the supplied options using known facts. Use for yes/no or a short menu.",
         json!({
             "type": "object",
             "properties": {

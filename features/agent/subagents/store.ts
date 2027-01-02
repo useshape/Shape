@@ -80,6 +80,17 @@ export function subagentsForParent(parentId: string): SubagentCard[] {
     return cards.filter((c) => c.parentId === parentId);
 }
 
+export function hasRunningSubagents(parentId: string | null, items: readonly SubagentCard[]): boolean {
+    if (!parentId) return false;
+    const parents = new Set([parentId]);
+    let previous = 0;
+    while (parents.size !== previous) {
+        previous = parents.size;
+        for (const card of items) if (card.parentId && parents.has(card.parentId)) parents.add(card.id);
+    }
+    return items.some((card) => card.parentId && parents.has(card.parentId) && (card.status === "running" || card.status === "pending"));
+}
+
 export function extractSubagentsFromText(text: string, parentId?: string): Array<{
     id: string;
     title: string;

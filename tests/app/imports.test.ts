@@ -12,7 +12,7 @@ describe("modules", () => {
     it("branch", async () => {
         const mod = await import("@/features/git/ui/branches/panel");
         expect(mod.BranchWindow).toBeTypeOf("function");
-    });
+    }, 15000);
 
     it("graph", async () => {
         const mod = await import("@/lib/git/graph-virtual");

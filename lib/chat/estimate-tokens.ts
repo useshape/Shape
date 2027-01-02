@@ -261,6 +261,7 @@ function replyTokens(effort: string | undefined): number {
 export function estimateSendCredits(input: {
     text: string;
     history?: string;
+    historyTokenEstimate?: number;
     modelId: string;
     inputCost: number;
     outputCost: number;
@@ -273,7 +274,7 @@ export function estimateSendCredits(input: {
 }): { tokens: number; credits: number | null; label: string } {
     const talk = input.talk ?? false;
     const draftTokens = Math.ceil(estimateTokens(input.text || "") * familyScale(input.modelId));
-    const historyTokens = input.history ? Math.ceil(estimateTokens(input.history) * familyScale(input.modelId)) : 0;
+    const historyTokens = Math.ceil((input.historyTokenEstimate ?? estimateTokens(input.history ?? "")) * familyScale(input.modelId));
     const imageTokens = (input.imageCount ?? 0) * IMAGE_TOKENS;
     const fileTokens = Math.min(2_000, Math.ceil((input.fileBytes ?? 0) / 4));
     const standing =
@@ -298,7 +299,7 @@ export function estimateSendCredits(input: {
 
 function formatCredits(credits: number): string {
     if (!Number.isFinite(credits) || credits <= 0) return "Included";
-    if (credits < 0.01) return "About <0.01% usage";
-    if (credits < 10) return `About ${credits.toFixed(credits < 1 ? 2 : 1)}% usage`;
-    return `About ${Math.round(credits)}% usage`;
+    if (credits < 0.01) return "About <0.01 credits";
+    if (credits < 10) return `About ${credits.toFixed(credits < 1 ? 2 : 1)} credits`;
+    return `About ${Math.round(credits)} credits`;
 }

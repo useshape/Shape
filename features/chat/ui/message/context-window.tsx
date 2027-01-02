@@ -19,9 +19,10 @@ const SEGMENTS: { key: keyof ContextBreakdown; label: string; color: string }[] 
     { key: "conversation", label: "Messages", color: "bg-sky-500" },
     { key: "tools", label: "System tools", color: "bg-violet-500" },
     { key: "mcpTools", label: "MCP tools", color: "bg-pink-500" },
-    { key: "rules", label: "Skills", color: "bg-amber-400" },
+    { key: "mode", label: "Mode instructions", color: "bg-violet-400" },
+    { key: "rules", label: "Rules and skills", color: "bg-amber-400" },
     { key: "system", label: "System prompt", color: "bg-emerald-500" },
-    { key: "projectContext", label: "Memory files", color: "bg-teal-400" },
+    { key: "projectContext", label: "Project context", color: "bg-teal-400" },
     { key: "summarized", label: "Summarized", color: "bg-zinc-400" },
 ];
 
@@ -35,15 +36,17 @@ function asNumber(v: unknown): number {
     return typeof v === "number" && Number.isFinite(v) ? v : 0;
 }
 
-export function hasContextWindowData(
-    breakdown?: ContextBreakdown | null,
-    inputTokens?: number,
-    outputTokens?: number,
-): boolean {
+export function contextUsage(breakdown?: ContextBreakdown | null, input?: number, output?: number) {
     const raw = breakdown ?? {};
-    const billed = asNumber(inputTokens) + asNumber(outputTokens);
-    if (billed > 0) return true;
-    return SEGMENTS.some((seg) => asNumber(raw[seg.key]) > 0);
+    const limit = asNumber(raw.contextLimit);
+    const listed = SEGMENTS.reduce((sum, row) => sum + asNumber(raw[row.key]), 0);
+    const used = asNumber(raw.estimatedTotal) || listed || asNumber(input) + asNumber(output);
+    const percent = limit > 0 ? Math.min(100, Math.round(used / limit * 100)) : 0;
+    return { used, percent, limit };
+}
+
+export function hasContextWindowData(breakdown?: ContextBreakdown | null, input?: number, output?: number) {
+    return contextUsage(breakdown, input, output).used > 0;
 }
 
 export function ContextWindowMenu({
@@ -56,27 +59,23 @@ export function ContextWindowMenu({
     outputTokens?: number;
 }) {
     const raw = breakdown ?? {};
-    const limit = asNumber(raw.contextLimit) || 0;
-    const estimated = asNumber(raw.estimatedTotal);
+    const { used: windowUsed, percent: pct, limit } = contextUsage(raw, inputTokens, outputTokens);
     const rows = SEGMENTS.map((seg) => ({
         ...seg,
         tokens: asNumber(raw[seg.key]),
     })).filter((s) => s.tokens > 0);
 
-    if (rows.length === 0 && (asNumber(inputTokens) > 0 || asNumber(outputTokens) > 0)) {
-        rows.push(
-            { key: "conversation", label: "Messages", color: "bg-sky-500", tokens: asNumber(inputTokens) },
-        );
-        if (asNumber(outputTokens) > 0) {
-            rows.push({ key: "mode", label: "Output", color: "bg-violet-400", tokens: asNumber(outputTokens) });
+    if (windowUsed <= 0) return null;
+    if (rows.length === 0) {
+        if (asNumber(raw.estimatedTotal)) {
+            rows.push({ key: "conversation", label: "Context used", color: "bg-sky-500", tokens: windowUsed });
+        } else {
+            if (inputTokens) rows.push({ key: "conversation", label: "Input", color: "bg-sky-500", tokens: inputTokens });
+            if (outputTokens) rows.push({ key: "mode", label: "Output", color: "bg-violet-400", tokens: outputTokens });
         }
     }
 
-    if (rows.length === 0) return null;
-
     const listed = rows.reduce((sum, row) => sum + row.tokens, 0);
-    const windowUsed = estimated > 0 ? estimated : listed;
-    const pct = limit > 0 ? Math.min(100, Math.round((windowUsed / limit) * 100)) : 0;
     const barDenom = limit > 0 ? limit : Math.max(windowUsed, 1);
 
     return (
@@ -94,7 +93,7 @@ export function ContextWindowMenu({
                     <div
                         key={String(seg.key)}
                         className={cn(seg.color, "h-full min-w-px")}
-                        style={{ width: `${Math.max(0.8, (seg.tokens / barDenom) * 100)}%` }}
+                        style={{ width: `${(seg.tokens / listed) * Math.min(1, windowUsed / barDenom) * 100}%` }}
                         title={`${seg.label}: ${seg.tokens.toLocaleString()}`}
                     />
                 ))}

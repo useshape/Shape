@@ -15,6 +15,7 @@ type RawMcpEntry = {
     command?: string;
     args?: string[];
     env?: Record<string, string>;
+    headers?: Record<string, string>;
     disabled?: boolean;
     transport?: "stdio" | "http";
     url?: string;
@@ -36,8 +37,9 @@ export function parseMcpJson(content: string): McpServerConfig[] {
         command: cfg.command ?? "",
         args: cfg.args ?? [],
         env: cfg.env ?? {},
+        headers: cfg.headers,
         url: cfg.url,
-        auth: cfg.auth ?? (cfg.url ? "oauth" : "none"),
+        auth: cfg.auth ?? (cfg.url && !Object.keys(cfg.headers ?? {}).length ? "oauth" : "none"),
         enabled: cfg.disabled !== true,
         disabledTools: cfg.disabledTools ?? [],
         oauthClientId: cfg.oauthClientId,
@@ -64,6 +66,7 @@ export async function saveMcpServers(servers: McpServerConfig[]): Promise<void> 
             command: s.command || undefined,
             args: s.args.length ? s.args : undefined,
             env: Object.keys(s.env).length ? s.env : undefined,
+            headers: s.headers,
             url: s.url,
             auth: s.auth,
             disabled: !s.enabled,
@@ -103,8 +106,9 @@ export async function mergePluginConfig(
             command: cfg.command ?? "",
             args: cfg.args ?? [],
             env: cfg.env ?? {},
+            headers: cfg.headers,
             url: cfg.url,
-            auth: cfg.auth ?? (cfg.url ? "oauth" : "none"),
+            auth: cfg.auth ?? (cfg.url && !Object.keys(cfg.headers ?? {}).length ? "oauth" : "none"),
             enabled: cfg.disabled !== true,
             disabledTools: cfg.disabledTools ?? [],
             oauthClientId: cfg.oauthClientId,

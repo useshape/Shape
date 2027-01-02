@@ -1,5 +1,5 @@
 use crate::core::error::AppError;
-use git2::{Repository, StatusOptions};
+use git2::Repository;
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -49,17 +49,6 @@ fn open_git_repo(path: &str) -> Result<Repository, AppError> {
     Repository::discover(path)
         .or_else(|_| Repository::open(path))
         .map_err(AppError::Git)
-}
-
-fn checkout_conflict_err(err: git2::Error) -> AppError {
-    let msg = err.message();
-    if err.code() == git2::ErrorCode::Conflict || msg.contains("conflicts prevent checkout") {
-        AppError::Message(format!(
-            "Uncommitted changes would be overwritten. Commit, stash, or discard them first. ({msg})"
-        ))
-    } else {
-        AppError::Git(err)
-    }
 }
 
 #[derive(Serialize, Clone)]
@@ -425,21 +414,6 @@ fn push_branch_name(result: &mut Vec<String>, seen: &mut HashSet<String>, name: 
     }
 }
 
-fn repo_has_uncommitted_changes(repo: &Repository) -> bool {
-    let mut opts = StatusOptions::new();
-    opts.include_untracked(true)
-        .recurse_untracked_dirs(true)
-        .exclude_submodules(true)
-        .include_ignored(false);
-    match repo.statuses(Some(&mut opts)) {
-        Ok(statuses) => statuses.iter().any(|entry| {
-            let status = entry.status();
-            !status.is_empty() && !status.is_ignored()
-        }),
-        Err(_) => false,
-    }
-}
-
 pub fn git_branches(path: String) -> Result<Vec<String>, AppError> {
     let mut result = Vec::new();
     let mut seen = HashSet::new();
@@ -561,35 +535,39 @@ pub fn git_delete_branch(repo_path: String, branch_name: String) -> Result<(), A
 
 pub fn git_switch_branch(repo_path: String, branch_name: String) -> Result<(), AppError> {
     let repo = open_git_repo(&repo_path)?;
-    if repo_has_uncommitted_changes(&repo) {
-        let mut probe = git2::build::CheckoutBuilder::new();
-        probe.safe();
-        let (object, _) = repo
-            .revparse_ext(&branch_name)
-            .map_err(|e| AppError::Git(e))?;
-        if repo.checkout_tree(&object, Some(&mut probe)).is_err() {
-            return Err(AppError::Message(
-                "Uncommitted changes would be overwritten. Commit, stash, or discard them first."
-                    .into(),
-            ));
-        }
+    match repo.find_branch(&branch_name, git2::BranchType::Local) {
+        Ok(_) => return git_switch_local_branch(&repo_path, &branch_name),
+        Err(e) if e.code() != git2::ErrorCode::NotFound => return Err(e.into()),
+        Err(_) => {}
     }
-    let (object, reference) = repo
-        .revparse_ext(&branch_name)
-        .map_err(|e| AppError::Git(e))?;
+    let remote = repo.find_branch(&branch_name, git2::BranchType::Remote)?;
+    if remote.get().symbolic_target().is_some() {
+        return Err(AppError::Message("Choose a remote branch to track.".into()));
+    }
+    switch_branch(&repo_path, &format!("refs/remotes/{branch_name}"), true)
+}
 
-    let mut checkout = git2::build::CheckoutBuilder::new();
-    checkout.safe();
-    repo.checkout_tree(&object, Some(&mut checkout))
-        .map_err(checkout_conflict_err)?;
+pub fn git_switch_local_branch(path: &str, name: &str) -> Result<(), AppError> {
+    switch_branch(path, name, false)
+}
 
-    match reference {
-        Some(ref r) => repo
-            .set_head(r.name().unwrap())
-            .map_err(|e| AppError::Git(e))?,
-        None => repo
-            .set_head_detached(object.id())
-            .map_err(|e| AppError::Git(e))?,
+fn switch_branch(path: &str, name: &str, track: bool) -> Result<(), AppError> {
+    if name.starts_with('-') || !git2::Reference::is_valid_name(&format!("refs/heads/{name}")) {
+        return Err(AppError::Message("Invalid branch name.".into()));
+    }
+    // One non-forced switch protects the index and other worktrees. Ignored files
+    // (e.g. local configuration) must also survive a collision on the target.
+    let mut cmd = git_cmd()?;
+    cmd.current_dir(path).args([
+        "-c", "core.hooksPath=/dev/null",
+        "switch", "--no-overwrite-ignore", "--no-guess", "--no-recurse-submodules",
+    ]);
+    if track {
+        cmd.arg("--track");
+    }
+    let output = cmd.args(["--", name]).output()?;
+    if !output.status.success() {
+        return Err(AppError::Message(String::from_utf8_lossy(&output.stderr).trim().to_owned()));
     }
     Ok(())
 }
@@ -636,6 +614,8 @@ pub struct GitSyncStatus {
 #[derive(Serialize, Clone)]
 pub struct GitBranchDetail {
     pub name: String,
+    #[serde(rename = "isRemote")]
+    pub is_remote: bool,
     pub author: String,
     #[serde(rename = "authorEmail")]
     pub author_email: String,
@@ -687,16 +667,18 @@ pub fn git_branch_details(
                 .trim_end_matches('>')
                 .to_string();
             // Remotes keep `origin/foo` short name; locals keep branch name (may contain `/`).
-            let name = if full_ref.starts_with("refs/remotes/") {
-                full_ref.trim_start_matches("refs/remotes/").to_string()
+            let is_remote = full_ref.starts_with("refs/remotes/");
+            let name = if is_remote {
+                full_ref.strip_prefix("refs/remotes/")?.to_string()
             } else {
-                parts[1].trim().to_string()
+                full_ref.strip_prefix("refs/heads/")?.to_string()
             };
             if name.ends_with("/HEAD") || name == "HEAD" {
                 return None;
             }
             Some(GitBranchDetail {
                 name,
+                is_remote,
                 author: parts[2].trim().to_string(),
                 author_email: email,
                 date: parts[4].trim().to_string(),
@@ -1216,6 +1198,75 @@ fn branch_group(name: &str, is_remote: bool) -> String {
                 "local".into()
             }
         })
+}
+
+#[cfg(test)]
+mod branch_switch_tests {
+    use super::*;
+
+    fn git(dir: &Path, args: &[&str]) -> String {
+        let output = git_cmd().unwrap().current_dir(dir).args(args).output().unwrap();
+        assert!(
+            output.status.success(),
+            "git {args:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8_lossy(&output.stdout).trim().to_owned()
+    }
+
+    #[test]
+    fn keeps_index_and_worktree_and_refuses_overwrites() {
+        let dir = std::env::temp_dir().join(format!("shape-switch-{}", uuid::Uuid::new_v4()));
+        fs::create_dir(&dir).unwrap();
+        let path = dir.to_string_lossy().into_owned();
+        git(&dir, &["init", "-b", "main"]);
+        git(&dir, &["config", "user.email", "test@example.com"]);
+        git(&dir, &["config", "user.name", "Test"]);
+        git(&dir, &["config", "commit.gpgsign", "false"]);
+        fs::write(dir.join("notes"), "base").unwrap();
+        fs::write(dir.join("feature"), "base").unwrap();
+        fs::write(dir.join(".gitignore"), "private.txt\n").unwrap();
+        git(&dir, &["add", "."]);
+        git(&dir, &["commit", "-m", "base"]);
+        git(&dir, &["switch", "-c", "feat/test"]);
+        fs::write(dir.join("feature"), "on branch").unwrap();
+        fs::write(dir.join("private.txt"), "tracked there").unwrap();
+        git(&dir, &["add", "-f", "feature", "private.txt"]);
+        git(&dir, &["commit", "-m", "feature"]);
+        git(&dir, &["switch", "main"]);
+
+        let switch = |target: &str| git_switch_branch(path.clone(), target.into());
+        fs::write(dir.join("feature"), "in progress").unwrap();
+        assert!(switch("feat/test").is_err());
+        assert_eq!(fs::read_to_string(dir.join("feature")).unwrap(), "in progress");
+        assert_eq!(git_current_branch(path.clone()).unwrap(), "main");
+        fs::write(dir.join("feature"), "base").unwrap();
+        fs::write(dir.join("private.txt"), "ignored work").unwrap();
+        assert!(switch("feat/test").is_err());
+        assert_eq!(fs::read_to_string(dir.join("private.txt")).unwrap(), "ignored work");
+        assert_eq!(git_current_branch(path.clone()).unwrap(), "main");
+        fs::remove_file(dir.join("private.txt")).unwrap();
+
+        fs::write(dir.join("notes"), "staged").unwrap();
+        git(&dir, &["add", "notes"]);
+        fs::write(dir.join("notes"), "unstaged").unwrap();
+        fs::write(dir.join("draft"), "untracked").unwrap();
+        switch("feat/test").unwrap();
+        assert_eq!(git_current_branch(path.clone()).unwrap(), "feat/test");
+        assert_eq!(fs::read_to_string(dir.join("feature")).unwrap(), "on branch");
+        assert_eq!(git(&dir, &["show", ":notes"]), "staged");
+        assert_eq!(fs::read_to_string(dir.join("notes")).unwrap(), "unstaged");
+        assert_eq!(fs::read_to_string(dir.join("draft")).unwrap(), "untracked");
+        assert!(switch("HEAD~1").is_err());
+        assert_eq!(git_current_branch(path.clone()).unwrap(), "feat/test");
+
+        git(&dir, &["remote", "add", "origin", "."]);
+        git(&dir, &["update-ref", "refs/remotes/origin/task", "HEAD"]);
+        switch("origin/task").unwrap();
+        assert_eq!(git_current_branch(path).unwrap(), "task");
+        assert_eq!(git(&dir, &["rev-parse", "--abbrev-ref", "@{u}"]), "origin/task");
+        fs::remove_dir_all(dir).unwrap();
+    }
 }
 
 #[cfg(test)]

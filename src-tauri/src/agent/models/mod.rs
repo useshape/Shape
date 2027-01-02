@@ -331,6 +331,14 @@ pub struct TurnCheckpoint {
     pub files: Vec<FileSnapshot>,
 }
 
+#[derive(Debug, Clone)]
+pub struct HistorySummary {
+    pub body: String,
+    /// First message after the section covered by this summary.
+    pub end: usize,
+    pub fingerprint: u64,
+}
+
 pub struct AgentState {
     pub history: Mutex<Vec<ChatMessage>>,
     pub title: Mutex<Option<String>>,
@@ -374,7 +382,7 @@ pub struct AgentState {
     /// Input/output tokens per in-flight turn id.
     pub turn_meter: Mutex<HashMap<String, (usize, usize)>>,
     /// Compressed summary of older chat turns when history grows long.
-    pub history_summary: Mutex<Option<String>>,
+    pub history_summary: Mutex<Option<HistorySummary>>,
     /// Partial assistant turns keyed by conversation id. Several chats can run at once.
     pub in_flight: Mutex<HashMap<String, InFlightTurn>>,
     /// Debounce timestamp for persisting in-flight partial content.

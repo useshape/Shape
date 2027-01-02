@@ -1,6 +1,7 @@
 use crate::mcp::oauth::{ensure_fresh_token, get_token, refresh_access_token};
 use crate::mcp::types::{CallToolResult, McpAuthType, McpToolInfo, ToolContent};
 use serde_json::{json, Value};
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 static REQUEST_ID: AtomicU64 = AtomicU64::new(1);
@@ -25,8 +26,23 @@ impl HttpMcpClient {
         url: &str,
         auth: McpAuthType,
         static_bearer: Option<String>,
+        headers: &HashMap<String, String>,
     ) -> Result<Self, String> {
-        let client = reqwest::Client::new();
+        let mut defaults = reqwest::header::HeaderMap::new();
+        for (key, value) in headers {
+            let name = reqwest::header::HeaderName::from_bytes(key.as_bytes())
+                .map_err(|_| "Invalid MCP header name".to_string())?;
+            let mut value = reqwest::header::HeaderValue::from_str(value)
+                .map_err(|_| "Invalid MCP header value".to_string())?;
+            value.set_sensitive(true);
+            defaults.insert(name, value);
+        }
+        let client = reqwest::Client::builder()
+            .default_headers(defaults)
+            .redirect(reqwest::redirect::Policy::none())
+            .timeout(std::time::Duration::from_secs(60))
+            .build()
+            .map_err(|e| e.to_string())?;
         let mut http = Self {
             server_id: server_id.to_string(),
             server_name: server_name.to_string(),
@@ -55,7 +71,7 @@ impl HttpMcpClient {
                     Ok(Some(tokens.access_token))
                 } else {
                     let tokens = get_token(&self.server_id).ok_or_else(|| {
-                        "Authentication required. Connect this MCP server in Settings → Integrations."
+                        "Authentication required. Connect this MCP server in Settings → Directory."
                             .to_string()
                     })?;
                     Ok(Some(tokens.access_token))
@@ -82,13 +98,15 @@ impl HttpMcpClient {
         method: &str,
         params: &Value,
     ) -> Result<Value, String> {
-        let id = REQUEST_ID.fetch_add(1, Ordering::SeqCst);
-        let body = json!({
+        let notification = method.starts_with("notifications/");
+        let mut body = json!({
             "jsonrpc": "2.0",
-            "id": id,
             "method": method,
             "params": params,
         });
+        if !notification {
+            body["id"] = json!(REQUEST_ID.fetch_add(1, Ordering::SeqCst));
+        }
 
         let mut req = self
             .client
@@ -116,6 +134,9 @@ impl HttpMcpClient {
         }
 
         let status = resp.status();
+        if status.is_success() && notification {
+            return Ok(Value::Null);
+        }
         let content_type = resp
             .headers()
             .get("content-type")
@@ -143,11 +164,6 @@ impl HttpMcpClient {
 
         if let Some(err) = json.get("error") {
             return Err(err.to_string());
-        }
-
-        // notifications/initialized may omit result
-        if method.starts_with("notifications/") {
-            return Ok(json.get("result").cloned().unwrap_or(Value::Null));
         }
 
         json.get("result")

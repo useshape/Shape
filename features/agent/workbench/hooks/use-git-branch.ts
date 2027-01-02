@@ -6,21 +6,22 @@ import { commands } from "@/lib/backend";
 const BACKUP_POLL_MS = 60000;
 
 export function useGitBranch(projectPath: string | null | undefined) {
-    const [branch, setBranch] = useState<string | null>(null);
+    const [branch, setBranch] = useState<{ path: string; name: string } | null>(null);
 
     useEffect(() => {
-        let mounted = true;
+        if (!projectPath) return;
+        let revision = 0;
 
         const update = async () => {
-            if (!projectPath) {
-                if (mounted) setBranch(null);
-                return;
-            }
+            const request = ++revision;
             try {
-                const next = await commands.gitCurrentBranch(projectPath);
-                if (mounted) setBranch(next);
+                const name = await commands.gitCurrentBranch(projectPath);
+                if (request === revision) {
+                    setBranch((current) => current?.path === projectPath && current.name === name
+                        ? current : { path: projectPath, name });
+                }
             } catch {
-                if (mounted) setBranch(null);
+                if (request === revision) setBranch(null);
             }
         };
 
@@ -29,11 +30,11 @@ export function useGitBranch(projectPath: string | null | undefined) {
         window.addEventListener("shape-git-refresh", onGitRefresh);
         const id = setInterval(update, BACKUP_POLL_MS);
         return () => {
-            mounted = false;
+            revision++;
             window.removeEventListener("shape-git-refresh", onGitRefresh);
             clearInterval(id);
         };
     }, [projectPath]);
 
-    return branch;
+    return branch && branch.path === projectPath ? branch.name : null;
 }

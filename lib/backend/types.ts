@@ -44,6 +44,7 @@ export interface GitSyncStatus {
 
 export interface GitBranchDetail {
     name: string;
+    isRemote: boolean;
     author: string;
     authorEmail?: string;
     date: string;
@@ -368,6 +369,7 @@ export interface McpServerConfig {
     command: string;
     args: string[];
     env: Record<string, string>;
+    headers?: Record<string, string>;
     url?: string;
     auth: "none" | "oauth";
     enabled: boolean;

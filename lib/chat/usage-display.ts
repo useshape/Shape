@@ -69,7 +69,7 @@ export function formatMessageUsageRows(
     const rows: Array<{ label: string; value: string }> = [];
     const usedAuto = stats.usedAuto ?? isAutoModelId(model);
     const tokens = stats.tokens ?? 0;
-    const credits = messageUsagePercent(stats, model);
+    const credits = messageCredits(stats, model);
     const input = stats.inputTokens;
     const output = stats.outputTokens;
 
@@ -79,7 +79,7 @@ export function formatMessageUsageRows(
             value: tokens.toLocaleString(),
         });
     } else if (!usedAuto && credits > 0) {
-        rows.push({ label: "Usage", value: `${credits < 0.01 ? "<0.01" : credits.toFixed(2)}%` });
+        rows.push({ label: "Usage", value: `${credits < 0.01 ? "<0.01" : credits.toFixed(2)} credits` });
     }
 
     if (input != null && input > 0) {
@@ -93,9 +93,8 @@ export function formatMessageUsageRows(
 }
 
 /** What this reply cost. The server charge wins; otherwise price the tokens the turn reported. */
-function messageUsagePercent(stats: MessageUsageStats, model?: string | null): number {
-    const charged = stats.creditsCharged ?? 0;
-    if (charged > 0) return charged;
+function messageCredits(stats: MessageUsageStats, model?: string | null): number {
+    if (stats.creditsCharged != null) return stats.creditsCharged;
     if (stats.usedAuto || isAutoModelId(model)) return 0;
     const catalog = getShapeCatalog();
     const priced = catalog?.models.find((item) => item.id === model);
@@ -110,9 +109,7 @@ export type ChatUsageDisplay = {
     mode: "free" | "usage";
     /** Free-usage ring fill, 0–100. Paid usage does not use this as a cap. */
     percent: number;
-    /** Short primary line, e.g. "18% used" or "300% usage remaining". */
     title: string;
-    /** Number shown beside the ring, e.g. "300%". */
     headline: string;
     /** Secondary line — kept for API compat; prefer empty / same as title. */
     detail: string;
@@ -123,7 +120,6 @@ export type ChatUsageDisplay = {
     warn: boolean;
 };
 
-/** Same number the balance already is. 1,200 usage left reads as 1,200%. */
 function formatUsageAmount(n: number): string {
     return String(Math.round(Math.max(0, n) * 100) / 100);
 }
@@ -183,15 +179,15 @@ export function paidUsageMeter(remaining: number, included: number): ChatUsageDi
             mode: "usage",
             percent: 100,
             title: "Usage limit reached",
-            headline: "0%",
+            headline: "0 credits",
             detail: "Usage limit reached",
             tooltip: "Usage limit reached",
             showMeter: true,
             warn: true,
         };
     }
-    const pct = formatUsageAmount(remaining);
-    const title = `${pct}% usage remaining`;
+    const amount = formatUsageAmount(remaining);
+    const title = `${amount} credits remaining`;
     const used = included > 0
         ? Math.max(0, Math.min(100, Math.round(((included - Math.min(remaining, included)) / included) * 100)))
         : 0;
@@ -199,7 +195,7 @@ export function paidUsageMeter(remaining: number, included: number): ChatUsageDi
         mode: "usage",
         percent: used,
         title,
-        headline: `${pct}%`,
+        headline: `${amount} credits`,
         detail: title,
         tooltip: title,
         showMeter: true,

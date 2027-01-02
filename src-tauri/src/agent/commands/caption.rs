@@ -128,13 +128,12 @@ async fn describe_urls(
     if trimmed.is_empty() {
         return Ok(cached.into_iter().map(|c| c.unwrap_or_default()).collect());
     }
-    for (_, url) in images {
-        store_caption(url, &trimmed);
-    }
     if images.len() == 1 {
-        return Ok(vec![trimmed]);
+        store_caption(&images[0].1, &trimmed);
     }
-    Ok(vec![trimmed; images.len()])
+    // Multi-image requests return one combined description. Never repeat it
+    // per attachment or cache the other images' details under a single URL.
+    Ok(vec![trimmed])
 }
 
 /// Replace `<attached_image>` payloads in API history with text captions.

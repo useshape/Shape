@@ -1,11 +1,12 @@
 "use client";
 
 import { GithubMark } from "@/components/ui/github-mark";
-import { ArrowLeft, ArrowRight, Blocks, CloudEditCorner, FolderSearchCorner, NoteEdit, Settings } from "@coolicons/react";
+import { ArrowLeft, ArrowRight, Blocks, CloudEditCorner, FolderSearchCorner, Mcp, NoteEdit, Settings } from "@coolicons/react";
 import type { IconComponent } from "@coolicons/react";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Icon } from "@/components/ui/icon";
 import { cn } from "@/lib/utils";
+import { useTranslation } from "@/lib/i18n/use-translation";
 import { loginGitHub, useGitHubAuth } from "@/lib/github/store";
 import { openSettingsWindow } from "@/lib/window/open-settings";
 import { ChatList } from "./chats";
@@ -41,6 +42,8 @@ function NavItem({
     collapsed?: boolean;
     active?: boolean;
 }) {
+    const t = useTranslation();
+    label = t(label);
     if (collapsed) {
         return (
             <ChromeIconButton
@@ -110,12 +113,14 @@ export function AgentSidebar({
     expanded,
     open = true,
     overlay,
+    navRef,
     onToggleSidebar,
 }: {
     onSearch: () => void;
     expanded: boolean;
     open?: boolean;
     overlay: AgentOverlay;
+    navRef?: (node: HTMLDivElement | null) => void;
     onBrowser?: () => void;
     showBrowser?: boolean;
     onToggleSidebar?: () => void;
@@ -124,7 +129,7 @@ export function AgentSidebar({
     const macos = useChromeKind() === "macos";
     const { project_path } = useProjectState();
     const folderName = project_path ? getRepoName(project_path) : null;
-    const showHostedNav = overlay != null && overlay.type !== "settings";
+    const showHostedNav = overlay != null;
     const [sideWidth, setSideWidth] = useState(360);
     const [, setSideResizing] = useState(false);
     const sideWidthRef = useRef(360);
@@ -215,6 +220,7 @@ export function AgentSidebar({
         <nav className={cn("flex shrink-0", expanded ? "flex-col gap-0.5 px-1.5" : "flex-col items-center gap-1 px-1.5")}>
             <NavItem label="New chat" icon={NoteEdit} onClick={newChat} collapsed={!expanded} />
             <NavItem label="Plugins" icon={Blocks} onClick={openPlugins} collapsed={!expanded} />
+            <NavItem label="MCP" icon={Mcp} onClick={() => void openSettingsWindow({ category: "agents", section: "mcp" })} collapsed={!expanded} />
             <NavItem label="Explorer" icon={FolderSearchCorner} onClick={openExplorer} collapsed={!expanded} />
             <NavItem label="Changes" icon={CloudEditCorner} iconClassName="translate-x-px" onClick={openChanges} collapsed={!expanded} />
         </nav>
@@ -267,18 +273,19 @@ export function AgentSidebar({
                             )}
                         </div>
                     ) : null}
-                    <div className={cn("flex items-center", expanded ? "gap-0.5" : "flex-col gap-0.5")}>
+                    {overlay?.type === "settings" ? null : <div className={cn("flex items-center", expanded ? "gap-0.5" : "flex-col gap-0.5")}>
                         <FolderSwitchBtn folder={folderName} collapsed={!expanded} />
                         <SidebarToggleBtn
                             open={expanded}
                             collapsed={!expanded}
                             onToggle={toggleSidebar}
                         />
-                    </div>
+                    </div>}
                 </div>
 
                 {showHostedNav ? (
                     <div
+                        ref={navRef}
                         id={AGENT_SIDEBAR_NAV_SLOT}
                         className="flex min-h-0 flex-1 flex-col overflow-hidden"
                         data-collapsed={expanded ? "false" : "true"}
@@ -308,6 +315,7 @@ export function AgentSidebar({
                 <div
                     className={cn(
                         "mt-auto shrink-0",
+                        showHostedNav && "hidden",
                         expanded ? "px-1 pb-1" : "flex flex-col items-center gap-1 px-1 pb-2",
                     )}
                 >

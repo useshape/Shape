@@ -1,8 +1,13 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
+import { Tooltip } from "@/components/ui/tooltip";
+import {
+    getSubagents, openSubagent, subagentDisplayTitle, subscribeSubagents,
+} from "@/features/agent/subagents/store";
 import { activityState, AgentSnake } from "@/components/ui/agent-snake";
 import { ShimmerText } from "@/components/ui/shimmer-text";
+import { useStatusTranslation } from "@/lib/i18n/use-translation";
 
 export function pinnedActivityLabel(label?: string | null): string | null {
     const text = label?.trim() ?? "";
@@ -27,61 +32,30 @@ export function clipStatusText(label?: string | null): string | null {
     return `${text.slice(0, 63).trimEnd()}…`;
 }
 
-function prefersReducedMotion() {
-    return typeof window !== "undefined"
-        && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-}
+function ActiveSubagents({ parentId }: { parentId: string }) {
+    const cards = useSyncExternalStore(subscribeSubagents, getSubagents, getSubagents);
+    const active = cards.filter((card) => card.parentId === parentId &&
+        (card.status === "pending" || card.status === "running"));
+    if (!active.length) return null;
 
-/** Letter-by-letter swap. The sheen sits on the last word until the line is in. */
-function StatusReveal({ text }: { text: string }) {
-    const previous = useRef<string | null>(null);
-    const [visible, setVisible] = useState(text);
-    const [count, setCount] = useState(text.length);
-    const [revealing, setRevealing] = useState(false);
-
-    useEffect(() => {
-        if (previous.current === null) {
-            previous.current = text;
-            setVisible(text);
-            setCount(text.length);
-            setRevealing(false);
-            return;
-        }
-        if (previous.current === text) return;
-        previous.current = text;
-        if (prefersReducedMotion()) {
-            setVisible(text);
-            setCount(text.length);
-            setRevealing(false);
-            return;
-        }
-        setVisible(text);
-        setCount(0);
-        setRevealing(true);
-    }, [text]);
-
-    useEffect(() => {
-        if (!revealing) return;
-        if (count >= visible.length) {
-            setRevealing(false);
-            return;
-        }
-        const timer = window.setTimeout(() => setCount((n) => n + 1), 26);
-        return () => window.clearTimeout(timer);
-    }, [revealing, count, visible]);
-
-    if (!revealing) {
-        return <ShimmerText label={visible}>{visible}</ShimmerText>;
-    }
-
-    const revealed = visible.slice(0, Math.max(count, 0));
-    const split = revealed.lastIndexOf(" ");
-    const head = split >= 0 ? revealed.slice(0, split + 1) : "";
-    const tail = split >= 0 ? revealed.slice(split + 1) : revealed;
     return (
-        <span aria-label={visible} className="inline-flex h-5 max-w-full items-center truncate leading-5">
-            {head}
-            <span className="agent-status-peak">{tail || "\u00a0"}</span>
+        <span className="inline-flex shrink-0 items-center -space-x-1">
+            {active.slice(0, 4).map((card) => {
+                const title = subagentDisplayTitle(card);
+                return (
+                    <Tooltip key={card.id} content={title + " · " + card.activity}>
+                        <button
+                            type="button"
+                            className="relative inline-flex size-5 items-center justify-center rounded-full bg-panel ring-1 ring-panel hover:z-10 focus-visible:z-10"
+                            aria-label={"Open " + title}
+                            onClick={() => openSubagent(card.id)}
+                        >
+                            <AgentSnake size={16} />
+                        </button>
+                    </Tooltip>
+                );
+            })}
+            {active.length > 4 ? <span className="pl-1.5 text-xs tabular-nums">+{active.length - 4}</span> : null}
         </span>
     );
 }
@@ -94,7 +68,7 @@ function ElapsedTime({ startedAt }: { startedAt: number }) {
         return () => window.clearInterval(timer);
     }, [startedAt]);
     const elapsed = Math.max(0, Math.floor((now - startedAt) / 1000));
-    return <span className="inline-flex h-5 shrink-0 items-center tabular-nums leading-5 text-text-disabled">{formatWorkedDuration(elapsed * 1000)}</span>;
+    return <span className="inline-flex h-5 shrink-0 items-center font-mono tabular-nums leading-5 text-text-disabled">{formatWorkedDuration(elapsed * 1000)}</span>;
 }
 
 export function formatWorkedDuration(ms: number): string {
@@ -109,54 +83,41 @@ export function formatWorkedFor(ms: number): string {
     return `Worked for ${formatWorkedDuration(ms)}`;
 }
 
-export function AgentStatus({
-    label,
-    browsing,
-    statusText,
-    showTimer,
-    startedAt,
-}: {
+type AgentStatusProps = {
     label?: string | null;
     browsing?: string | null;
     statusText?: string | null;
     showTimer?: boolean;
     startedAt?: number;
-}) {
+    conversationId?: string | null;
+};
+
+export function AgentStatus({
+    label, browsing, statusText, showTimer, startedAt, conversationId,
+}: AgentStatusProps) {
     const text = clipStatusText(label)
         || plainStatusText(label)
         || (browsing ? "Browsing " + browsing : "Thinking");
     const liveText = clipStatusText(statusText);
-    const shown = liveText || text;
+    const shown = text === "Waiting for subagents" ? text : liveText || text;
+    const translated = useStatusTranslation(shown);
     return (
         <div className="flex h-5 w-fit max-w-full min-w-0 items-center gap-1.5 text-sm leading-5 text-text-muted" role="status">
             <span className="inline-flex size-3 shrink-0 items-center justify-center">
-                <AgentSnake state={activityState(shown, browsing)} />
+                <AgentSnake state={activityState(`${label ?? ""} ${shown}`, browsing)} />
             </span>
             <span className="inline-flex h-5 min-w-0 max-w-[36ch] items-center truncate leading-5">
-                <StatusReveal text={shown} />
+                <ShimmerText label={translated}>{translated}</ShimmerText>
             </span>
+            {conversationId ? <ActiveSubagents parentId={conversationId} /> : null}
             {showTimer && startedAt != null ? <ElapsedTime startedAt={startedAt} /> : null}
         </div>
     );
 }
 
 /** @deprecated Use AgentStatus. Kept so existing call sites share one indicator. */
-export function GeneratingIndicator({
-    label,
-    browsing,
-    statusText,
-    showTimer,
-    startedAt,
-}: {
-    label?: string;
-    browsing?: string | null;
-    statusText?: string | null;
-    showTimer?: boolean;
-    startedAt?: number;
-    variantSeed?: string;
-    model?: string;
-}) {
-    return <AgentStatus label={label} browsing={browsing} statusText={statusText} showTimer={showTimer} startedAt={startedAt} />;
+export function GeneratingIndicator(props: AgentStatusProps & { variantSeed?: string; model?: string }) {
+    return <AgentStatus {...props} />;
 }
 
 export function ThinkShimmer({ text }: { text: string }) {

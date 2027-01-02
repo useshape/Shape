@@ -337,6 +337,7 @@ async fn send_one(
         None, // swarm_mode
         None, // mega_cook
         None, // conversation_id
+        None, // context_window
         app.state::<AgentState>(),
         app.state::<AppState>(),
         app.state::<crate::agent::index::IndexState>(),

@@ -10,6 +10,30 @@ use std::os::windows::process::CommandExt;
 
 static REQUEST_ID: AtomicU64 = AtomicU64::new(1);
 
+// MCP stdio uses one JSON message per line. Also accept length-prefixed replies
+// from older bridges, and skip non-JSON startup output.
+fn read_message(reader: &mut impl BufRead) -> std::io::Result<Option<Value>> {
+    loop {
+        let mut line = String::new();
+        if reader.read_line(&mut line)? == 0 {
+            return Ok(None);
+        }
+        if let Some(size) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+            let Ok(bytes) = size.trim().parse::<usize>() else { continue };
+            while !line.trim().is_empty() {
+                line.clear();
+                if reader.read_line(&mut line)? == 0 {
+                    return Ok(None);
+                }
+            }
+            reader.take(bytes as u64).read_to_string(&mut line)?;
+        }
+        if let Ok(value) = serde_json::from_str(line.trim()) {
+            return Ok(Some(value));
+        }
+    }
+}
+
 pub struct McpClient {
     pub server_id: String,
     pub server_name: String,
@@ -29,6 +53,14 @@ impl McpClient {
         args: &[String],
         env: &HashMap<String, String>,
     ) -> Result<Self, String> {
+        #[cfg(windows)]
+        let command = match command {
+            "npx" => "npx.cmd",
+            "npm" => "npm.cmd",
+            "pnpm" => "pnpm.cmd",
+            "yarn" => "yarn.cmd",
+            other => other,
+        };
         let mut cmd = Command::new(command);
         cmd.args(args)
             .stdin(Stdio::piped())
@@ -53,42 +85,7 @@ impl McpClient {
 
         let reader_handle = std::thread::spawn(move || {
             let mut reader = BufReader::new(stdout);
-            loop {
-                let mut headers = String::new();
-                loop {
-                    let mut line = String::new();
-                    if reader.read_line(&mut line).ok().filter(|n| *n > 0).is_none() {
-                        return;
-                    }
-                    if line == "\r\n" || line == "\n" {
-                        break;
-                    }
-                    headers.push_str(&line);
-                }
-
-                let content_length = headers
-                    .lines()
-                    .find_map(|l| {
-                        let lower = l.to_ascii_lowercase();
-                        lower
-                            .strip_prefix("content-length:")
-                            .map(|v| v.trim().parse::<usize>().ok())
-                    })
-                    .flatten();
-
-                let Some(len) = content_length else {
-                    continue;
-                };
-
-                let mut body = vec![0u8; len];
-                if reader.read_exact(&mut body).is_err() {
-                    return;
-                }
-
-                let Ok(val) = serde_json::from_slice::<Value>(&body) else {
-                    continue;
-                };
-
+            while let Ok(Some(val)) = read_message(&mut reader) {
                 if let Some(id) = val.get("id").and_then(|v| v.as_u64()) {
                     if let Ok(mut map) = pending_reader.lock() {
                         if let Some(tx) = map.remove(&id) {
@@ -96,6 +93,9 @@ impl McpClient {
                         }
                     }
                 }
+            }
+            if let Ok(mut map) = pending_reader.lock() {
+                map.clear();
             }
         });
 
@@ -140,15 +140,20 @@ impl McpClient {
                 }
                 Ok(resp.get("result").cloned().unwrap_or(Value::Null))
             }
-            Err(_) => Err(format!("MCP request timed out: {}", method)),
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => Err(format!("MCP server exited during {}", method)),
+            Err(_) => {
+                if let Ok(mut pending) = self.pending.lock() {
+                    pending.remove(&id);
+                }
+                Err(format!("MCP request timed out: {}", method))
+            }
         }
     }
 
     fn send_message(&self, msg: &Value) -> Result<(), String> {
         let body = serde_json::to_string(msg).map_err(|e| e.to_string())?;
-        let frame = format!("Content-Length: {}\r\n\r\n{}", body.len(), body);
         let mut stdin = self.stdin.lock().map_err(|e| e.to_string())?;
-        stdin.write_all(frame.as_bytes()).map_err(|e| e.to_string())?;
+        writeln!(stdin, "{}", body).map_err(|e| e.to_string())?;
         stdin.flush().map_err(|e| e.to_string())
     }
 
@@ -230,9 +235,25 @@ impl McpClient {
 impl Drop for McpClient {
     fn drop(&mut self) {
         let _ = self.child.kill();
-        if let Some(handle) = self.reader_handle.take() {
+        let _ = self.child.wait();
+        // A launcher can leave its descendant holding stdout until stdin closes.
+        if let Some(handle) = self.reader_handle.take().filter(|h| h.is_finished()) {
             let _ = handle.join();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_separate_mcp_messages_and_legacy_replies() {
+        let mut input = &b"startup\n{\"id\":1}\n{\"id\":2}\r\nContent-Length: 8\r\n\r\n{\"id\":3}"[..];
+        for id in 1..=3 {
+            assert_eq!(read_message(&mut input).unwrap(), Some(json!({ "id": id })));
+        }
+        assert_eq!(read_message(&mut input).unwrap(), None);
     }
 }
 

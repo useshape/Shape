@@ -115,6 +115,7 @@ function DropdownScrollArea({
         }
         const room = window.innerWidth - panel.getBoundingClientRect().left - 12;
         const target = Math.min(Math.max(base, fit), MENU_HOVER_MAX, Math.max(base, room));
+        const scrollArea = ref.current;
         if (target <= base + 1) {
             if (!panel.style.width) return;
             panel.style.transition = "width 160ms var(--ease-out)";
@@ -124,6 +125,7 @@ function DropdownScrollArea({
                 panel.style.width = "";
                 panel.style.maxWidth = "";
                 panel.style.transition = "";
+                if (scrollArea) scrollArea.style.width = "";
             };
             panel.addEventListener("transitionend", clear, { once: true });
             return;
@@ -131,6 +133,7 @@ function DropdownScrollArea({
         panel.style.transition = "width 160ms var(--ease-out)";
         panel.style.maxWidth = `${Math.ceil(target)}px`;
         panel.style.width = `${Math.ceil(target)}px`;
+        if (scrollArea) scrollArea.style.width = "100%";
     }, []);
 
     const itemFromEvent = (target: EventTarget | null) => {

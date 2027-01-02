@@ -11,7 +11,7 @@ test.describe("account", () => {
     await expect(screen.getByRole("button", "Manage billing")).toBeVisible();
 
     await screen.getByRole("button", "Usage", { exact: true }).tap();
-    await expect(screen.getByText("10% usage remaining")).toBeVisible();
+    await expect(screen.getByText("10 credits remaining")).toBeVisible();
     await expect(screen.getByText("3% used")).toBeVisible();
   });
 });

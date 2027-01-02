@@ -4,7 +4,7 @@ import { useMemo } from "react";
 import { cn } from "@/lib/utils";
 import { Tooltip } from "@/components/ui/tooltip";
 import { useChatStreamOptional } from "@/features/chat/lib/chat-stream-store";
-import { ContextWindowMenu, hasContextWindowData } from "@/features/chat/ui/message/context-window";
+import { ContextWindowMenu, contextUsage } from "@/features/chat/ui/message/context-window";
 
 export function UsageRing({
     percent,
@@ -55,7 +55,7 @@ export function UsageRing({
                 strokeDasharray={circumference}
                 strokeDashoffset={offset}
                 className={cn(
-                    "transition-[stroke-dashoffset] duration-300",
+                    "motion-safe:transition-[stroke-dashoffset] motion-safe:duration-300",
                     warn || clamped >= 90 ? "text-warning" : "text-accent",
                 )}
             />
@@ -74,32 +74,26 @@ export function ContextUsageButton() {
         return null;
     }, [messages]);
     const breakdown = stats?.contextBreakdown;
-    const limit = breakdown?.contextLimit || 0;
-    const used = breakdown?.estimatedTotal
-        || (stats?.inputTokens ?? 0) + (stats?.outputTokens ?? 0);
-    const percent = limit > 0 ? Math.min(100, Math.round((used / limit) * 100)) : 0;
-    const label = limit > 0 ? `${percent}% of context used` : "Context";
-    if (!hasContextWindowData(breakdown, stats?.inputTokens, stats?.outputTokens)) {
-        return null;
-    }
+    const { used, percent, limit } = contextUsage(breakdown, stats?.inputTokens, stats?.outputTokens);
+    if (!used) return null;
+    const label = limit > 0 ? percent + "% of context used" : "Context usage";
 
     return (
         <Tooltip
+            side="bottom"
             content={
-                hasContextWindowData(breakdown, stats?.inputTokens, stats?.outputTokens) ? (
-                    <ContextWindowMenu
-                        breakdown={breakdown}
-                        inputTokens={stats?.inputTokens}
-                        outputTokens={stats?.outputTokens}
-                    />
-                ) : (
-                    label
-                )
+                <ContextWindowMenu
+                    breakdown={breakdown}
+                    inputTokens={stats?.inputTokens}
+                    outputTokens={stats?.outputTokens}
+                />
             }
             className="w-72 max-w-[min(320px,calc(100vw-24px))] p-3"
         >
             <span
-                className="flex size-8 shrink-0 items-center justify-center rounded-full text-text-muted"
+                tabIndex={0}
+                role="img"
+                className="flex size-8 shrink-0 items-center justify-center rounded-md text-text-muted hover:bg-panel-hover focus-visible:bg-panel-hover"
                 aria-label={label}
             >
                 <UsageRing percent={percent} size={18} warn={percent >= 90} />

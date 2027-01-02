@@ -2,6 +2,7 @@
 
 import {
     ArrowRight,
+    Check,
     CircleHelp,
     Globe,
     LogOut,
@@ -18,6 +19,9 @@ import { SHAPE_API_BASE } from "@/lib/cloud/api";
 import { commands, useProjectState } from "@/lib/backend";
 import { HELP_LINKS } from "@/lib/errors/help-links";
 import { openSettingsWindow } from "@/lib/window/open-settings";
+import { updateSettingSection, useSettings } from "@/lib/settings";
+import { LANGUAGES, translateFixed } from "@/lib/i18n/translations";
+import { disableLocalTranslation } from "@/lib/i18n/local-translate";
 import {
     DropdownMenu,
     DropdownMenuTrigger,
@@ -93,6 +97,8 @@ export function AccountMenu({
     const shapeAuth = useShapeAuth();
     const githubAuth = useGitHubAuth();
     const { project_path } = useProjectState();
+    const { language } = useSettings().appearance;
+    const t = (text: string) => translateFixed(text, language);
 
     const displayName =
         (shapeAuth.name && !/^n\/?a$/i.test(shapeAuth.name.trim()) ? shapeAuth.name.trim() : null)
@@ -109,28 +115,31 @@ export function AccountMenu({
 
                 <DropdownMenuItem onClick={() => void openSettingsWindow()}>
                     <Settings size={16} />
-                    Settings
+                    {t("Settings")}
                     <DropdownMenuShortcut>Ctrl+,</DropdownMenuShortcut>
                 </DropdownMenuItem>
-                <DropdownMenuItem disabled>
-                    <Globe size={16} />
-                    Language
-                    <span className="ml-auto text-text-muted">English</span>
-                </DropdownMenuItem>
+                <DropdownMenuSub>
+                    <DropdownMenuSubTrigger><Globe size={16} />{t("Language")}<span className="ml-auto text-text-muted">{LANGUAGES.find((item) => item.code === language)?.name ?? "English"}</span></DropdownMenuSubTrigger>
+                    <DropdownMenuSubContent className="w-48">
+                        {LANGUAGES.map((item) => <DropdownMenuItem key={item.code} onSelect={() => { if (item.code !== language) { disableLocalTranslation(); updateSettingSection("appearance", { language: item.code, translateDynamicText: false }); } }}>
+                            <span className="flex-1">{item.name}</span>{item.code === language ? <Check size={16} /> : null}
+                        </DropdownMenuItem>)}
+                    </DropdownMenuSubContent>
+                </DropdownMenuSub>
                 <DropdownMenuSub>
                     <DropdownMenuSubTrigger>
                         <CircleHelp size={16} />
-                        Help
+                        {t("Help")}
                     </DropdownMenuSubTrigger>
                     <DropdownMenuSubContent>
                         <DropdownMenuItem onClick={() => void commands.openUrlExternal(HELP_LINKS.documentation)}>
-                            Documentation
+                            {t("Documentation")}
                         </DropdownMenuItem>
                         <DropdownMenuItem onClick={() => void commands.openUrlExternal(HELP_LINKS.changelog)}>
-                            Changelog
+                            {t("Changelog")}
                         </DropdownMenuItem>
                         <DropdownMenuItem onClick={() => void commands.openUrlExternal(HELP_LINKS.reportIssue)}>
-                            Report an issue
+                            {t("Report an issue")}
                         </DropdownMenuItem>
                     </DropdownMenuSubContent>
                 </DropdownMenuSub>
@@ -138,32 +147,32 @@ export function AccountMenu({
                 {isFree ? (
                     <DropdownMenuItem onClick={() => void commands.openUrlExternal(pricingUrl())}>
                         <Sparkles size={16} />
-                        Upgrade plan
+                        {t("Upgrade plan")}
                     </DropdownMenuItem>
                 ) : null}
                 <DropdownMenuItem onClick={() => void commands.openUrlExternal(HELP_LINKS.download)}>
                     <ArrowRight size={16} />
-                    Get apps and extensions
+                    {t("Get apps and extensions")}
                 </DropdownMenuItem>
 
                 <DropdownMenuSeparator />
                 <DropdownMenuItem onClick={() => window.dispatchEvent(new Event("shape-open-project-pick"))}>
-                    Open folder
+                    {t("Open folder")}
                 </DropdownMenuItem>
                 {project_path ? (
                     <DropdownMenuItem onClick={() => void commands.revealPath(project_path)}>
-                        Reveal in Explorer
+                        {t("Reveal in Explorer")}
                     </DropdownMenuItem>
                 ) : null}
 
                 {shapeAuth.loggedIn ? (
                     <DropdownMenuItem onClick={() => void logoutShape()}>
                         <LogOut size={16} />
-                        Log out
+                        {t("Log out")}
                     </DropdownMenuItem>
                 ) : (
                     <DropdownMenuItem onClick={() => requestShapeLogin()}>
-                        Sign in
+                        {t("Sign in")}
                     </DropdownMenuItem>
                 )}
             </DropdownMenuContent>

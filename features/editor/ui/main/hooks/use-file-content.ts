@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
-import { commands, useProjectState } from "@/lib/backend";
+import { commands, getProjectSnapshot, useProjectState } from "@/lib/backend";
+import { normalizeWorkspacePath } from "@/lib/workspace/trust";
 import { listen } from "@tauri-apps/api/event";
 import { notify } from "@/features/notifications";
 
@@ -237,11 +238,19 @@ export function useFileContent(
             if (!isDiff) return;
             loadFile(false);
         };
+        const onBranchChanged = (e: Event) => {
+            const { prefix } = (e as CustomEvent<{ prefix: string }>).detail;
+            if (isDiff || !normalizeWorkspacePath(path).startsWith(prefix)) return;
+            if (getProjectSnapshot().open_files.some((file) => file.path === path && file.is_dirty)) return;
+            void loadFile(false);
+        };
+        window.addEventListener("shape-branch-changed", onBranchChanged);
         window.addEventListener("shape-git-refresh", onGitRefresh);
 
         return () => {
             cancelled = true;
             unlistenPromise.then(u => u()).catch(() => { });
+            window.removeEventListener("shape-branch-changed", onBranchChanged);
             window.removeEventListener("shape-git-refresh", onGitRefresh);
         };
     }, [path, skipTextLoad, isDiff, project_path, savedContentRef, bufferVersionRef]);

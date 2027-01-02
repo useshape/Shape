@@ -1,13 +1,12 @@
 "use client";
 
-import { CloseSmall } from "@coolicons/react";
 
 import React, { useMemo, useRef, useState, useCallback, useEffect } from "react";
 import { createPortal } from "react-dom";
-import * as Dialog from "@radix-ui/react-dialog";
 import { useSearchParams } from "next/navigation";
 import {
     useSettings,
+    getSettings,
     updateSettingSection,
     updateSettings,
     DEFAULT_SETTINGS,
@@ -17,10 +16,10 @@ import { commands, useProjectState } from "@/lib/backend";
 import type { PackageDep, PackageInfo } from "@/lib/backend/types";
 import { resolvePackageManager } from "@/lib/workspace/package-manager";
 import { notify } from "@/features/notifications";
+import { disableLocalTranslation, enableLocalTranslation } from "@/lib/i18n/local-translate";
+import { translateFixed } from "@/lib/i18n/translations";
 import { Tooltip } from "@/components/ui/tooltip";
-import { useDialogFocusReturn, useOverlayRoot } from "@/lib/ui/overlay-root";
 import { SHAPE_PACKAGE_VERSION, resolveShapeClientVersion } from "@/lib/app/client-version";
-import { listen } from "@/lib/tauri/client-api";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { SearchInput } from "@/components/ui/search";
@@ -59,7 +58,7 @@ import { Icon } from "@/components/ui/icon";
 import { ShortcutSettings } from "./sections/shortcuts";
 import { SETTINGS_NAV, allSettingsLeaves, type SettingsNavLeaf } from "./shared/nav";
 import { PluginsSettingsView } from "./sections/plugins";
-import { McpSettingsView } from "./sections/mcp";
+import { DirectorySettingsView } from "./sections/directory";
 import { Skeleton } from "@/features/git/ui/shared/skeletons";
 import { useRouter } from "next/navigation";
 import { useShapeAuth } from "@/lib/cloud/store";
@@ -417,6 +416,28 @@ function NodeSettings({ settings }: { settings: ShapeSettings }) {
     );
 }
 
+function ChatSettings({ settings }: { settings: ShapeSettings }) {
+    const [translationPending, setTranslationPending] = useState(false);
+    return (
+        <SettingSection id="settings-chat" title="Composer">
+            <SettingRow title="Spelling suggestions" description="Suggest common corrections locally while writing.">
+                <SettingSwitch checked={settings.ai.spellingSuggestions} onChange={(spellingSuggestions) => updateSettingSection("ai", { spellingSuggestions })} />
+            </SettingRow>
+            <SettingRow title="Translate status text locally" description={translationPending ? "Downloading language pack…" : "Downloads a language pack (about 20–55 MB) and translates eligible status text on this device."}>
+                <SettingSwitch disabled={settings.appearance.language === "en" || translationPending} checked={settings.appearance.translateDynamicText} onChange={(enabled) => {
+                    if (!enabled) { disableLocalTranslation(); updateSettingSection("appearance", { translateDynamicText: false }); return; }
+                    const language = settings.appearance.language;
+                    setTranslationPending(true);
+                    void enableLocalTranslation(language).then(() => {
+                        if (getSettings().appearance.language === language) updateSettingSection("appearance", { translateDynamicText: true });
+                    }).catch(() => notify.error("Local translation unavailable", "This device could not load the language pack."))
+                        .finally(() => setTranslationPending(false));
+                }} />
+            </SettingRow>
+        </SettingSection>
+    );
+}
+
 function DeveloperSettings({ settings }: { settings: ShapeSettings }) {
     const dev = settings.developer;
     const mockChats = useMockChats();
@@ -586,13 +607,13 @@ function PrivacySettings({ settings, part }: { settings: ShapeSettings; part: "n
     }
     return (
         <>
-            <SettingSection id="settings-privacy" title="Data Control">
-                <SettingRow title="Usage telemetry" description="Anonymous product usage. Never includes chats or files.">
+            <SettingSection id="settings-privacy" title="Data Control" action={<button type="button" className="text-xs text-text-muted underline hover:text-text-primary" onClick={() => void commands.openUrlExternal(`${websiteBase}/privacy`)}>Privacy policy</button>}>
+                <SettingRow title="Privacy mode" description="Turn off optional desktop usage telemetry and diagnostics. Essential service and billing records still apply.">
                     <SettingSwitch
-                        checked={p.telemetryEnabled}
+                        checked={!p.telemetryEnabled}
                         onChange={(v) => {
-                            updateSettingSection("privacy", { telemetryEnabled: v });
-                            void applyTelemetryPreference(v);
+                            updateSettingSection("privacy", { telemetryEnabled: !v });
+                            void applyTelemetryPreference(!v);
                         }}
                     />
                 </SettingRow>
@@ -916,7 +937,6 @@ export function SettingsView({
     navPortalTarget,
     sidebarExpanded = true,
     onBack,
-    dialog = false,
     category,
     section,
 }: {
@@ -925,8 +945,6 @@ export function SettingsView({
     /** Agent sidebar expanded. When false, only Back stays in the rail. */
     sidebarExpanded?: boolean;
     onBack?: () => void;
-    /** Centered popup instead of a full page. */
-    dialog?: boolean;
     category?: string;
     section?: string;
 } = {}) {
@@ -940,14 +958,16 @@ export function SettingsView({
     const [activeLeafId, setActiveLeafId] = useState("account-profile");
     const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
     const searchRef = useRef<HTMLInputElement>(null);
-    const overlayRoot = useOverlayRoot();
-    const focusReturn = useDialogFocusReturn();
+    const [directoryTab, setDirectoryTab] = useState<"tools" | "mcp" | "skills">("tools");
 
     const resolveTargetFromDeepLink = useCallback((category?: string | null, section?: string | null): string | null => {
         if (section && ["shortcuts", "keybindings", "keyboard-shortcuts"].includes(section)) return "settings-shortcuts";
+        if (section && ["chat", "composer", "spelling"].includes(section)) return "settings-chat";
         if (section === "plugins") return "settings-ai-plugins";
-        if (section === "mcp" || section === "integrations") return "settings-mcp";
-        if (section === "rules" || section === "workflows" || section === "access" || section === "permissions" || section === "context" || section === "skills" || section === "memories") {
+        if (section && ["directory", "tools", "mcp", "integrations", "skills"].includes(section)) return "settings-directory";
+        if (category === "directory") return "settings-directory";
+        if (section === "usage") return "settings-usage";
+        if (section === "rules" || section === "workflows" || section === "access" || section === "permissions" || section === "context" || section === "memories") {
             return "settings-ai-agent";
         }
         if (section === "subagents" || section === "subagent") return "settings-ai-subagents";
@@ -983,6 +1003,9 @@ export function SettingsView({
             const target = resolveTargetFromDeepLink(category, section);
             if (!target) return;
             const leaf = allSettingsLeaves().find((l) => l.targetId === target);
+            if (target === "settings-directory") {
+                setDirectoryTab(section === "skills" ? "skills" : section === "mcp" || section === "integrations" ? "mcp" : "tools");
+            }
             if (leaf) setActiveLeafId(leaf.id);
         },
         [resolveTargetFromDeepLink],
@@ -1002,24 +1025,8 @@ export function SettingsView({
             applyNavigation(custom.detail?.category, custom.detail?.section);
         };
         window.addEventListener("shape-settings-navigate", handler as EventListener);
-        let unlisten: (() => void) | null = null;
-        void listen<{ category?: string; section?: string; path?: string }>(
-            "shape-settings-navigate",
-            (event) => {
-                if (event.payload?.path) {
-                    router.push(event.payload.path);
-                    return;
-                }
-                applyNavigation(event.payload.category, event.payload.section);
-            },
-        )
-            .then((fn) => {
-                unlisten = fn;
-            })
-            .catch(() => undefined);
         return () => {
             window.removeEventListener("shape-settings-navigate", handler as EventListener);
-            unlisten?.();
         };
     }, [applyNavigation, router]);
 
@@ -1034,6 +1041,8 @@ export function SettingsView({
             children: group.children.filter((leaf) => {
                 if (hide.has(leaf.id)) return false;
                 if (!q) return true;
+                if (leaf.id === "chat" && "chat composer spelling suggestions".includes(q)) return true;
+                if (leaf.id === "directory" && "tools mcp servers skills".includes(q)) return true;
                 return leaf.label.toLowerCase().includes(q) || group.label.toLowerCase().includes(q);
             }),
         })).filter((group) => group.children.length > 0);
@@ -1047,21 +1056,21 @@ export function SettingsView({
         setActiveLeafId(leaf.id);
     };
 
-    const frame = (
+    return (
         <div
             className={cn(
                 "flex h-full min-h-0 w-full min-w-0 overflow-hidden",
-                dialog || navPortalTarget ? "bg-panel" : "bg-background",
+                navPortalTarget ? "bg-panel" : "bg-background",
             )}
         >
             {(() => {
                 const collapsed = Boolean(navPortalTarget) && !sidebarExpanded;
                 const nav = (
                     <div className="flex h-full min-h-0 w-full flex-col overflow-hidden">
-                        {onBack && !dialog ? (
+                        {onBack || !navPortalTarget ? (
                             <HostedSidebarBack
-                                label="Chat"
-                                onBack={onBack}
+                                label="Back to app"
+                                onBack={onBack ?? (() => router.push("/"))}
                                 collapsed={collapsed}
                             />
                         ) : null}
@@ -1091,7 +1100,7 @@ export function SettingsView({
                                     ) : null}
                                     {filteredNav.map((group) => (
                                         <div key={group.id}>
-                                            <div className="px-1.5 pb-1 text-sm text-text-muted/50">{group.label}</div>
+                                            <div className="px-1.5 pb-1 text-sm text-text-muted/50">{translateFixed(group.label, settings.appearance.language)}</div>
                                             <div className="space-y-0.5">
                                                 {group.children.map((leaf) => {
                                                     const active = activeLeafId === leaf.id;
@@ -1111,7 +1120,7 @@ export function SettingsView({
                                                             )}
                                                         >
                                                             <Icon icon={leaf.icon} className="icon-md settings-nav-icon"/>
-                                                            <span className="min-w-0 flex-1 truncate">{leaf.label}</span>
+                                                            <span className="min-w-0 flex-1 truncate">{translateFixed(leaf.label, settings.appearance.language)}</span>
                                                         </button>
                                                     );
                                                     return disabled ? (
@@ -1138,7 +1147,7 @@ export function SettingsView({
                         )}
                     </div>
                 );
-                if (navPortalTarget && !dialog) return createPortal(nav, navPortalTarget);
+                if (navPortalTarget) return createPortal(nav, navPortalTarget);
                 return (
                     <aside className="flex w-[min(18rem,40%)] shrink-0 flex-col overflow-hidden bg-card">
                         {nav}
@@ -1150,15 +1159,17 @@ export function SettingsView({
                     <div className="absolute inset-0 min-h-0">
                         <PluginsSettingsView />
                     </div>
-                ) : activeLeafId === "mcp" ? (
-                    <div className="absolute inset-0 min-h-0">
-                        <McpSettingsView />
+                ) : activeLeafId === "directory" ? (
+                    <div className="absolute inset-0 overflow-y-auto overscroll-contain px-4 py-6 sm:px-8">
+                        <div id="settings-directory" className="mx-auto w-full max-w-3xl">
+                            <DirectorySettingsView key={directoryTab} initialTab={directoryTab} />
+                        </div>
                     </div>
                 ) : (
-                    <div className="absolute inset-0 overflow-y-auto px-4 py-8 sm:px-8">
-                        <div className="mx-auto w-full max-w-4xl">
+                    <div key={activeLeafId} className="absolute inset-0 overflow-y-auto overscroll-contain px-4 py-6 sm:px-8">
+                        <div className="mx-auto w-full max-w-3xl">
                             <h1 className="mb-6 text-2xl font-medium text-text-primary">
-                                {allSettingsLeaves().find((leaf) => leaf.id === activeLeafId)?.label}
+                                {translateFixed(allSettingsLeaves().find((leaf) => leaf.id === activeLeafId)?.label ?? "", settings.appearance.language)}
                             </h1>
                             {activeLeafId === "account-profile" ? <AccountSettingsPanel /> : null}
                             {activeLeafId === "ai-models" ? <AiSettings settings={settings} page="models" /> : null}
@@ -1169,6 +1180,7 @@ export function SettingsView({
                                 </div>
                             ) : null}
                             {activeLeafId === "account-usage" ? <UsageSettingsPanel /> : null}
+                            {activeLeafId === "chat" ? <ChatSettings settings={settings} /> : null}
                             {activeLeafId === "terminal" ? <TerminalSettings settings={settings} /> : null}
                             {activeLeafId === "github" ? <GitSettings settings={settings} /> : null}
                             {activeLeafId === "shortcuts" ? <ShortcutSettings /> : null}
@@ -1211,61 +1223,5 @@ export function SettingsView({
                 </AlertDialogContent>
             </AlertDialog>
         </div>
-    );
-    if (!dialog) return frame;
-    const panelClass = "flex h-[min(740px,calc(100vh-48px))] w-[min(1120px,calc(100vw-48px))] overflow-hidden rounded-xl border border-border-subtle bg-panel shadow-lg";
-    if (!onBack) {
-        return (
-            <div className="fixed inset-0 z-overlay flex items-center justify-center bg-black/55 p-6">
-                <div className={cn("relative", panelClass)}>{frame}</div>
-            </div>
-        );
-    }
-    return (
-        <Dialog.Root open onOpenChange={(open) => { if (!open) onBack(); }}>
-            <Dialog.Portal container={overlayRoot}>
-                <Dialog.Overlay className="fixed inset-0 z-overlay bg-black/55" />
-                <div data-tauri-drag-region className="fixed inset-x-0 top-0 z-titlebar-controls h-titlebar bg-transparent" />
-                <Dialog.Content
-                    className={cn("fixed left-1/2 top-1/2 z-overlay-content -translate-x-1/2 -translate-y-1/2 outline-none", panelClass)}
-                    aria-describedby={undefined}
-                    aria-modal="true"
-                    onPointerDownOutside={(event) => {
-                        const node = event.target;
-                        if (node instanceof Element && node.closest("[data-tauri-drag-region]")) {
-                            event.preventDefault();
-                        }
-                    }}
-                    onInteractOutside={(event) => {
-                        const node = event.target;
-                        if (node instanceof Element && node.closest("[data-tauri-drag-region]")) {
-                            event.preventDefault();
-                        }
-                    }}
-                    onOpenAutoFocus={(event) => {
-                        focusReturn.capture();
-                        if (searchRef.current) {
-                            event.preventDefault();
-                            searchRef.current.focus({ preventScroll: true });
-                        }
-                    }}
-                    onCloseAutoFocus={focusReturn.restore}
-                >
-                    <Dialog.Title className="sr-only">Settings</Dialog.Title>
-                    <Tooltip content="Close settings">
-                        <Dialog.Close asChild>
-                            <button
-                                type="button"
-                                aria-label="Close settings"
-                                className="absolute top-3 right-3 z-10 flex size-8 items-center justify-center rounded-full border border-border/20 bg-surface-5 text-text-muted hover:bg-panel-hover hover:text-text-primary"
-                            >
-                                <Icon icon={CloseSmall} />
-                            </button>
-                        </Dialog.Close>
-                    </Tooltip>
-                    {frame}
-                </Dialog.Content>
-            </Dialog.Portal>
-        </Dialog.Root>
     );
 }

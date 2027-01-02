@@ -989,7 +989,6 @@ export function useChatSession() {
             selectedModel,
             selectionContextRef,
             selectedModelRef,
-            chatTitle,
             reasoningEffort,
             refreshMetadata,
         });

@@ -204,6 +204,30 @@ pub fn decide(
     }
 }
 
+/// Match the entire message. A short command or a greeting followed by a task
+/// still needs the normal workspace and tools.
+pub fn greeting_or_identity(message: &str) -> bool {
+    if message.len() > 96 {
+        return false;
+    }
+    let normalized = message.to_ascii_lowercase();
+    let words = normalized
+        .split(|c: char| c.is_whitespace() || matches!(c, ',' | '!' | '?' | '.'))
+        .filter(|word| !word.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ");
+    let rest = ["hello ", "hi ", "hey "]
+        .iter()
+        .find_map(|prefix| words.strip_prefix(prefix))
+        .unwrap_or(&words);
+    !rest.is_empty() && rest.split(" and ").all(|phrase| matches!(
+        phrase,
+        "hi" | "hello" | "hey" | "yo" | "thanks" | "thank you" | "how are you"
+            | "who are you" | "what are you" | "what is your name" | "what's your name"
+            | "what model are you" | "which model are you" | "what model are you using"
+    ))
+}
+
 /// True when they asked for a plan document instead of the implementation.
 /// Wording is the intent (a plan, and not "then build it"), not a fixed sentence.
 pub fn wants_plan_document(message: &str) -> bool {
@@ -266,6 +290,16 @@ pub fn wants_adversarial_review(message: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn social_only_turns_never_swallow_tasks_or_resume_commands() {
+        for text in ["Hi!", "how are you and who are you", "Hey, what model are you?"] {
+            assert!(greeting_or_identity(text));
+        }
+        for text in ["", "yes", "ok", "hey fix it", "Hi, and check git", "who are you calling?", "thanks and deploy", "hi <attached_image>"] {
+            assert!(!greeting_or_identity(text), "{text}");
+        }
+    }
 
     #[test]
     fn packs_ignore_the_wording() {

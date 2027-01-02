@@ -89,6 +89,7 @@ impl McpState {
                     url,
                     auth,
                     bearer,
+                    &server.headers,
                 ))
             })?;
             return Ok(ConnectedClient::Http(client));
@@ -105,13 +106,21 @@ impl McpState {
     }
 
     pub fn sync_servers(&self, servers: Vec<McpServerConfig>) -> Result<Vec<McpStatusEntry>, String> {
+        let mut clients = self.clients.lock().map_err(|e| e.to_string())?;
         {
             let mut configs = self.configs.lock().map_err(|e| e.to_string())?;
+            // Toggling a tool changes policy only. Keep existing sessions alive.
+            clients.retain(|id, _| {
+                let old = configs.iter().find(|s| s.id == *id);
+                let new = servers.iter().find(|s| s.id == *id);
+                matches!((old, new), (Some(a), Some(b)) if b.enabled
+                    && a.name == b.name && a.transport == b.transport
+                    && a.command == b.command && a.args == b.args && a.env == b.env
+                    && a.headers == b.headers && a.url == b.url && a.auth == b.auth
+                    && a.oauth_client_id == b.oauth_client_id)
+            });
             *configs = servers.clone();
         }
-
-        let mut clients = self.clients.lock().map_err(|e| e.to_string())?;
-        clients.clear();
 
         let mut statuses = Vec::new();
 
@@ -128,6 +137,18 @@ impl McpState {
                 continue;
             }
 
+            if let Some(existing) = clients.get(&server.id) {
+                let guard = existing.lock().map_err(|e| e.to_string())?;
+                statuses.push(McpStatusEntry {
+                    id: server.id,
+                    name: server.name,
+                    status: McpServerStatus::Connected,
+                    tool_count: guard.tools().len(),
+                    error: None,
+                    auth: server.auth,
+                });
+                continue;
+            }
             match Self::connect_server(&server) {
                 Ok(client) => {
                     let tool_count = client.tools().len();
@@ -248,13 +269,13 @@ impl McpState {
 
     #[allow(dead_code)]
     pub fn tools_as_openai_schema(&self) -> Result<Vec<Value>, String> {
+        let tools = self.all_tools()?;
         let configs = self.configs.lock().map_err(|e| e.to_string())?;
         let disabled: HashMap<&str, &Vec<String>> = configs
             .iter()
             .map(|c| (c.id.as_str(), &c.disabled_tools))
             .collect();
-        Ok(self
-            .all_tools()?
+        Ok(tools
             .into_iter()
             .filter(|t| {
                 !disabled
@@ -277,9 +298,12 @@ impl McpState {
 
     /// Page of MCP tools for `mcp_search`. Schemas stay out of the cached prefix.
     pub fn search_catalog(&self, query: &str, offset: usize, limit: usize) -> Result<String, String> {
-        let tools = self.all_tools()?;
+        let mut tools = self.all_tools()?;
         let hints: HashMap<String, String> = {
             let configs = self.configs.lock().map_err(|e| e.to_string())?;
+            tools.retain(|tool| configs.iter().any(|config| {
+                config.id == tool.server_id && config.enabled && !config.disabled_tools.contains(&tool.name)
+            }));
             configs
                 .iter()
                 .filter_map(|c| {
@@ -319,7 +343,7 @@ impl McpState {
                         .unwrap_or(false);
                     if blocked {
                         return Err(format!(
-                            "MCP tool is disabled in Integrations: {}",
+                            "MCP tool is disabled in Directory: {}",
                             qualified_name
                         ));
                     }

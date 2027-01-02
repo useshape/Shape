@@ -371,6 +371,7 @@ pub fn run() {
             agent::commands::conversation::delete_conversation,
             agent::commands::conversation::rename_conversation,
             agent::commands::approvals::stop_chat_message,
+            agent::commands::approvals::stop_chat_helpers,
             agent::tools::browse::agent_browse_stop,
             agent::tools::browse::agent_browse_pointer,
             agent::tools::browse::list_browse_wallpapers,

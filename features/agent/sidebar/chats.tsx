@@ -35,7 +35,9 @@ import { RevealName } from "@/components/ui/reveal-name";
 import { cn } from "@/lib/utils";
 import { Tooltip } from "@/components/ui/tooltip";
 import { notify } from "@/features/notifications";
-import { useIsChatGenerating } from "@/features/chat/lib/generating-chats";
+import { useChatActivity, useIsChatGenerating } from "@/features/chat/lib/generating-chats";
+import { activityState, AgentSnake } from "@/components/ui/agent-snake";
+import { useStatusTranslation } from "@/lib/i18n/use-translation";
 import { isThreadTabId, NEW_CHAT_TAB_ID } from "@/features/chat/ui/shell/tabs";
 import {
     clearChatUnread,
@@ -207,6 +209,8 @@ function ChatRow({
     onToggleSelect?: () => void;
 }) {
     const generating = useIsChatGenerating(id);
+    const activity = useChatActivity(id);
+    const translatedActivity = useStatusTranslation(activity.text);
     const [renaming, setRenaming] = useState(false);
     const [draft, setDraft] = useState(title);
     const inputRef = useRef<HTMLInputElement>(null);
@@ -422,7 +426,7 @@ function ChatRow({
                                 <button
                                     ref={rowRef}
                                     type="button"
-                                    aria-label={title}
+                                    aria-label={generating ? `${title} — ${translatedActivity}` : title}
                                     aria-current={active || undefined}
                                     onClick={(event) => {
                                         if (event.ctrlKey || event.metaKey) {
@@ -433,19 +437,17 @@ function ChatRow({
                                     }}
                                     className="flex min-w-0 flex-1 items-center gap-2 text-left"
                                 >
-                                    {selecting ? null : <span aria-hidden />}
+                                    {!selecting && generating ? <span className="group/activity ml-2 inline-flex min-w-0 shrink-0 items-center gap-1 text-text-muted">
+                                        <AgentSnake state={activityState(`${activity.label} ${activity.text}`)} />
+                                        <span className="grid grid-cols-[0fr] transition-[grid-template-columns] duration-150 group-hover/activity:grid-cols-[1fr] group-focus-within/chat:grid-cols-[1fr] motion-reduce:transition-none">
+                                            <span className="min-w-0 overflow-hidden"><span className="block max-w-32 truncate whitespace-nowrap text-xs">{translatedActivity}</span></span>
+                                        </span>
+                                    </span> : selecting ? null : <span aria-hidden />}
                                     <span className={cn("block min-w-0 flex-1 truncate text-sm text-text-primary", unread ? "font-medium" : "font-normal")}>
                                         <RevealName text={title} appear={fresh} />
                                     </span>
                                 </button>
                                 <span className="flex shrink-0 items-center gap-1">
-                                    {generating ? (
-                                        <span className="imsg-typing imsg-typing-sm text-text-muted" aria-hidden>
-                                            <span />
-                                            <span />
-                                            <span />
-                                        </span>
-                                    ) : null}
                                     {when ? (
                                         <span className="shrink-0 text-xs tabular-nums text-text-muted">{when}</span>
                                     ) : null}

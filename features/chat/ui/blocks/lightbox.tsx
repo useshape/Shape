@@ -5,7 +5,6 @@ import { Plus, CloseSmall, Minus } from "@coolicons/react";
 import * as Lightbox from "@ramka/react/lightbox";
 import React from "react";
 import { Icon } from "@/components/ui/icon";
-import { WINDOWS_CONTROLS_WIDTH, useChromeKind } from "@/lib/ui/chrome-platform";
 import { mediaSrc } from "@/lib/ui/media-src";
 import { cn } from "@/lib/utils";
 import type { DesignPreviewItem } from "./gallery";
@@ -50,8 +49,7 @@ type Slide = { id: string; src: string; title: string; html: boolean };
 /** Glass pill from the Ramka default preset. The app is dark, so the dark recipe is the resting style. */
 const controlClass = cn(
     "inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-full",
-    "border border-white/25 bg-neutral-900/45 text-white",
-    "shadow-[0_0_0_0.5px_#000,0_0.5px_1px_rgb(0_0_0/0.45),inset_0_0.5px_0_rgb(255_255_255/0.14)]",
+    "border-0 bg-neutral-900/45 text-white",
     "backdrop-blur-[40px] backdrop-saturate-150",
     "outline-none hover:bg-white/10 active:scale-[0.96]",
     "disabled:pointer-events-none disabled:opacity-30",
@@ -146,8 +144,6 @@ export function MediaLightbox({
         if (open) setIndex(initialIndex);
     }, [open, initialIndex, slides.length]);
 
-    const chrome = useChromeKind();
-    const controlsRight = chrome === "windows" ? WINDOWS_CONTROLS_WIDTH + 8 : 12;
     if (slides.length === 0) return null;
     const current = slides[Math.min(index, slides.length - 1)] ?? slides[0];
     const solo = slides.length <= 1;
@@ -191,10 +187,9 @@ export function MediaLightbox({
                     )}
                 >
                     <div
-                        className="absolute top-[calc(0.75rem_+_env(safe-area-inset-top,0px))] z-[3] flex gap-2"
-                        style={{ right: controlsRight }}
+                        className="absolute right-[calc(var(--lb-inset-inline)_+_0.5rem)] top-[calc(var(--lb-inset-top)_+_0.5rem)] z-[3] flex gap-2"
                     >
-                        <div className="inline-flex items-stretch overflow-hidden rounded-full border border-white/25 bg-neutral-900/45 backdrop-blur-[40px]">
+                        <div className="inline-flex items-stretch overflow-hidden rounded-full bg-neutral-900/45 backdrop-blur-[40px]">
                             <Lightbox.ZoomOut aria-label="Zoom out" className={cn(controlClass, "rounded-none border-0 bg-transparent shadow-none")}>
                                 <Icon icon={Minus} />
                             </Lightbox.ZoomOut>
@@ -270,7 +265,7 @@ export function MediaLightbox({
                             "pointer-events-none absolute inset-x-0 bottom-0 z-[1] flex flex-col items-center px-3",
                             solo
                                 ? "min-h-(--lb-inset-bottom) justify-center"
-                                : "pb-[calc(6.875rem_+_env(safe-area-inset-bottom,0px))]",
+                                : "h-(--lb-inset-bottom) justify-start pt-1",
                         )}
                     >
                         <Lightbox.Caption className="pointer-events-auto block max-w-full truncate text-[0.8125rem] leading-tight font-medium text-neutral-50" />

@@ -39,6 +39,7 @@ export interface McpServerConfig {
     command: string;
     args: string[];
     env: Record<string, string>;
+    headers?: Record<string, string>;
     url?: string;
     auth: "none" | "oauth";
     enabled: boolean;
@@ -100,6 +101,8 @@ export interface ShapeSettings {
         prAttribution: boolean;
     };
     ai: {
+        sendShortcut: "enter" | "mod-enter";
+        spellingSuggestions: boolean;
         maxContextLines: number;
         autoApplyEdits: boolean;
         enabledModels: string[];
@@ -257,6 +260,8 @@ export interface ShapeSettings {
     appearance: {
         /** Color theme. */
         colorTheme: ColorThemeSetting;
+        language: string;
+        translateDynamicText: boolean;
     };
     skills: {
         /** Extra folders scanned for skill files, in the order the user added them. */
@@ -315,6 +320,8 @@ export const DEFAULT_SETTINGS: ShapeSettings = {
         prAttribution: true,
     },
     ai: {
+        sendShortcut: "enter",
+        spellingSuggestions: true,
         maxContextLines: 200,
         autoApplyEdits: false,
         enabledModels: [],
@@ -426,6 +433,8 @@ export const DEFAULT_SETTINGS: ShapeSettings = {
     },
     appearance: {
         colorTheme: "dark",
+        language: "en",
+        translateDynamicText: false,
     },
 };
 

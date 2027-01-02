@@ -25,7 +25,6 @@ import {
     type ShapeSettings,
     updateSettingSection,
 } from "@/lib/settings";
-import { OPTIONAL_TOOL_GROUPS } from "@/lib/settings/optional-tools";
 import { Textarea } from "@/components/ui/textarea";
 import {
     SettingSection,
@@ -620,29 +619,6 @@ export function AiSettingsPanel({
                         onChange={(on) => updateSettingSection("ai", { autoApplyEdits: on })}
                     />
                 </SettingRow>
-                </SettingCard>
-            </SettingSection>
-            <SettingSection id="settings-ai-tools" title="Tools">
-                <SettingCard>
-                    {OPTIONAL_TOOL_GROUPS.map((group) => {
-                        const disabled = new Set(a.disabledTools ?? []);
-                        const on = !disabled.has(group.id);
-                        return (
-                            <SettingRow key={group.id} title={group.title} description={group.description}>
-                                <SettingSwitch
-                                    checked={on}
-                                    onChange={(enabled) => {
-                                        const next = new Set(a.disabledTools ?? []);
-                                        if (enabled) next.delete(group.id);
-                                        else next.add(group.id);
-                                        const disabledTools = [...next];
-                                        updateSettingSection("ai", { disabledTools });
-                                        void commands.updateTurnPolicy({ disabledTools });
-                                    }}
-                                />
-                            </SettingRow>
-                        );
-                    })}
                 </SettingCard>
             </SettingSection>
                 </>

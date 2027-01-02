@@ -63,6 +63,8 @@ pub struct AgentTurnConfig<'a> {
 
 pub struct AgentTurnOutcome {
     pub response_text: String,
+    /// The latest provider prompt, independent of cumulative usage over tool rounds.
+    pub last_prompt_tokens: usize,
     pub loop_count: usize,
     /// When the model stream died mid-turn (e.g. provider 403), we keep the
     /// partial tool transcript but surface this to the UI as `chat_complete.error`.
@@ -196,6 +198,10 @@ async fn hold_for_helpers(
         }));
         return !config.cancel.is_cancelled();
     }
+    streaming::emit_chat_status(
+        config.app_handle,
+        json!({ "phase": "model", "label": "Waiting for subagents", "conversationId": id }),
+    );
     crate::agent::parent_resume::wait_for_update(id, &config.cancel).await;
     !config.cancel.is_cancelled()
 }
@@ -374,7 +380,11 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
             .turn_policy_for(config.proxy_ctx.conversation_id.as_deref())
             .disabled_tools,
     );
-    let mut pack_sig = String::new();
+    // The entry point already assembled the initial tools, including any
+    // turn-specific extras. Only rebuild when a tool pack changes.
+    let mut pack_sig = config.agent_state
+        .session_packs(conversation_id.as_deref().unwrap_or_default()).signature();
+    let mut last_prompt_tokens = 0;
     let mut steer_marks: Vec<(usize, String)> = Vec::new();
 
     'outer: loop {
@@ -588,6 +598,7 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
             );
         }
         record_usage(&config, outcome.input_tokens, outcome.output_tokens);
+        last_prompt_tokens = outcome.input_tokens;
         append_persisted_think(&mut final_full_response, outcome.reasoning.as_deref());
 
         if config.cancel.is_cancelled() {
@@ -1557,6 +1568,7 @@ pub async fn run_agent_turn(mut config: AgentTurnConfig<'_>) -> Result<AgentTurn
 
     Ok(AgentTurnOutcome {
         response_text: final_full_response,
+        last_prompt_tokens,
         loop_count,
         interrupt_error,
         wrote_files,

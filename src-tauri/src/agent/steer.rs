@@ -85,6 +85,7 @@ pub fn apply_unconfident(
 }
 
 pub async fn fetch(
+    client: &reqwest::Client,
     access_token: &str,
     message: &str,
     mode: &str,
@@ -96,12 +97,9 @@ pub async fn fetch(
     }
     let base = crate::core::website_url::shape_website_base();
     let url = format!("{}/api/agent/steer", base.trim_end_matches('/'));
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_millis(STEER_TIMEOUT_MS))
-        .build()
-        .ok()?;
     let mut req = client
         .post(&url)
+        .timeout(Duration::from_millis(STEER_TIMEOUT_MS))
         .header("Authorization", format!("Bearer {}", access_token))
         .header("Content-Type", "application/json")
         .json(&json!({ "message": message, "mode": mode }));

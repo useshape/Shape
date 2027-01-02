@@ -9,6 +9,7 @@ const ACTIVE_REPO_PREFIX = "shape-active-git-repo:";
 let cachedRepos: GitRepoInfo[] = [];
 let cachedWorkspace: string | null = null;
 let discoverSeq = 0;
+let pendingDiscovery: { root: string; result: Promise<GitRepoInfo[]> } | null = null;
 const repoForFileCache = new Map<string, string | null>();
 
 function normalize(p: string): string {
@@ -24,19 +25,27 @@ export async function discoverGitRepos(workspaceRoot: string): Promise<GitRepoIn
     if (cachedWorkspace === root && cachedRepos.length > 0) {
         return cachedRepos;
     }
+    if (pendingDiscovery?.root === root) return pendingDiscovery.result;
     const seq = ++discoverSeq;
-    const repos = await commands.gitDiscoverRepos(workspaceRoot);
-    // Last in-flight discover wins the shared cache; stale completions are ignored.
-    if (seq === discoverSeq) {
-        cachedWorkspace = root;
-        cachedRepos = repos;
-        repoForFileCache.clear();
+    const result = commands.gitDiscoverRepos(workspaceRoot);
+    pendingDiscovery = { root, result };
+    try {
+        const repos = await result;
+        // Last in-flight discover wins the shared cache; stale completions are ignored.
+        if (seq === discoverSeq) {
+            cachedWorkspace = root;
+            cachedRepos = repos;
+            repoForFileCache.clear();
+        }
+        return repos;
+    } finally {
+        if (seq === discoverSeq) pendingDiscovery = null;
     }
-    return repos;
 }
 
 export function invalidateGitRepoCache(): void {
     discoverSeq += 1;
+    pendingDiscovery = null;
     cachedRepos = [];
     cachedWorkspace = null;
     repoForFileCache.clear();
@@ -172,7 +181,8 @@ export function useGitRepos(workspaceRoot: string | null) {
     }, [rescan]);
 
     useEffect(() => {
-        const onRefresh = () => {
+        const onRefresh = (event: Event) => {
+            if ((event as CustomEvent).detail?.branchChanged) return;
             void rescan(true);
         };
         window.addEventListener("shape-git-refresh", onRefresh);

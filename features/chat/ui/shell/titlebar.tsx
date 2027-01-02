@@ -1,5 +1,6 @@
 "use client";
 
+import { ContextUsageButton } from "../composer/usage";
 import { Filter, PanelBottom } from "@coolicons/react";
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
@@ -213,6 +214,7 @@ export function ChatTitlebar({
                     </DropdownMenuContent>
                 </DropdownMenu>
             ) : null}
+            {!subagentId ? <ContextUsageButton /> : null}
             <ChromeIconButton
                 label={terminalOpen ? "Hide terminal" : "Show terminal"}
                 active={terminalOpen}

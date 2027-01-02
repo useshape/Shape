@@ -1,11 +1,11 @@
 "use client";
 
-import { Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import Image from "next/image";
 import { useProjectState } from "@/lib/backend";
 import { cn } from "@/lib/utils";
-import { AgentSidebar, AGENT_SIDEBAR_NAV_SLOT } from "./sidebar";
+import { AgentSidebar } from "./sidebar";
 import { AgentChrome } from "./chrome";
 import type { AgentOverlay } from "./overlay";
 import { DevRunHost } from "@/features/terminal/dev-run-host";
@@ -25,10 +25,6 @@ const AgentWorkspace = dynamic(
 );
 const AgentOverlayView = dynamic(
     () => import("./overlay").then((mod) => mod.AgentOverlayView),
-    { ssr: false },
-);
-const SettingsView = dynamic(
-    () => import("@/features/settings/ui/settings").then((mod) => mod.SettingsView),
     { ssr: false },
 );
 
@@ -97,27 +93,15 @@ export function AgentLayout({ children }: { children: React.ReactNode }) {
 
     useEffect(() => startAgentBackgroundExitToasts(), []);
 
-    // Resolve sidebar nav portal target when overlay / explorer needs it.
     useEffect(() => {
-        if (!overlay) {
-            setNavSlot(null);
-            return;
-        }
-        const find = () => document.getElementById(AGENT_SIDEBAR_NAV_SLOT);
-        setNavSlot(find());
-        const id = window.setInterval(() => {
-            const el = find();
-            if (el) {
-                setNavSlot(el);
-                window.clearInterval(id);
-            }
-        }, 30);
-        const stop = window.setTimeout(() => window.clearInterval(id), 1500);
-        return () => {
-            window.clearInterval(id);
-            window.clearTimeout(stop);
-        };
-    }, [overlay, sidebarOpen]);
+        if (!isTauriRuntime()) return;
+        const subscription = import("@/lib/tauri/client-api").then(({ listen }) =>
+            listen<{ category?: string; section?: string }>("shape-open-settings", ({ payload }) =>
+                setOverlay({ ...payload, type: "settings" }),
+            ),
+        );
+        return () => { void subscription.then((stop) => stop()); };
+    }, []);
 
     useEffect(() => {
         if (!splash) return;
@@ -284,7 +268,7 @@ export function AgentLayout({ children }: { children: React.ReactNode }) {
                 return;
             }
             setOverlay(detail);
-            persistSidebar(true);
+            if (detail.type !== "settings") persistSidebar(true);
         };
         const onReset = () => {
             setOverlay(null);
@@ -455,24 +439,14 @@ export function AgentLayout({ children }: { children: React.ReactNode }) {
         };
     }, [openWorkspaceTerminal]);
 
-    const blockingOverlay = overlay && overlay.type !== "settings" ? overlay : null;
-    const overlayOpen = blockingOverlay != null;
-    const showWorkspace = Boolean(project_path) && !overlayOpen;
+    const settingsOpen = overlay?.type === "settings";
+    const overlayOpen = overlay != null;
+    const showWorkspace = Boolean(project_path) && (!overlayOpen || settingsOpen);
     const rightExpanded = workspaceOpen && showWorkspace && workspaceFits;
     const { isMaximized, minimize, toggleMaximize, close } = useWindowControls();
 
     return (
         <div className="relative flex h-full min-h-0 w-full overflow-hidden bg-sidebar">
-            {overlay?.type === "settings" ? (
-                <Suspense fallback={null}>
-                    <SettingsView
-                        dialog
-                        category={overlay.category}
-                        section={overlay.section}
-                        onBack={() => setOverlay(null)}
-                    />
-                </Suspense>
-            ) : null}
             <DevRunHost />
             <ProjectQuickPickHost />
             {splash ? (
@@ -501,7 +475,8 @@ export function AgentLayout({ children }: { children: React.ReactNode }) {
 
             <AgentSidebar
                 expanded
-                open={sidebarOpen}
+                open={settingsOpen || sidebarOpen}
+                navRef={setNavSlot}
                 overlay={overlay}
                 onToggleSidebar={toggleSidebar}
                 onSearch={() => {
@@ -512,9 +487,24 @@ export function AgentLayout({ children }: { children: React.ReactNode }) {
                     );
                 }}
             />
+            {overlay ? (
+                <div className="flex min-h-0 min-w-0 flex-1 flex-col border-l border-border/50 bg-panel">
+                    <div data-tauri-drag-region className="h-titlebar shrink-0" />
+                    <div className="min-h-0 flex-1">
+                        <AgentOverlayView
+                            overlay={overlay}
+                            onClose={() => setOverlay(null)}
+                            navPortalTarget={navSlot}
+                            sidebarExpanded={settingsOpen || sidebarOpen}
+                        />
+                    </div>
+                </div>
+            ) : null}
+            {/* Keep drafts, running chats, terminal sessions and editor state mounted. */}
             <div className={cn(
                 "relative flex min-h-0 min-w-0 flex-1 flex-row overflow-hidden border-l border-border/50 bg-panel",
-            )} data-agent-panel="">
+                overlayOpen && "hidden",
+            )} inert={overlayOpen} data-agent-panel="">
                 <div className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden" data-chat-stage="">
                 <AgentChrome
                     rightOpen={rightExpanded}
@@ -528,16 +518,7 @@ export function AgentLayout({ children }: { children: React.ReactNode }) {
                 <div className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden">
                 <div className="relative flex min-w-0 flex-1 flex-col overflow-hidden" data-orbit-stage="">
                     <div className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-                            {blockingOverlay ? (
-                                <div className="relative min-h-0 min-w-0 flex-1 overflow-hidden">
-                                    <AgentOverlayView
-                                        overlay={blockingOverlay}
-                                        onClose={() => setOverlay(null)}
-                                        navPortalTarget={navSlot}
-                                        sidebarExpanded={sidebarOpen}
-                                    />
-                                </div>
-                            ) : project_path ? (
+                            {project_path ? (
                                 <div className="relative min-h-0 min-w-0 flex-1 overflow-hidden">
                                     <Chat className="bg-transparent" />
                                 </div>

@@ -38,7 +38,7 @@ import {
 } from "@/components/ui/context";
 import { providerIcon } from "@/lib/ui/provider-icon";
 import { MentionPicker } from "./mentions";
-import { composerGhost, composerSpell, loadComposerPrompts, rememberComposerPrompt } from "@/lib/chat/composer-complete";
+import { useLocalCorrections } from "@/lib/chat/use-local-corrections";
 import { ComposerAttachments, type ComposerAttachment } from "./attachments";
 import { composerAcceptAttribute, isAllowedComposerFile } from "./files";
 import { MediaLightbox } from "../blocks/lightbox";
@@ -69,7 +69,7 @@ import { commands, useProjectState } from "@/lib/backend";
 import { updateSettingSection, useSettings, type AutoRunModeSetting } from "@/lib/settings";
 import { useShapeAuth } from "@/lib/cloud/store";
 import { SearchInput } from "@/components/ui/search";
-import { composerSteerQuery, estimateSendCredits, samePredictorPacks, type PredictorPacks } from "@/lib/chat/estimate-tokens";
+import { composerSteerQuery, estimateSendCredits, estimateTokens, samePredictorPacks, type PredictorPacks } from "@/lib/chat/estimate-tokens";
 import { loadSteerExtras } from "@/lib/chat/steer-preview";
 import { effortDisplayLabel, effortsForModel, type ReasoningEffort } from "./reasoning-effort";
 import { ShapeAutoIcon } from "@/lib/ui/provider-icon";
@@ -87,6 +87,8 @@ type ChatInputProps = {
     onKeyDown: (e: React.KeyboardEvent) => void;
     onSendMessage: () => void;
     onStopMessage: () => void;
+    hasRunningSubagents?: boolean;
+    onStopSubagents?: () => void;
     setWebSearch: (s: string) => void;
     setUploadedFiles: React.Dispatch<React.SetStateAction<ComposerAttachment[]>>;
     addUploadedFiles: (files: File[], peaks?: number[][]) => void;
@@ -131,6 +133,8 @@ export const ChatInput = React.memo(function ChatInput({
     onKeyDown,
     onSendMessage,
     onStopMessage,
+    hasRunningSubagents = false,
+    onStopSubagents,
     setUploadedFiles,
     addUploadedFiles,
     selectedModel,
@@ -163,7 +167,7 @@ export const ChatInput = React.memo(function ChatInput({
     const { project_path } = useProjectState();
     const catalogState = useShapeCatalog();
     const { catalog } = catalogState;
-    const allModels = resolveChatModels(getCatalogModels());
+    const allModels = React.useMemo(() => resolveChatModels(getCatalogModels()), [catalog]);
     const textareaRef = React.useRef<HTMLTextAreaElement>(null);
     const mentionOverlayRef = React.useRef<HTMLDivElement>(null);
     const composerBoxRef = React.useRef<HTMLDivElement>(null);
@@ -257,35 +261,39 @@ export const ChatInput = React.memo(function ChatInput({
     const insertMention = (token: string) => insertToken(token, "@");
     const insertSlash = (token: string) => insertToken(token, "/");
     const appendToken = (token: string) => insertToken(token);
-    const [prompts, setPrompts] = React.useState<string[]>(() => loadComposerPrompts());
     const [caret, setCaret] = React.useState(0);
+    const [rejectedText, setRejectedText] = React.useState<string | null>(null);
 
-    const rememberPrompt = React.useCallback((text: string) => {
-        rememberComposerPrompt(text);
-        setPrompts(loadComposerPrompts());
-    }, []);
+    const rememberPrompt = React.useCallback((_text: string) => {}, []);
 
-    const spell = composerSpell(inputValue, caret);
-    const ghost = spell ? "" : composerGhost(inputValue, caret, prompts);
-    const ghostText = spell?.word ?? ghost;
-    const ghostBase = spell ? inputValue.slice(0, spell.start) : inputValue;
+    const correction = useLocalCorrections(inputValue, settings.ai.spellingSuggestions && rejectedText !== inputValue);
+    const ghost = "";
+    const ghostText = "";
+    const ghostBase = inputValue;
 
     const onComposerKeyDown = React.useCallback((e: React.KeyboardEvent<HTMLTextAreaElement>) => {
         if (e.nativeEvent.isComposing || e.defaultPrevented) return;
         const el = e.currentTarget;
         const atEnd = el.selectionStart === el.selectionEnd && el.selectionStart === inputValue.length;
+        if (correction?.changes.length && !mentionOpen && !slashOpen && e.key === "Escape") {
+            e.preventDefault();
+            setRejectedText(inputValue);
+            return;
+        }
         const plan = planComposerKeyDown({
             key: e.key,
             shiftKey: e.shiftKey,
+            requireModifier: settings.ai.sendShortcut === "mod-enter",
+            modifierHeld: e.ctrlKey || e.metaKey,
             mentionOpen,
             slashOpen,
-            ghost: Boolean(ghost || spell),
+            ghost: Boolean(correction?.changes.length),
             atEnd,
             hasText: Boolean(inputValue.trim()),
         });
         if (plan.preventDefault) e.preventDefault();
         if (plan.acceptGhost) {
-            const next = spell ? inputValue.slice(0, spell.start) + spell.word : inputValue + ghost;
+            const next = correction?.text ?? inputValue;
             onInputChange({ target: { value: next } } as React.ChangeEvent<HTMLTextAreaElement>);
             setCaret(next.length);
             requestAnimationFrame(() => {
@@ -295,10 +303,11 @@ export const ChatInput = React.memo(function ChatInput({
             return;
         }
         if (plan.preventDefault) return;
+        if (e.key === "Enter" && settings.ai.sendShortcut === "mod-enter" && !e.ctrlKey && !e.metaKey) return;
         if (plan.rememberPrompt) rememberPrompt(inputValue);
         if (plan.sampleCaret) setCaret(el.selectionStart ?? inputValue.length);
         onKeyDown(e);
-    }, [mentionOpen, slashOpen, onKeyDown, ghost, spell, inputValue, onInputChange, rememberPrompt]);
+    }, [mentionOpen, slashOpen, onKeyDown, correction, inputValue, onInputChange, rememberPrompt, settings.ai.sendShortcut]);
 
     React.useEffect(() => {
         const textarea = textareaRef.current;
@@ -329,7 +338,7 @@ export const ChatInput = React.memo(function ChatInput({
     React.useEffect(() => {
         if (!isLoading) return;
         const onKey = (e: KeyboardEvent) => {
-            if (e.key !== "Escape") return;
+            if (e.key !== "Escape" || e.defaultPrevented || !textareaRef.current?.getClientRects().length) return;
             if (mentionOpen || slashOpen) return;
             const t = e.target as HTMLElement | null;
             if (t?.closest(".cm-editor, [role='dialog']")) return;
@@ -474,7 +483,14 @@ export const ChatInput = React.memo(function ChatInput({
     const workerExtra = multiSelectModels
         ? selectedWorkerModels.filter((id) => id && id !== selectedModel)
         : [];
-    const steerQuery = composerSteerQuery(inputValue, talkSurface);
+    const included = modelInfo.minTier === "free" || modelInfo.provider === "Free Models"
+        || selectedModel === "auto" || selectedModel === "openrouter/auto";
+    const estimateEnabled = !included && !isLoading && !threadReply && !shapeAuth.isLoading && shapeAuth.loggedIn;
+    const steerQuery = estimateEnabled ? composerSteerQuery(inputValue, talkSurface) : null;
+    const estimateHistory = estimateEnabled && Boolean(inputValue.trim() || uploadedFiles.length);
+    const historyTokenEstimate = React.useMemo(() => estimateHistory
+        ? estimateTokens(historyMessages.map((message) => message.content).join("\n"))
+        : 0, [historyMessages, estimateHistory]);
     const [steerPacks, setSteerPacks] = React.useState<PredictorPacks | null>(null);
     const [steerFor, setSteerFor] = React.useState<string | null>(null);
     React.useEffect(() => {
@@ -499,15 +515,11 @@ export const ChatInput = React.memo(function ChatInput({
         const fileBytes = uploadedFiles
             .filter((file) => file.kind !== "image")
             .reduce((sum, file) => sum + (file.size || 0), 0);
-        const included =
-            modelInfo.minTier === "free"
-            || modelInfo.provider === "Free Models"
-            || selectedModel === "auto"
-            || selectedModel === "openrouter/auto";
         if (included) return "Included";
+        if (!estimateEnabled) return null;
         return estimateSendCredits({
             text: inputValue,
-            history: historyMessages.map((message) => message.content).join("\n"),
+            historyTokenEstimate,
             modelId: modelInfo.id,
             inputCost: modelInfo.inputCost,
             outputCost: modelInfo.outputCost,
@@ -583,12 +595,13 @@ export const ChatInput = React.memo(function ChatInput({
         };
     }, []);
 
-    const sendDisabled =
+    const stopHelpersOnly = !isLoading && hasRunningSubagents && !inputValue.trim() && uploadedFiles.length === 0;
+    const sendDisabled = !stopHelpersOnly && (
         needsSignIn ||
         folderLocked ||
         sendPending ||
         uploadedFiles.some((a) => a.status === "processing") ||
-        (!isLoading && !inputValue.trim() && uploadedFiles.length === 0);
+        (!isLoading && !inputValue.trim() && uploadedFiles.length === 0));
 
     const openFolder = () => {
         window.dispatchEvent(new Event("shape-open-project-pick"));
@@ -608,7 +621,7 @@ export const ChatInput = React.memo(function ChatInput({
     };
 
     const sendActive =
-        (inputValue.trim() || isLoading || uploadedFiles.length > 0) &&
+        (inputValue.trim() || isLoading || hasRunningSubagents || uploadedFiles.length > 0) &&
         !uploadedFiles.some((a) => a.status === "processing");
 
     return (
@@ -620,6 +633,8 @@ export const ChatInput = React.memo(function ChatInput({
             onKeyDown={onKeyDown}
             onSendMessage={onSendMessage}
             onStopMessage={onStopMessage}
+            stopHelpersOnly={stopHelpersOnly}
+            onStopSubagents={onStopSubagents}
             setUploadedFiles={setUploadedFiles}
             selectedModel={selectedModel}
             setSelectedModel={setSelectedModel}
@@ -665,6 +680,7 @@ export const ChatInput = React.memo(function ChatInput({
             ghost={ghost}
             ghostText={ghostText}
             ghostBase={ghostBase}
+            correctionChanges={correction?.changes ?? []}
             onComposerKeyDown={onComposerKeyDown}
             handlePaste={handlePaste}
             dragOver={dragOver}

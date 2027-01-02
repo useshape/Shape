@@ -238,7 +238,7 @@ pub(super) fn tool_git_switch(args: &Value, ctx: &ToolCtx<'_>) -> ToolOutcome {
         Ok(s) => s,
         Err(e) => return error_outcome("git_switch", &e),
     };
-    match git::git_switch_branch(ctx.project_path.to_string(), name.clone()) {
+    match git::git_switch_local_branch(ctx.project_path, &name) {
         Ok(()) => {
             let msg = format!("Switched to {name}");
             ToolOutcome {

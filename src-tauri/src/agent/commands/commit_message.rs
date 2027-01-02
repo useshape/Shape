@@ -235,7 +235,9 @@ pub async fn generate_commit_message(
         let sum = agent_state.history_summary.lock()?.clone();
         (hist, sum)
     };
-    let chat_excerpt = related_chat_for_commit(&history, summary.as_deref(), &staged_paths);
+    let chat_excerpt = related_chat_for_commit(
+        &history, summary.as_ref().filter(|s| s.matches(&history)).map(|s| s.body.as_str()), &staged_paths,
+    );
 
     let diff_trimmed = if diff.chars().count() > 14000 {
         let head: String = diff.chars().take(14000).collect();

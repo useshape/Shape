@@ -1,5 +1,6 @@
 ﻿import { invoke } from "@tauri-apps/api/core";
 import { disabledToolNames } from "@/lib/settings/optional-tools";
+import { normalizeWorkspacePath } from "@/lib/workspace/trust";
 import { ActivityTotals, BrowserHistoryEntry, BrowserInputEvent, BrowserPickedElement, BrowserTab, BrowserTabsPayload, ChatGenerationState, ChatMessage, CodebaseSearchHit, ContentSearchResult, Conversation, EslintLintResult, FileEntry, FileInfo, FileSearchResult, GitActivityPoint, GitFileParams, GitRepoInfo, GitHubAuthLoginResult, GitHubAuthStatus, GitLogEntry, GitSyncStatus, GitStashEntry, BlameLine, HistoryEntry, IndexStatus, McpServerConfig, McpStatusEntry, McpToolInfo, PackageInfo, OutlineResponse, ProjectState, ProjectStatsSnapshot, ReplaceResult, SearchOptions, TestDiscoveryResult, TestRunSummaryResult, ContentMatch } from "@/lib/backend/types";
 
 type InvokeLogger = (command: string, durationMs: number) => void;
@@ -8,7 +9,7 @@ let invokeLogger: InvokeLogger | null = null;
 const FILE_CACHE_MAX = 20;
 const GIT_CACHE_TTL_MS = 8000;
 const fileContentCache = new Map<string, string>();
-const gitCache = new Map<string, { expiresAt: number; value: unknown }>();
+const gitCache = new Map<string, { expiresAt: number; value: Promise<unknown> }>();
 
 export function setInvokeLogger(logger: InvokeLogger | null) {
     invokeLogger = logger;
@@ -36,26 +37,29 @@ function rememberFileContent(path: string, content: string) {
 }
 
 function invalidateGitCacheForPath(path: string) {
-    const prefixes = [`git_status:${path}`, `git_branch:${path}`, `git_log:${path}`];
-    for (const key of gitCache.keys()) {
-        if (prefixes.some((prefix) => key.startsWith(prefix))) {
-            gitCache.delete(key);
-        }
+    const repo = normalizeWorkspacePath(path);
+    for (const command of ["git_status", "git_current_branch", "git_sync_status"]) {
+        gitCache.delete(`${command}:${repo}`);
     }
 }
 
-async function invokeCachedGit<T>(cacheKey: string, command: string, args: Record<string, unknown>) {
+async function invokeCachedGit<T>(command: string, path: string) {
+    const cacheKey = `${command}:${normalizeWorkspacePath(path)}`;
     const now = Date.now();
     const cached = gitCache.get(cacheKey);
     if (cached && cached.expiresAt > now) {
-        return cached.value as T;
+        return cached.value as Promise<T>;
     }
-    const value = await invokeCommand<T>(command, args);
-    gitCache.set(cacheKey, {
-        value,
-        expiresAt: now + GIT_CACHE_TTL_MS,
-    });
-    return value;
+    // Cache the pending read so simultaneous consumers share it and an old
+    // completion cannot repopulate an entry invalidated by a branch switch.
+    const value = invokeCommand<T>(command, { path });
+    gitCache.set(cacheKey, { value, expiresAt: now + GIT_CACHE_TTL_MS });
+    try {
+        return await value;
+    } catch (error) {
+        if (gitCache.get(cacheKey)?.value === value) gitCache.delete(cacheKey);
+        throw error;
+    }
 }
 
 export const commands = {
@@ -199,8 +203,9 @@ export const commands = {
     newWindow: () => invokeCommand("spawn_new_window"),
     isFreshWindow: () => invokeCommand<boolean>("is_fresh_window"),
     handleShortcut: (shortcut: string) => invokeCommand("handle_shortcut", { shortcut }),
-    gitStatus: (path: string) =>
-        invokeCachedGit<GitFileParams[]>(`git_status:${path}`, "git_status", { path }),
+    gitStatus: (path: string, fresh = false) => fresh
+        ? invokeCommand<GitFileParams[]>("git_status", { path })
+        : invokeCachedGit<GitFileParams[]>("git_status", path),
     gitDiscoverRepos: (workspaceRoot: string) =>
         invokeCommand<GitRepoInfo[]>("git_discover_repos", { workspaceRoot }),
     gitResolveRepoForFile: (workspaceRoot: string, filePath: string) =>
@@ -331,10 +336,15 @@ export const commands = {
     gitSwitchBranch: async (repoPath: string, branchName: string) => {
         const result = await invokeCommand("git_switch_branch", { repoPath, branchName });
         invalidateGitCacheForPath(repoPath);
+        const prefix = normalizeWorkspacePath(repoPath) + "/";
+        for (const path of fileContentCache.keys()) {
+            if (normalizeWorkspacePath(path).startsWith(prefix)) fileContentCache.delete(path);
+        }
+        window.dispatchEvent(new CustomEvent("shape-branch-changed", { detail: { prefix } }));
         return result;
     },
     gitCurrentBranch: (path: string) =>
-        invokeCachedGit<string>(`git_branch:${path}`, "git_current_branch", { path }),
+        invokeCachedGit<string>("git_current_branch", path),
     gitLog: (path: string, limit = 50) =>
         invokeCommand<GitLogEntry[]>("git_log", { path, limit }),
     gitLogStreamStart: (path: string, callerId: string, allRefs = false) =>
@@ -354,7 +364,7 @@ export const commands = {
             author: opts?.author ?? null,
         }),
     gitSyncStatus: (path: string) =>
-        invokeCachedGit<GitSyncStatus>(`git_sync_status:${path}`, "git_sync_status", { path }),
+        invokeCachedGit<GitSyncStatus>("git_sync_status", path),
     gitSync: async (path: string) => {
         const result = await invokeCommand("git_sync", { path });
         invalidateGitCacheForPath(path);
@@ -575,6 +585,7 @@ export const commands = {
         goldfishModel?: string | null,
         promptOptimize?: boolean,
         conversationId?: string | null,
+        contextWindow?: string,
     ) =>
         invokeCommand<string>("send_chat_message", {
             message,
@@ -622,6 +633,7 @@ export const commands = {
             goldfishModel: goldfishModel ?? null,
             promptOptimize: promptOptimize ?? null,
             conversationId: conversationId ?? null,
+            contextWindow: contextWindow ?? null,
         }),
     captureHtmlPreview: (options: {
         html: string;
@@ -784,6 +796,7 @@ export const commands = {
         invokeCommand<{ changed: boolean; file: string | null; content: string | null }>(
             "redo_design_source_patch",
         ),
+    stopChatHelpers: (conversationId: string) => invokeCommand<number>("stop_chat_helpers", { conversationId }),
     stopChatMessage: (conversationId?: string | null) =>
         invokeCommand<void>("stop_chat_message", { conversationId: conversationId ?? null }),
     steerLiveTurn: (message: string, conversationId?: string | null) =>

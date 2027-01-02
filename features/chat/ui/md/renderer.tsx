@@ -394,6 +394,7 @@ export function MessageRenderer({
             {showStatusLine ? (
                 <div className="mt-1 w-full min-w-0">
                     <GeneratingIndicator
+                        conversationId={conversationId}
                         label={statusPhrase ?? undefined}
                         statusText={visibleStatusText}
                         browsing={browseHost}

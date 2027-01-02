@@ -15,7 +15,7 @@ import { ChatInput } from "./composer/input";
 import { ChatMessageList } from "./message/list";
 import { ChatErrorDialog } from "./blocks/error";
 import { ChatEmptyState } from "./shell/empty";
-import { EmptyLetterGlitch } from "./shell/letter-glitch";
+import { Starfield } from "./shell/starfield";
 import { isTalkWorkspace, useWorkspaceMode } from "@/lib/ui/workspace-mode";
 import { parseMessageForChat, type Chunk } from "./md/renderer";
 import { ChatHistoryStepper, useChatTurnActive } from "./shell/history-stepper";
@@ -25,6 +25,8 @@ import {
     closeSubagent,
     extractSubagentsFromText,
     getActiveSubagent,
+    getSubagents,
+    hasRunningSubagents,
     setSubagentParentConversation,
     subscribeSubagents,
 } from "@/features/agent/subagents/store";
@@ -45,6 +47,7 @@ import { EditedFilesCard, type PendingEdit } from "./composer/edits";
 import { toTimestampMs } from "@/lib/ui/timestamp";
 import { Button } from "@/components/ui/button";
 import { notify } from "@/features/notifications";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 
 const KeptThread = React.memo(function KeptThread({
     messages,
@@ -309,6 +312,9 @@ export default function Chat({
         () => getActiveSubagent(parentChatId),
         () => null,
     );
+    const subagents = React.useSyncExternalStore(subscribeSubagents, getSubagents, getSubagents);
+    const [stopHelpersFor, setStopHelpersFor] = useState<string | null>(null);
+    const helpersRunning = useMemo(() => hasRunningSubagents(parentChatId, subagents), [parentChatId, subagents]);
 
     const [searchMatch, setSearchMatch] = useState<{ id: string; index: number } | null>(null);
     React.useEffect(() => {
@@ -546,6 +552,8 @@ export default function Chat({
             onKeyDown={onComposerKeyDown}
             onSendMessage={onComposerSend}
             onStopMessage={onComposerStop}
+            hasRunningSubagents={!viewingThread && helpersRunning}
+            onStopSubagents={() => { if (parentChatId) setStopHelpersFor(parentChatId); }}
             setUploadedFiles={session.setUploadedFiles}
             addUploadedFiles={session.addUploadedFiles}
             selectedModel={viewingThread?.model || session.selectedModel}
@@ -659,7 +667,7 @@ export default function Chat({
 
             {emptyStage ? (
                 <div className="relative flex min-h-0 flex-1 flex-col items-center justify-center overflow-hidden">
-                    <EmptyLetterGlitch />
+                    <Starfield />
                     <div
                         className={cn("relative z-10 flex w-full shrink-0 flex-col items-center gap-4", sectionPadding, columnWidth)}
                     >
@@ -670,7 +678,7 @@ export default function Chat({
                     </div>
                 </div>
             ) : (
-                <div className={cn("relative z-20 w-full shrink-0 overflow-visible", sectionPadding)}>
+                <div className={cn("relative z-20 w-full shrink-0 overflow-visible", embedded ? "px-2 pb-2" : "px-4 pb-3")}>
                     <div className={cn("relative mx-auto w-full overflow-visible", columnWidth)}>
                         <div
                             className="pointer-events-none absolute inset-x-0 bottom-full h-4 bg-linear-to-t from-panel to-transparent"
@@ -725,6 +733,21 @@ export default function Chat({
                     void session.handleSendMessage();
                 }}
             />
+            <AlertDialog open={stopHelpersFor !== null} onOpenChange={(open) => { if (!open) setStopHelpersFor(null); }}>
+                <AlertDialogContent>
+                    <AlertDialogHeader>
+                        <AlertDialogTitle>Stop subagents?</AlertDialogTitle>
+                        <AlertDialogDescription>Running subagents in this chat will be stopped. Their unfinished work may be lost.</AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                        <AlertDialogCancel>Keep running</AlertDialogCancel>
+                        <AlertDialogAction variant="danger" onClick={() => {
+                            const id = stopHelpersFor;
+                            if (id) void commands.stopChatHelpers(id).catch(() => notify.error("Couldn't stop subagents", "Try again."));
+                        }}>Stop subagents</AlertDialogAction>
+                    </AlertDialogFooter>
+                </AlertDialogContent>
+            </AlertDialog>
         </div>
     );
 }

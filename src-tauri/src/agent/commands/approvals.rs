@@ -54,6 +54,21 @@ fn stamp_last_assistant(
 }
 
 #[tauri::command]
+pub fn stop_chat_helpers(conversation_id: String, state: tauri::State<'_, AgentState>) -> Result<usize, AppError> {
+    if conversation_id.trim().is_empty() {
+        return Err(AppError::Message("A chat is required.".into()));
+    }
+    let ids = crate::agent::subagents::cancel_children(&conversation_id);
+    for id in &ids {
+        if let Some(token) = state.conversation_cancel_token(id) {
+            token.cancel();
+        }
+        state.dismiss_unresolved_approvals_for(Some(id));
+    }
+    Ok(ids.len())
+}
+
+#[tauri::command]
 pub async fn stop_chat_message(
     conversation_id: Option<String>,
     app: tauri::AppHandle,

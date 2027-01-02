@@ -15,6 +15,8 @@ export type ComposerKeyPlan = {
 export function planComposerKeyDown(input: {
     key: string;
     shiftKey: boolean;
+    requireModifier?: boolean;
+    modifierHeld?: boolean;
     mentionOpen: boolean;
     slashOpen: boolean;
     ghost: boolean;
@@ -42,6 +44,6 @@ export function planComposerKeyDown(input: {
         preventDefault: false,
         acceptGhost: false,
         sampleCaret: false,
-        rememberPrompt: input.key === "Enter" && !input.shiftKey && input.hasText,
+        rememberPrompt: input.key === "Enter" && !input.shiftKey && (!input.requireModifier || !!input.modifierHeld) && input.hasText,
     };
 }

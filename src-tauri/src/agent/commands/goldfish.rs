@@ -158,7 +158,7 @@ Request:\n{message}"
     let ctx = proxy.clone().with_feature("goldfish").fresh_request();
     let model = if model.trim().is_empty() { "auto" } else { model };
     let result = tokio::time::timeout(
-        std::time::Duration::from_secs(12),
+        std::time::Duration::from_secs(3),
         streaming::complete_chat_with_max_tokens(
             client,
             api_key,

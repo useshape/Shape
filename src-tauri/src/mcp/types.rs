@@ -42,6 +42,8 @@ pub struct McpServerConfig {
     #[serde(default)]
     pub env: HashMap<String, String>,
     #[serde(default)]
+    pub headers: HashMap<String, String>,
+    #[serde(default)]
     pub url: Option<String>,
     #[serde(default)]
     pub auth: McpAuthType,

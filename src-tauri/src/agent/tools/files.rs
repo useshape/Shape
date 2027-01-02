@@ -11,13 +11,16 @@ const SNAPSHOT_MAX_DEPTH: usize = 8;
 /// Typical source files fit here, so the first turn does not spend a read_file
 /// on a file the snapshot already named. Matches the default read window cap.
 const SNAPSHOT_MAX_FILE_BYTES: u64 = 16_384;
-const SNAPSHOT_MAX_BODY_BYTES: usize = 49_152;
+// Prioritize files the user named. Other files stay discoverable in the tree.
+const SNAPSHOT_MAX_BODY_BYTES: usize = 16_384;
 /// A larger text file still starts with this many characters, so the first turn
 /// can edit or search it without a read_file round for the opening.
 const SNAPSHOT_EXCERPT_CHARS: usize = 8_000;
 const SNAPSHOT_EXCERPT_MAX_BYTES: u64 = 262_144;
 const MENTIONED_FILE_CAP: usize = 8;
 const MENTIONED_FILE_BYTES: usize = 32_768;
+const NAMED_BODY_BUDGET: usize = 32_768;
+const OPEN_BODY_BUDGET: usize = 16_384;
 const HANDOVER_FILE_CAP: usize = 4;
 /// A modest web project fits in one listing. Depth 3 covers `src/components/Button.tsx`
 /// without another model round per folder. Larger trees stay one level deep.
@@ -191,6 +194,19 @@ enum SnapKind {
     File,
 }
 
+/// Avoid materializing large build artifacts, videos or archives during send.
+fn snapshot_bytes(path: &std::path::Path) -> Option<Vec<u8>> {
+    use std::io::Read;
+    let file = fs::File::open(path).ok()?;
+    let size = file.metadata().ok()?.len();
+    if size > SNAPSHOT_EXCERPT_MAX_BYTES {
+        return None;
+    }
+    let mut bytes = Vec::with_capacity(size as usize);
+    file.take(SNAPSHOT_EXCERPT_MAX_BYTES + 1).read_to_end(&mut bytes).ok()?;
+    (bytes.len() as u64 <= SNAPSHOT_EXCERPT_MAX_BYTES).then_some(bytes)
+}
+
 pub fn small_project_snapshot(project_path: &str) -> Option<String> {
     let root = std::path::Path::new(project_path);
     if !root.is_dir() {
@@ -217,18 +233,19 @@ pub fn small_project_snapshot(project_path: &str) -> Option<String> {
             SnapKind::DirUnexpanded => notes.push(format!("{rel}/ (not expanded)")),
             SnapKind::File if is_secret_file(name) => notes.push(format!("{rel} (hidden)")),
             SnapKind::File if is_lockfile(name) => notes.push(format!("{rel} (lockfile)")),
+            SnapKind::File if omitted_for_budget => notes.push(format!("{rel} (not inlined)")),
             SnapKind::File => {
                 let full = root.join(rel);
-                let bytes = match fs::read(&full) {
-                    Ok(bytes) => bytes,
-                    Err(_) => {
+                let bytes = match snapshot_bytes(&full) {
+                    Some(bytes) => bytes,
+                    None => {
                         notes.push(format!("{rel} (not inlined)"));
                         continue;
                     }
                 };
                 if bytes.len() as u64 > SNAPSHOT_MAX_FILE_BYTES {
                     if let Some(excerpt) = text_excerpt(&bytes) {
-                        if omitted_for_budget || body_bytes + excerpt.len() > SNAPSHOT_MAX_BODY_BYTES {
+                        if body_bytes + excerpt.len() > SNAPSHOT_MAX_BODY_BYTES {
                             omitted_for_budget = true;
                             notes.push(format!("{rel} (larger)"));
                         } else {
@@ -244,7 +261,7 @@ pub fn small_project_snapshot(project_path: &str) -> Option<String> {
                     bodies.push((rel.clone(), String::new()));
                 } else if bytes.contains(&0) || std::str::from_utf8(&bytes).is_err() {
                     notes.push(format!("{rel} (binary)"));
-                } else if omitted_for_budget || body_bytes + bytes.len() > SNAPSHOT_MAX_BODY_BYTES {
+                } else if body_bytes + bytes.len() > SNAPSHOT_MAX_BODY_BYTES {
                     omitted_for_budget = true;
                     notes.push(format!("{rel} (not inlined)"));
                 } else {
@@ -283,6 +300,7 @@ pub fn mentioned_file_bodies(project_path: &str, message: &str, snapshot: &str) 
     }
     let mut seen = std::collections::BTreeSet::new();
     let mut added = 0usize;
+    let mut remaining = NAMED_BODY_BUDGET;
     let mut out = String::new();
     for token in message.split(|c: char| c.is_whitespace() || matches!(c, ',' | ';' | '"' | '\'' | '`' | '(' | ')' | '[' | ']' | '{' | '}')) {
         let token = token.trim_matches(|c: char| matches!(c, '.' | ':' | '!' | '?'));
@@ -308,12 +326,14 @@ pub fn mentioned_file_bodies(project_path: &str, message: &str, snapshot: &str) 
         if !full.is_file() {
             continue;
         }
-        let Ok(bytes) = fs::read(&full) else {
+        let Some(bytes) = snapshot_bytes(&full) else {
             continue;
         };
-        let Some(body) = handover_body(&bytes, MENTIONED_FILE_BYTES) else {
+        let Some(body) = handover_body(&bytes, remaining.min(MENTIONED_FILE_BYTES))
+            .filter(|body| body.len() <= remaining) else {
             continue;
         };
+        remaining -= body.len();
         if out.is_empty() {
             out.push_str("=== NAMED FILES ===\nThese files were named in the request and are already read. Do not read_file them again.\n");
         }
@@ -322,7 +342,7 @@ pub fn mentioned_file_bodies(project_path: &str, message: &str, snapshot: &str) 
             out.push('\n');
         }
         added += 1;
-        if added >= MENTIONED_FILE_CAP {
+        if added >= MENTIONED_FILE_CAP || remaining == 0 {
             break;
         }
     }
@@ -333,8 +353,9 @@ pub fn mentioned_file_bodies(project_path: &str, message: &str, snapshot: &str) 
 pub fn open_file_bodies(project_path: &str, paths_in: &[String], snapshot: &str) -> String {
     let mut out = String::new();
     let mut added = 0usize;
+    let mut remaining = OPEN_BODY_BUDGET;
     for path in paths_in {
-        if added >= HANDOVER_FILE_CAP {
+        if added >= HANDOVER_FILE_CAP || remaining == 0 {
             break;
         }
         let Ok(full) = paths::validate_read_path(path, project_path) else {
@@ -354,12 +375,14 @@ pub fn open_file_bodies(project_path: &str, paths_in: &[String], snapshot: &str)
         if !full.is_file() {
             continue;
         }
-        let Ok(bytes) = fs::read(&full) else {
+        let Some(bytes) = snapshot_bytes(&full) else {
             continue;
         };
-        let Some(body) = handover_body(&bytes, MENTIONED_FILE_BYTES) else {
+        let Some(body) = handover_body(&bytes, remaining.min(MENTIONED_FILE_BYTES))
+            .filter(|body| body.len() <= remaining) else {
             continue;
         };
+        remaining -= body.len();
         if out.is_empty() {
             out.push_str("=== OPEN FILES ===\nThese open files are already read. Do not read_file them again.\n");
         }
@@ -909,6 +932,27 @@ mod tests {
             "{bodies:?}"
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn large_project_lists_paths_while_bounding_unsolicited_source() {
+        let dir = std::env::temp_dir().join(format!("shape-budget-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let paths: Vec<_> = (0..10).map(|i| format!("file{i}.ts")).collect();
+        for name in &paths {
+            std::fs::write(dir.join(name), "x".repeat(8_000)).unwrap();
+        }
+        std::fs::write(dir.join("large.dat"), "x".repeat(300_000)).unwrap();
+        let root = dir.to_str().unwrap();
+        let snapshot = small_project_snapshot(root).unwrap();
+        assert!(snapshot.contains("file9.ts (not inlined)"));
+        assert!(snapshot.len() < SNAPSHOT_MAX_BODY_BYTES + 1024);
+        let named = mentioned_file_bodies(root, &paths.join(" "), "");
+        let open = open_file_bodies(root, &paths, "");
+        assert!(named.len() < NAMED_BODY_BUDGET + 1024);
+        assert!(open.len() < OPEN_BODY_BUDGET + 1024);
+        assert!(snapshot_bytes(&dir.join("large.dat")).is_none());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

@@ -154,6 +154,7 @@ pub async fn send_chat_message(
     swarm_mode: Option<bool>,
     mega_cook: Option<bool>,
     conversation_id: Option<String>,
+    context_window: Option<String>,
     state: tauri::State<'_, AgentState>,
     app_state: tauri::State<'_, AppState>,
     index_state: tauri::State<'_, crate::agent::index::IndexState>,
@@ -224,16 +225,7 @@ pub async fn send_chat_message(
     let selected_auto = model_router::is_auto_selection(&raw_model);
     let model_to_use = model_router::normalize_model(&raw_model);
     let proxy_model = model_router::proxy_model_id(&raw_model);
-    let history_has_images = state
-        .history
-        .lock()
-        .map(|h| {
-            h.iter().any(|m| {
-                m.role == "user" && model_router::content_has_images(&m.content)
-            })
-        })
-        .unwrap_or(false);
-    let has_images = model_router::content_has_images(&message) || history_has_images;
+    let has_images = model_router::content_has_images(&message);
     let mode_to_use = if talk {
         "Agent".to_string()
     } else {
@@ -303,7 +295,6 @@ pub async fn send_chat_message(
     );
 
     let family = model_router::model_family(&model_to_use);
-    let family_prompt = prompts::family_prompt(family);
     let _ = conversation_kind;
 
     // Assign a persistence store for new conversations. Never clear a live
@@ -547,7 +538,15 @@ pub async fn send_chat_message(
         .lock()
         .map(|hist| hist.iter().filter(|m| m.role == "user").count() <= 1)
         .unwrap_or(false);
-    if opening_chat {
+    let greeting = !talk && !system_resume
+        && !crate::agent::parent_resume::needs_attention(&owned_conversation_id)
+        && decide::greeting_or_identity(&message);
+    // Keep this conversation's snapshot across awaits even if the user
+    // switches to a different chat during context collection.
+    let mut snapshot = state.history.lock()?.clone();
+    let mut summarized = state.history_summary.lock()?.clone()
+        .filter(|s| s.matches(&snapshot));
+    if opening_chat && !greeting {
         streaming::emit_chat_status(
             &app_handle,
             json!({
@@ -561,7 +560,7 @@ pub async fn send_chat_message(
     let owned_title = provisional_title.clone();
 
     // Placeholder is already on screen. Name the chat while the reply generates.
-    if needs_title {
+    if needs_title && !greeting {
         let app_for_title = app_handle.clone();
         let client_for_title = client.clone();
         let auth_for_title = auth_token.clone();
@@ -600,6 +599,7 @@ pub async fn send_chat_message(
         .with_service_tier(tier_norm.clone());
 
     let review_hint = mode.as_deref().is_some_and(|m| m.eq_ignore_ascii_case("review"));
+    let plain_request = super::titles::request_without_attachments(&stored_user_message);
     let policy_now = state.turn_policy_for(Some(&owned_conversation_id));
     let (mut steer, skill_notes, steer_task) = if talk {
         (
@@ -608,7 +608,7 @@ pub async fn send_chat_message(
             None,
         )
     } else {
-        if opening_chat {
+        if opening_chat && !greeting {
             streaming::emit_chat_status(
                 &app_handle,
                 json!({
@@ -649,7 +649,7 @@ pub async fn send_chat_message(
         }
         // Classify-1 can take up to 1.5s. Start it now and finish the project
         // snapshot while it runs. Kernel packs already include the everyday tools.
-        let steer_task = if !decision.confident
+        let steer_task = if !greeting && !decision.confident
             && matches!(&llm_provider, streaming::LlmProvider::Shape)
         {
             if opening_chat {
@@ -663,12 +663,14 @@ pub async fn send_chat_message(
                 );
             }
             let token = auth_token.clone();
-            let steer_message = message.clone();
+            let steer_message = plain_request[..plain_request.floor_char_boundary(8_000)].to_owned();
+            let steer_client = client.clone();
             let mode = decision.capability.as_str().to_string();
             let turn = turn_id.clone();
             let conv = conversation_id.clone();
             Some(tokio::spawn(async move {
                 crate::agent::steer::fetch(
+                    &steer_client,
                     &token,
                     &steer_message,
                     &mode,
@@ -698,14 +700,14 @@ pub async fn send_chat_message(
         }
         (steer, notes, steer_task)
     };
-    let mut context_opts = context_options_for_query(message.clone(), (*index_state).clone());
+    let mut context_opts = context_options_for_query(plain_request.clone(), (*index_state).clone());
     let read_only_turn = mode_to_use.eq_ignore_ascii_case("ask") || mode_to_use.eq_ignore_ascii_case("plan");
     context_opts.include_repo_map = !talk && !read_only_turn && (steer.workspace || steer.git);
     context_opts.include_diagnostics = !talk && mode_to_use.eq_ignore_ascii_case("code") && steer.workspace;
     context_opts.include_git_status = !talk && steer.git;
     // Chat can see the open project. It still cannot see another mode's transcript.
     context_opts.include_workspace = true;
-    if opening_chat && !talk {
+    if opening_chat && !talk && !greeting {
         streaming::emit_chat_status(
             &app_handle,
             json!({
@@ -715,8 +717,11 @@ pub async fn send_chat_message(
             }),
         );
     }
-    let ctx_res = build_context_with_options(&app_state, context_opts).await;
-    let (context_string, active_file, project_root) = ctx_res?;
+    let (context_string, active_file, project_root) = if greeting {
+        (String::new(), None, None)
+    } else {
+        build_context_with_options(&app_state, context_opts).await?
+    };
     logging::debug(
         "chat",
         &format!(
@@ -726,19 +731,22 @@ pub async fn send_chat_message(
     );
     logging::debug("chat", &format!("Context built: {} chars", context_string.len()));
 
-    let system_md = if talk {
+    let family_prompt = if greeting { "" } else { prompts::family_prompt(family) };
+    let system_md = if greeting {
+        prompts::GREETING
+    } else if talk {
         prompts::TALK_MD
     } else {
         prompts::SYSTEM_MD
     };
-    let mut prompt_parts = vec![system_md.to_string()];
+    let mut prompt_parts = vec![system_md.to_string(), prompts::model_identity(&model_to_use)];
     if talk {
         prompt_parts.push(prompts::TALK_VOICE_MD.to_string());
     }
     if !family_prompt.trim().is_empty() {
         prompt_parts.push(format!("\n{}", family_prompt.trim()));
     }
-    if let Some(hint) = &switch_hint {
+    if let Some(hint) = switch_hint.as_ref().filter(|_| !greeting) {
         prompt_parts.push(hint.clone());
     }
     // Legacy "system instructions" are folded into rules — one concept for user guidance.
@@ -757,102 +765,91 @@ pub async fn send_chat_message(
     // stays here so the selected preference is an instruction and cache-stable.
     let final_system_prompt = prompt_parts.join("\n");
 
-    let history_snapshot = {
-        let mut snapshot = state.history.lock()?.clone();
-        if messages::history_char_count(&snapshot) > messages::HISTORY_CHAR_BUDGET {
-            let existing = state.history_summary.lock()?.clone();
-            let middle = messages::slice_for_compression(&snapshot);
-            if !middle.is_empty() {
-                let spill_note = crate::agent::tools::spill::spill_history_transcript(
-                    current_proj_path.as_deref().unwrap_or(""),
-                    &middle,
-                );
-                let prompt = format!(
-                    "Summarize this coding assistant conversation for future context. Preserve goals, decisions, files changed, errors fixed, and what the user is working on now. Be concise.\n\n{}",
-                    middle
-                );
-                if let Ok((summary, _, _)) = streaming::complete_chat_with_max_tokens(
-                    &client,
-                    &auth_token,
-                    &prompt,
-                    MODEL_TITLE_GEN,
-                    800,
-                    &proxy_base
-                        .clone()
-                        .with_turn(Some(turn_id.clone()), conversation_id.clone()),
-                )
-                .await
-                {
-                    let merged = match existing {
-                        Some(prev) => format!("{}\n\n{}", prev, summary),
+    if !greeting {
+        if let Some(mut next) = messages::slice_for_compression(&snapshot, summarized.as_ref()) {
+            let prompt = format!(
+                "Summarize this coding assistant conversation for future context. Preserve goals, decisions, files changed, errors fixed, and the current task. Be concise.\n\n{}",
+                next.body
+            );
+            let ctx = proxy_base.clone().with_feature("summary").fresh_request();
+            if let Ok((summary, _, _)) = streaming::complete_chat_with_max_tokens(
+                &client, &auth_token, &prompt, MODEL_TITLE_GEN, 800, &ctx,
+            ).await {
+                if !summary.trim().is_empty() {
+                    let spill = crate::agent::tools::spill::spill_history_transcript(
+                        current_proj_path.as_deref().unwrap_or(""), &next.body,
+                    );
+                    next.body = match spill {
+                        Some(path) => format!("{summary}\n\n[Earlier transcript excerpts: `{path}`. Read if more detail is needed.]"),
                         None => summary,
                     };
-                    let merged = match &spill_note {
-                        Some(path) => format!(
-                            "{merged}\n\n[Full pre-summary transcript spilled to `{path}` — read_file/grep that path if you need details lost in this summary.]"
-                        ),
-                        None => merged,
-                    };
-                    *state.history_summary.lock()? = Some(merged.clone());
-                    snapshot = messages::apply_summary(&snapshot, Some(&merged));
-                    logging::info("chat", "Compressed older chat history into summary");
+                    if state.current_conversation_id.lock()?.as_ref() == Some(&owned_conversation_id) {
+                        *state.history_summary.lock()? = Some(next.clone());
+                    }
+                    summarized = Some(next);
                     let _ = app_handle.emit(
                         "chat_context_summarized",
                         json!({ "conversationId": conversation_id }),
                     );
                 }
-            } else if let Some(ref s) = existing {
-                snapshot = messages::apply_summary(&snapshot, Some(s));
-                let _ = app_handle.emit(
-                    "chat_context_summarized",
-                    json!({ "conversationId": conversation_id }),
-                );
             }
         }
-        snapshot
-    };
-    let mut api_history = messages::build_api_history(&history_snapshot);
-    if prompt_optimize_on
-        && super::prompt_optimize::should_optimize(&stored_user_message, true)
-    {
-        if let Some(rewrite) = super::prompt_optimize::tighten_message(
-            &client,
-            &auth_token,
-            &stored_user_message,
-            &model_to_use,
-            &proxy_base,
-            &app_handle,
-            &owned_conversation_id,
-            &cancel,
-        )
-        .await
+    }
+    if let Some(summary) = &summarized {
+        messages::apply_summary(&mut snapshot, summary);
+    }
+    // Store the displayed text, but keep explicit mentions, selected text
+    // and workflow instructions on this request.
+    if message != stored_user_message {
+        if let Some(last) = snapshot.last_mut().filter(|m| m.role == "user") {
+            last.content.clone_from(&message);
+        }
+    }
+    let mut api_history = messages::build_api_history(&snapshot);
+    drop(snapshot);
+    let prepare_message = async {
+        if message == stored_user_message && !system_resume
+            && super::prompt_optimize::should_optimize(&message, prompt_optimize_on)
         {
-            if let Some(last) = api_history.iter_mut().rev().find(|msg| msg.role == "user") {
-                last.content = rewrite;
+            if let Some(rewrite) = super::prompt_optimize::tighten_message(
+                &client, &auth_token, &message, &model_to_use, &proxy_base,
+                &app_handle, &owned_conversation_id, &cancel,
+            ).await {
+                if let Some(last) = api_history.last_mut().filter(|m| m.role == "user") {
+                    last.content = rewrite;
+                }
             }
         }
-    }
-    if super::caption::should_caption(&model_to_use, has_images) {
-        streaming::emit_chat_status(
-            &app_handle,
-            json!({ "phase": "tool", "label": "Looking at image…", "conversationId": &owned_conversation_id }),
-        );
-        let _ = super::caption::caption_history_images(
-            &mut api_history,
-            &client,
-            &auth_token,
-            &proxy_base,
-            Some(&cancel),
-        )
-        .await;
-    }
+        if super::caption::should_caption(&model_to_use, has_images) {
+            streaming::emit_chat_status(
+                &app_handle,
+                json!({ "phase": "tool", "label": "Looking at image…", "conversationId": &owned_conversation_id }),
+            );
+            let _ = super::caption::caption_history_images(
+                &mut api_history, &client, &auth_token, &proxy_base, Some(&cancel),
+            ).await;
+        }
+    };
+    let review = async {
+        if talk || !goldfish_on || system_resume || crate::agent::subagents::is_thread_id(&owned_conversation_id) {
+            return None;
+        }
+        let model = goldfish_model.as_deref().map(str::trim)
+            .filter(|s| !s.is_empty()).unwrap_or(MODEL_DEFAULT);
+        let model = model_router::proxy_model_id(model);
+        super::goldfish::review_request(
+            &client, &auth_token, &plain_request, &model, &proxy_base,
+            &app_handle, &owned_conversation_id, &cancel,
+        ).await
+    };
+    let (_, review_note) = tokio::join!(prepare_message, review);
     let mut api_messages =
         messages::build_messages_json(&final_system_prompt, &api_history, &model_to_use);
     let mut turn_context = String::new();
     if talk {
         turn_context.push_str(&format!("\nWorkspace: {workspace}"));
         if let Some(name) = worker_name.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-            turn_context.push_str(&format!("\nYou are {name}."));
+            turn_context.push_str(&format!("\nAssigned worker name: {name}."));
         }
         if let Some(job) = worker_job.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
             turn_context.push_str(&format!("\nJob: {job}"));
@@ -880,8 +877,10 @@ pub async fn send_chat_message(
         turn_context.push_str("\n");
         turn_context.push_str(&skill_notes);
     }
-    turn_context.push_str("\n\nCURRENT CONTEXT:\n");
-    turn_context.push_str(&context_string);
+    if !context_string.is_empty() {
+        turn_context.push_str("\n\nCURRENT CONTEXT:\n");
+        turn_context.push_str(&context_string);
+    }
     if !talk {
         if let Some(root) = project_root.as_deref().filter(|path| !path.is_empty()) {
             if opening_chat {
@@ -897,7 +896,7 @@ pub async fn send_chat_message(
             if let Some(snapshot) = crate::agent::tools::files::small_project_snapshot(root) {
                 turn_context.push('\n');
                 turn_context.push_str(&snapshot);
-                let named = crate::agent::tools::files::mentioned_file_bodies(root, &message, &snapshot);
+                let named = crate::agent::tools::files::mentioned_file_bodies(root, &plain_request, &snapshot);
                 if !named.is_empty() {
                     turn_context.push('\n');
                     turn_context.push_str(&named);
@@ -974,42 +973,21 @@ pub async fn send_chat_message(
     if !talk && steer.media {
         state.begin_design_turn(None, &message);
     }
-    if let Some(scratch) = crate::agent::scratch::ensure_for(&owned_conversation_id) {
-        std::env::set_var("SHAPE_SCRATCH", &scratch);
-        turn_context.push_str(&format!(
-            "Scratch (ephemeral scripts and plots, not the project): {}\n",
-            scratch.display()
-        ));
+    if !greeting {
+        if let Some(scratch) = crate::agent::scratch::ensure_for(&owned_conversation_id) {
+            std::env::set_var("SHAPE_SCRATCH", &scratch);
+            turn_context.push_str(&format!(
+                "Scratch (ephemeral scripts and plots, not the project): {}\n",
+                scratch.display()
+            ));
+        }
     }
     if !steer.hint.is_empty() {
         turn_context.push_str("\n");
         turn_context.push_str(&steer.hint);
     }
-    let goldfish_for_code = mode_to_use.eq_ignore_ascii_case("code")
-        && !talk
-        && goldfish_on
-        && !crate::agent::subagents::is_thread_id(&owned_conversation_id);
-    if goldfish_for_code {
-        let model = goldfish_model
-            .as_deref()
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .unwrap_or(MODEL_DEFAULT);
-        let model = model_router::proxy_model_id(model);
-        if let Some(note) = super::goldfish::review_request(
-            &client,
-            &auth_token,
-            &message,
-            &model,
-            &proxy_base,
-            &app_handle,
-            &owned_conversation_id,
-            &cancel,
-        )
-        .await
-        {
-            turn_context.push_str(&super::goldfish::context_note(&note));
-        }
+    if let Some(note) = review_note {
+        turn_context.push_str(&super::goldfish::context_note(&note));
     }
     if !system_resume {
         let parked = crate::agent::parent_resume::take_pending(&owned_conversation_id);
@@ -1021,28 +999,29 @@ pub async fn send_chat_message(
             turn_context.push('\n');
         }
     }
-    if state.turn_policy_for(Some(&owned_conversation_id)).mega_cook {
+    if !greeting && state.turn_policy_for(Some(&owned_conversation_id)).mega_cook {
         turn_context.push_str(
             "\nMega cook is on. Decide from the request whether extra reasoning and verification are needed. Simple questions and small changes can finish directly. Use extra checking, and check_done, when the work is complex or easy to get wrong.",
         );
     }
-    turn_context.push_str("\n");
-    turn_context.push_str(&crate::agent::subagents::policy_line(&state));
+    if !greeting {
+        turn_context.push_str("\n");
+        turn_context.push_str(&crate::agent::subagents::policy_line(&state));
+    }
     messages::append_turn_context(&mut api_messages, &turn_context);
 
-    let mut tools = schema::assemble_tools(
-        family,
-        &steer,
-        &mode_to_use,
-        state.chat_memory_enabled(),
-    );
+    let mut tools = if greeting {
+        Vec::new()
+    } else {
+        schema::assemble_tools(family, &steer, &mode_to_use, state.chat_memory_enabled())
+    };
     if !talk && decide::wants_plan_document(&message) {
         schema::include_save_plan(&mut tools);
     }
-    if review_adversarial_on || decide::wants_adversarial_review(&message) {
+    if !greeting && (review_adversarial_on || decide::wants_adversarial_review(&message)) {
         schema::include_adversarial_review(&mut tools);
     }
-    if state.turn_policy_for(Some(&owned_conversation_id)).mega_cook {
+    if !greeting && state.turn_policy_for(Some(&owned_conversation_id)).mega_cook {
         schema::include_check_done(&mut tools);
     }
     schema::strip_disabled_tools(
@@ -1051,42 +1030,15 @@ pub async fn send_chat_message(
             .turn_policy_for(Some(&owned_conversation_id))
             .disabled_tools,
     );
-    let mcp_tokens: u64 = 0;
-
-    let summarized = state.history_summary.lock().ok().and_then(|g| g.clone());
-    let conversation_json =
-        serde_json::to_string(&messages::build_api_history(&history_snapshot)).unwrap_or_default();
-    let rules_for_breakdown = if skill_notes.trim().is_empty() {
-        merged_rules.clone()
-    } else if merged_rules.is_empty() {
-        skill_notes.clone()
-    } else {
-        format!("{merged_rules}\n{skill_notes}")
-    };
-    let rules_for_breakdown = if rules_for_breakdown.is_empty() {
-        response_detail_prompt.to_string()
-    } else {
-        format!("{rules_for_breakdown}\n{response_detail_prompt}")
-    };
     let mut breakdown = build_context_breakdown(
-        system_md,
-        family_prompt,
-        &rules_for_breakdown,
-        "",
-        &context_string,
+        &api_messages,
+        &format!("{merged_rules}\n{response_detail_prompt}"),
+        &turn_context,
         &tools,
-        &conversation_json,
-        summarized.as_deref(),
+        summarized.as_ref().map(|s| s.body.as_str()),
         &model_to_use,
+        context_window.as_deref(),
     );
-    if mcp_tokens > 0 {
-        let tools_tokens = breakdown
-            .get("tools")
-            .and_then(|v| v.as_u64())
-            .unwrap_or(0);
-        breakdown["mcpTools"] = json!(mcp_tokens);
-        breakdown["tools"] = json!(tools_tokens.saturating_sub(mcp_tokens));
-    }
     let proxy_base = proxy_base.with_context_breakdown(Some(breakdown.clone()));
     state.set_in_flight_menu(
         &owned_conversation_id,
@@ -1108,7 +1060,7 @@ pub async fn send_chat_message(
     } else {
         project_path.clone()
     };
-    if !talk && !project_path.is_empty() && index_state.should_background_index(&project_path) {
+    if !talk && !greeting && !project_path.is_empty() && index_state.should_background_index(&project_path) {
         let _ = index_state.spawn_background_index(app_handle.clone(), project_path.clone());
     }
 
@@ -1198,6 +1150,7 @@ pub async fn send_chat_message(
         }
     };
 
+    crate::agent::context::reconcile_prompt_usage(&mut breakdown, turn_outcome.last_prompt_tokens);
     let mut steer_marks = turn_outcome.steer_marks.clone();
     for note in crate::agent::parent_resume::take_user_steers(&owned_conversation_id) {
         if !steer_marks.iter().any(|(_, text)| text == &note) {

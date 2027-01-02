@@ -12,14 +12,16 @@ use super::streaming::{self, ProxyContext};
 use crate::core::error::AppError;
 
 pub const WORD_MIN: usize = 40;
-pub const OPTIMIZER_MODEL: &str = "qwen/qwen3.8-flash";
+// Keep optional rewrites on an included model, including on paid chats.
+pub const OPTIMIZER_MODEL: &str = "qwen/qwen3.7-flash";
 
 pub fn word_count(text: &str) -> usize {
     text.split_whitespace().filter(|word| !word.is_empty()).count()
 }
 
 pub fn should_optimize(text: &str, enabled: bool) -> bool {
-    enabled && word_count(text) >= WORD_MIN && !text.contains("data:image") && !text.contains("<attached_file")
+    enabled && !text.contains("data:image") && !text.contains("<attached_")
+        && !text.contains("```") && word_count(text) >= WORD_MIN
 }
 
 /// Keep a rewrite only when it is a real, shorter version of the same message.
@@ -76,7 +78,7 @@ Message:\n{message}"
     );
     let ctx = proxy.clone().with_feature("prompt").fresh_request();
     let result = tokio::time::timeout(
-        std::time::Duration::from_secs(12),
+        std::time::Duration::from_secs(2),
         streaming::complete_chat_with_max_tokens(
             client,
             api_key,
@@ -115,6 +117,8 @@ mod tests {
     fn short_messages_are_left_alone() {
         assert!(!should_optimize("Fix the button label.", true));
         assert!(!should_optimize("one two three", true));
+        assert!(!should_optimize(&format!("```{}\n```", "code ".repeat(80)), true));
+        assert!(!should_optimize(&format!("<attached_asset>{}</attached_asset>", "x ".repeat(80)), true));
     }
 
     #[test]

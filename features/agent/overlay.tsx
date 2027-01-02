@@ -27,18 +27,6 @@ export function AgentOverlayView({
     navPortalTarget: HTMLElement | null;
     sidebarExpanded: boolean;
 }) {
-    useEffect(() => {
-        if (overlay.type !== "settings") return;
-        if (!overlay.category && !overlay.section) return;
-        window.dispatchEvent(
-            new CustomEvent("shape-settings-navigate", {
-                detail: {
-                    category: overlay.category ?? "",
-                    section: overlay.section ?? "",
-                },
-            }),
-        );
-    }, [overlay]);
 
     useEffect(() => {
         if (overlay.type !== "git" || !overlay.section) return;
@@ -49,7 +37,9 @@ export function AgentOverlayView({
 
     useEffect(() => {
         const onKey = (e: KeyboardEvent) => {
-            if (e.key === "Escape") onClose();
+            if (e.key !== "Escape" || e.defaultPrevented || e.isComposing) return;
+            if (document.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"]')) return;
+            onClose();
         };
         window.addEventListener("keydown", onKey);
         return () => window.removeEventListener("keydown", onKey);
@@ -68,6 +58,8 @@ export function AgentOverlayView({
             <div className="h-full min-h-0 w-full overflow-hidden">
                 <Suspense fallback={<div className="h-full bg-panel" />}>
                     <SettingsView
+                        category={overlay.category}
+                        section={overlay.section}
                         navPortalTarget={navPortalTarget}
                         sidebarExpanded={sidebarExpanded}
                         onBack={onClose}

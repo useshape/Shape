@@ -136,11 +136,13 @@ pub async fn get_conversations(
 pub async fn get_conversation(
     id: String,
     project_path: Option<String>,
+    state: tauri::State<'_, AgentState>,
 ) -> Result<crate::agent::models::Conversation, AppError> {
     leave_webview().await;
     history::find_conversation_by_id(&id, project_path.as_deref())
         .map(|(_, mut conv)| {
             history::collapse_duplicate_assistants(&mut conv.history);
+            conv.history = state.merge_in_flight_into_history_for(conv.history, Some(&id));
             conv
         })
         .ok_or_else(|| AppError::Message("Conversation not found".to_string()))

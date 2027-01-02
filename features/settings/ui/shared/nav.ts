@@ -1,6 +1,6 @@
 "use client";
 
-import { Bell, Blocks, Mcp, Download, Gauge, ServerSettingsCorner, GitBranch, Bug, ListPlus, Settings, ListMinus, GitCompare, UserAlt, Shield, Sparkle, Terminal } from "@coolicons/react";
+import { Bell, Blocks, Chat, Mcp, Download, Gauge, ServerSettingsCorner, GitBranch, Bug, ListPlus, Settings, ListMinus, GitCompare, UserAlt, Shield, Sparkle, Terminal } from "@coolicons/react";
 
 import type { IconGlyph } from "@/components/ui/icon";
 
@@ -41,13 +41,14 @@ export const SETTINGS_NAV: SettingsNavGroup[] = [
             { id: "ai-subagents", label: "Subagents", icon: ListMinus, targetId: "settings-ai-subagents" },
             { id: "ai-agent", label: "Agent", icon: ServerSettingsCorner, targetId: "settings-ai-agent" },
             { id: "plugins", label: "Plugins", icon: Blocks, targetId: "settings-ai-plugins" },
-            { id: "mcp", label: "MCP", icon: Mcp, targetId: "settings-mcp" },
+            { id: "directory", label: "Directory", icon: Mcp, targetId: "settings-directory" },
         ],
     },
     {
         id: "features",
         label: "Features",
         children: [
+            { id: "chat", label: "Chat", icon: Chat, targetId: "settings-chat" },
             { id: "terminal", label: "Terminal", icon: Terminal, targetId: "settings-terminal" },
             { id: "github", label: "GitHub", icon: GitCompare, targetId: "settings-git" },
         ],
@@ -70,7 +71,7 @@ export function allSettingsLeaves(): SettingsNavLeaf[] {
     return SETTINGS_NAV.flatMap((g) => g.children);
 }
 
-export const SETTINGS_PAGE_LEAF_IDS = new Set(["plugins", "mcp"]);
+export const SETTINGS_PAGE_LEAF_IDS = new Set(["plugins", "directory"]);
 
 export function findLeafByTarget(targetId: string): SettingsNavLeaf | undefined {
     return allSettingsLeaves().find((l) => l.targetId === targetId);
@@ -80,6 +81,7 @@ export function findLeafByTarget(targetId: string): SettingsNavLeaf | undefined 
 export type SettingsCategoryId =
     | "account"
     | "agents"
+    | "directory"
     | "terminal"
     | "git"
     | "application";
@@ -103,6 +105,12 @@ export const SETTINGS_CATEGORIES: SettingsCategory[] = [
         label: "Agents",
         icon: Sparkle,
         keywords: ["ai", "models", "mcp", "plugins", "slack", "rules", "context", "workflows", "commands", "subagent", "subagents", "access", "computer", "shell", "approval"],
+    },
+    {
+        id: "directory",
+        label: "Directory",
+        icon: Mcp,
+        keywords: ["tools", "mcp", "skills", "servers"],
     },
     {
         id: "terminal",

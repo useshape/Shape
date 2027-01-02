@@ -7,7 +7,7 @@ import { commands } from "@/lib/backend";
 import { isMockChatId } from "@/lib/dev/mock-chats";
 import { applySlashWorkflow } from "@/lib/chat/workflows";
 import { getSettings } from "@/lib/settings";
-import { goldfishModelForSend, subagentModelsForSend } from "@/lib/settings/models";
+import { defaultFreeModelId, goldfishModelForSend, includedModelForSend, subagentModelsForSend } from "@/lib/settings/models";
 import { getCatalogModels, isCatalogModelAllowed } from "@/lib/catalog/store";
 import { captureTelemetry, captureTelemetryError } from "@/lib/telemetry";
 import { isIncognitoChat } from "@/lib/chat/incognito";
@@ -54,7 +54,6 @@ type SendDeps = {
     selectedModel: string;
     selectionContextRef: React.MutableRefObject<SelectionSnapshot | null>;
     selectedModelRef: React.MutableRefObject<string>;
-    chatTitle: string;
     reasoningEffort: string;
     refreshMetadata: () => Promise<void>;
 };
@@ -86,7 +85,6 @@ export async function sendChatMessage(
         selectedModel,
         selectionContextRef,
         selectedModelRef,
-        chatTitle,
         reasoningEffort,
         refreshMetadata,
     } = deps;
@@ -337,18 +335,16 @@ export async function sendChatMessage(
             const workspace = getWorkspaceMode();
             const talkSend = isTalkWorkspace(workspace);
             const selected = selectedModelRef.current;
-            const included = catalogModels.find((model) => model.minTier === "free" || model.provider === "Free Models");
-            const modelToSend = selected && selected !== "auto" && selected !== "openrouter/auto"
-                ? selected
-                : included?.id || selected || "";
+            const included = defaultFreeModelId(catalogModels);
+            const modelToSend = includedModelForSend(selected, included);
+            const contextWindow = catalogModels.find((model) =>
+                model.id === (talkSend ? included : modelToSend)
+            )?.contextWindow;
             const mark = sendConversationId && !isPlaceholderView(sendConversationId)
                 ? chatMark(sendConversationId)
                 : null;
             const loop = (window as unknown as { __shapeLoopWorker?: { name: string; job?: string } }).__shapeLoopWorker;
             if (loop) delete (window as unknown as { __shapeLoopWorker?: unknown }).__shapeLoopWorker;
-            const talkName =
-                loop?.name
-                || (isTalkWorkspace(workspace) ? chatTitle : undefined);
             if (switchedDuringSend()) {
                 return false;
             }
@@ -412,7 +408,7 @@ export async function sendChatMessage(
                 subagentSend.models,
                 subagentSend.defaultModel,
                 workspace,
-                talkName,
+                loop?.name,
                 loop?.job || mark?.taught || mark?.job || undefined,
                 getSelectedTalkMediaId(),
                 settings.ai.goldfishEnabled,
@@ -420,10 +416,11 @@ export async function sendChatMessage(
                     modelToSend,
                     shapeAuth.freeAutoPercent,
                     shapeAuth.creditsRemaining,
-                    included?.id || "",
+                    included,
                 ),
                 settings.ai.promptOptimizeEnabled,
                 sendConversationId && !isPlaceholderView(sendConversationId) ? sendConversationId : null,
+                contextWindow,
             );
             sent = true;
             await refreshMetadata();

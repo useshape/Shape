@@ -1,0 +1,7 @@
+.agent-status-mark { display: inline-grid; flex: none; place-items: center; line-height: 1; font-family: monospace; }
+.agent-status-mark > span { grid-area: 1 / 1; opacity: 0; animation: agent-status-frame 960ms steps(1, end) infinite; }
+@keyframes agent-status-frame { 0%, 12.49% { opacity: 1; } 12.5%, 100% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .agent-status-mark > span { animation: none; }
+  .agent-status-mark > span:first-child { opacity: 1; }
+}

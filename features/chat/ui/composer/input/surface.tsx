@@ -64,7 +64,6 @@ import {
 } from "@/lib/catalog/store";
 import { commands, useProjectState } from "@/lib/backend";
 import { updateSettingSection, useSettings, type AutoRunModeSetting } from "@/lib/settings";
-import { ContextUsageButton } from "../usage";
 import { useShapeAuth } from "@/lib/cloud/store";
 import { SearchInput } from "@/components/ui/search";
 import { composerSteerQuery, estimateSendCredits, samePredictorPacks, type PredictorPacks } from "@/lib/chat/estimate-tokens";
@@ -73,6 +72,7 @@ import { MentionChipIcon, WorkflowChipIcon } from "../../message/context-chip";
 import { effortDisplayLabel, effortsForModel, type ReasoningEffort } from "../reasoning-effort";
 import { ShapeAutoIcon } from "@/lib/ui/provider-icon";
 import { WorkerMark } from "@/features/agent/sidebar/worker-mark";
+import { WorkspaceBranchSwitch } from "@/features/agent/workspace/branch-switch";
 
 import { ModelItem } from "./model-picker";
 import { ComposerInlineMention, COMPOSER_HINTS, SlideChevron, RotatingComposerHint, EdgeFadeRow } from "./chrome";
@@ -114,15 +114,10 @@ type SurfaceProps = {
 };
 
 export function ComposerSurface(props: SurfaceProps) {
-    const { threadReply } = props;
+    const { threadReply, correctionChanges, stopHelpersOnly, onStopSubagents } = props;
     const { inputValue, isLoading, uploadedFiles, onInputChange, onSendMessage, onStopMessage, setUploadedFiles, selectedModel, setSelectedModel, selectedWorkerModels, setSelectedWorkerModels, multiSelectModels, reasoningEffort, setReasoningEffort, projectRuleFiles, variant, talkSurface, talkName, talkMark, folderLocked, settings, shapeAuth, catalogState, textareaRef, mentionOverlayRef, composerBoxRef, mentionOpen, setMentionOpen, mentionQuery, setMentionQuery, mentionCaret, setMentionCaret, slashOpen, setSlashOpen, slashQuery, setSlashQuery, handleInputChangeWithMentions, insertMention, insertSlash, setCaret, rememberPrompt, ghostText, ghostBase, onComposerKeyDown, handlePaste, dragOver, handleDrop, handleDragEnter, handleDragLeave, handleDragOver, handleFilteredFileUpload, modelQuery, setModelQuery, MODELS, modelInfo, sendEstimate, modelName, modelMatches, needsSignIn, acceptString, mediaViewer, setMediaViewer, sendDisabled, openFolder, runMode, setRunMode, sendActive } = props;
     return (
-        <div
-            className={cn(
-                "relative shrink-0 overflow-visible",
-                talkSurface ? "w-full px-0 pb-5 pt-0" : variant === "empty" ? "w-full px-0 pb-0 pt-0" : "px-0 pb-3 pt-0",
-            )}
-        >
+        <div className="relative w-full shrink-0 overflow-visible">
             <div className="relative z-10 flex w-full flex-col gap-1.5">
                 <div
                     ref={composerBoxRef}
@@ -372,6 +367,9 @@ export function ComposerSurface(props: SurfaceProps) {
                                 ) : null}
                             </ContextMenuContent>
                         </ContextMenu>
+                        {correctionChanges.length > 0 && <div className="px-3 pt-1 text-xs text-text-muted" aria-live="polite">
+                            {correctionChanges.join(", ")} <kbd className="rounded border border-border-subtle px-1">Tab</kbd> accept · <kbd className="rounded border border-border-subtle px-1">Esc</kbd> dismiss
+                        </div>}
                         </div>
                         </div>
                         <div className="flex min-w-0 items-center gap-2">
@@ -417,7 +415,7 @@ export function ComposerSurface(props: SurfaceProps) {
                                     {runMode === "always" ? (
                                         <Icon icon={TriangleWarning} className="icon-sm text-warning" />
                                     ) : null}
-                                    <span className="text-sm">{permissionLabel(runMode)}</span>
+                                    <span className="truncate text-sm">{permissionLabel(runMode)}</span>
                                     <SlideChevron group="permission" />
                                 </Button>
                             </DropdownMenuTrigger>
@@ -449,6 +447,13 @@ export function ComposerSurface(props: SurfaceProps) {
                                 ))}
                             </DropdownMenuContent>
                         </DropdownMenu>
+                        {!talkSurface && !threadReply && props.project_path ? (
+                            <WorkspaceBranchSwitch
+                                key={props.project_path}
+                                running={isLoading}
+                                pendingEdits={Boolean(props.pendingEdits?.length)}
+                            />
+                        ) : null}
                         <div className="flex-1" />
                         {!talkSurface && (
                         <div className="flex min-w-0 items-center">
@@ -605,6 +610,7 @@ export function ComposerSurface(props: SurfaceProps) {
                         <button
                             type="button"
                             onClick={() => {
+                                if (stopHelpersOnly) { onStopSubagents?.(); return; }
                                 if (inputValue.trim()) rememberPrompt(inputValue);
                                 if (isLoading && inputValue.trim()) {
                                     onSendMessage();
@@ -616,18 +622,18 @@ export function ComposerSurface(props: SurfaceProps) {
                             }}
                             disabled={sendDisabled}
                             className={cn(
-                                "flex size-8 shrink-0 items-center justify-center rounded-full text-white transition-all disabled:opacity-40",
+                                "flex size-8 shrink-0 items-center justify-center rounded-full text-white transition-colors disabled:opacity-40",
                                 sendActive ? "bg-accent hover:opacity-90" : "bg-panel-hover text-text-muted",
                             )}
                             aria-label={
-                                isLoading && inputValue.trim()
+                                stopHelpersOnly ? "Stop subagents" : isLoading && inputValue.trim()
                                     ? "Queue message"
                                     : isLoading
                                       ? "Stop"
                                       : "Send"
                             }
                         >
-                            {isLoading && !inputValue.trim() ? (
+                            {(isLoading && !inputValue.trim()) || stopHelpersOnly ? (
                                 <span role="status" aria-label="Generating" className="imsg-typing imsg-typing-sm text-text-primary">
                                     <span />
                                     <span />
@@ -643,17 +649,12 @@ export function ComposerSurface(props: SurfaceProps) {
                                     {sendButton}
                                 </Tooltip>
                             );
-                            return (
-                                <div className="flex shrink-0 items-center gap-1">
-                                    <ContextUsageButton />
-                                    {estimated}
-                                </div>
-                            );
+                            return estimated;
                         })()}
                         </div>
                     </div>
                 </div>
-                {talkSurface ? null : (
+                {talkSurface || !projectRuleFiles.length ? null : (
                         <EdgeFadeRow className="order-first justify-between">
                         <div className="flex min-w-0 items-center gap-1.5">
                             {projectRuleFiles.length > 0 ? (

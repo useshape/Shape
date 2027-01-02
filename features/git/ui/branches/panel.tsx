@@ -135,7 +135,7 @@ function BranchRow({
                             <span className="truncate text-sm">{item.displayName}</span>
                             {isCurrent ? (
                                 <span className="shrink-0 rounded-md bg-accent/20 px-1 py-px text-[10px] font-medium text-accent">
-                                    HEAD
+                                    Head
                                 </span>
                             ) : null}
                         </div>

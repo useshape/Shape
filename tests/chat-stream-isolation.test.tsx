@@ -6,7 +6,7 @@ import { emit } from "@tauri-apps/api/event";
 import { mockIPC } from "@tauri-apps/api/mocks";
 import { commands } from "@/lib/backend";
 import { ChatStreamProvider, useChatStream } from "@/features/chat/lib/chat-stream-store";
-import { resetGeneratingChatsForTests } from "@/features/chat/lib/generating-chats";
+import { resetGeneratingChatsForTests, useChatActivity } from "@/features/chat/lib/generating-chats";
 import { liveSessionIds, replaceLiveSessionIds } from "@/features/chat/lib/live-sessions";
 
 vi.mock("@/lib/cloud/store", () => ({ refreshShapeAuth: vi.fn() }));
@@ -28,6 +28,7 @@ type ProjectStore = {
 type Api = {
     setViewingConversation: (id: string | null) => void;
     appendUserOptimistic: (text: string) => void;
+    stopLiveTurn: () => void;
     peekSnapshot: (id: string) => { role: string; content: string }[] | null;
 };
 
@@ -58,15 +59,20 @@ function activity() {
 
 function Probe({ api }: { api: React.MutableRefObject<Api | null> }) {
     const stream = useChatStream();
+    const a = useChatActivity("chat-a");
+    const b = useChatActivity("chat-b");
     api.current = {
         setViewingConversation: stream.setViewingConversation,
         appendUserOptimistic: stream.appendUserOptimistic,
+        stopLiveTurn: stream.stopLiveTurn,
         peekSnapshot: stream.peekSnapshot,
     };
     return (
         <>
             <div data-testid="transcript">{stream.messages.map((message) => message.content).join("\n")}</div>
             <div data-testid="activity">{stream.activityLabel ?? ""}</div>
+            <div data-testid="sidebar-a">{a.text}</div>
+            <div data-testid="sidebar-b">{b.text}</div>
         </>
     );
 }
@@ -140,6 +146,62 @@ describe("chat stream isolation", () => {
             await emit("chat_started", { conversationId: id, turnId });
         });
     }
+
+    it("shows the parent wait and clears it on the next model call", async () => {
+        await startTurn("chat-a", "delegate work", "t-a");
+        await act(async () => {
+            await emit("chat_status", { conversationId: "chat-a", phase: "model", label: "Waiting for subagents" });
+        });
+        await paint();
+        expect(activity()).toBe("Waiting for subagents");
+        await act(async () => {
+            await emit("chat_status", { conversationId: "chat-a", phase: "model" });
+        });
+        await vi.waitFor(() => expect(activity()).toBe("Thinking"));
+    });
+
+    it("does not replay a stopped turn when its late events arrive during a follow-up", async () => {
+        await startTurn("chat-a", "first question", "old-turn");
+        await act(async () => { await emit("chat_token", { conversationId: "chat-a", turnId: "old-turn", chunk: "original answer" }); });
+        await paint();
+        act(() => { api.current?.stopLiveTurn(); });
+        act(() => { api.current?.appendUserOptimistic("is it working?"); });
+        await act(async () => {
+            await emit("chat_token", { conversationId: "chat-a", turnId: "old-turn", chunk: "late duplicate" });
+            await emit("chat_complete", { conversationId: "chat-a", turnId: "old-turn", error: "Cancelled", content: "old answer again" });
+            await emit("chat_started", { conversationId: "chat-a", turnId: "new-turn" });
+            await emit("chat_token", { conversationId: "chat-a", turnId: "new-turn", chunk: "new answer" });
+        });
+        await paint();
+        expect(transcript()).toContain("first question");
+        expect(transcript()).toContain("original answer");
+        expect(transcript()).toContain("is it working?");
+        expect(transcript()).toContain("new answer");
+        expect(transcript()).not.toContain("late duplicate");
+        expect(transcript()).not.toContain("old answer again");
+        await act(async () => {
+            await emit("chat_complete", { conversationId: "chat-a", turnId: "new-turn", content: "new answer" });
+            await emit("chat_complete", { conversationId: "chat-a", turnId: "old-turn", error: "Cancelled", content: "old answer again" });
+        });
+        expect(transcript()).toContain("new answer");
+        expect(transcript()).not.toContain("old answer again");
+    });
+
+    it("keeps sidebar action text tied to its conversation and clears it on completion", async () => {
+        await startTurn("chat-a", "first", "t-a");
+        await startTurn("chat-b", "second", "t-b");
+        await act(async () => {
+            await emit("chat_status", { conversationId: "chat-a", phase: "tool", tool: "read_file", label: "Reading file", statusText: "Inspecting [config](file)" });
+            await emit("chat_status", { conversationId: "chat-b", phase: "tool", tool: "shell", label: "Running command", statusText: "Running tests" });
+        });
+        expect(document.querySelector("[data-testid='sidebar-a']")?.textContent).toBe("Inspecting config");
+        expect(document.querySelector("[data-testid='sidebar-b']")?.textContent).toBe("Running tests");
+        await act(async () => { await emit("chat_status", { conversationId: "chat-b", statusText: "Checking failures" }); });
+        expect(document.querySelector("[data-testid='sidebar-b']")?.textContent).toBe("Checking failures");
+        await act(async () => { await emit("chat_complete", { conversationId: "chat-a", turnId: "t-a" }); });
+        expect(document.querySelector("[data-testid='sidebar-a']")?.textContent).toBe("Thinking");
+        expect(document.querySelector("[data-testid='sidebar-b']")?.textContent).toBe("Checking failures");
+    });
 
     it("holds a reply until after the tab switch, then keeps it on the chat that sent it", async () => {
         await startTurn("chat-a", "from a", "t-a");

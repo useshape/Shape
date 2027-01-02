@@ -16,7 +16,7 @@ export function UserMessageCard({
     return (
         <div
             className={cn(
-                "relative w-fit max-w-[min(100%,32rem)] rounded-[1.15rem] bg-surface-4 px-3.5 py-2 chat-text text-text-primary",
+                "relative w-fit max-w-[min(100%,32rem)] rounded-[1.15rem] bg-surface-4 px-4 py-2.5 chat-text text-text-primary",
                 className,
             )}
         >

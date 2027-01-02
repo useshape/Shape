@@ -52,13 +52,13 @@ describe("usage-display", () => {
     it("formats credit usage lines without tokens", () => {
         expect(
             formatMessageUsageLine({ creditsCharged: 1.25 }, "anthropic/claude-sonnet-4"),
-        ).toBe("1.25%");
+        ).toBe("1.25 credits");
         expect(
             formatMessageUsageLine(
                 { creditsCharged: 1.25, tokens: 3400 },
                 "anthropic/claude-sonnet-4",
             ),
-        ).toBe("1.25%");
+        ).toBe("1.25 credits");
     });
 
     it("splits usage into separate rows and omits empty fields", async () => {
@@ -110,7 +110,7 @@ describe("usage-display", () => {
         expect(`${paid.title} ${paid.tooltip}`).not.toMatch(/auto/i);
     });
 
-    it("resolves free usage as percent used and paid usage as remaining past 100%", () => {
+    it("resolves free usage as percent used and paid usage as remaining credits", () => {
         expect(
             resolveChatUsageDisplay(
                 "auto",
@@ -147,8 +147,8 @@ describe("usage-display", () => {
         ).toMatchObject({
             mode: "usage",
             percent: 20,
-            title: "1200% usage remaining",
-            headline: "1200%",
+            title: "1200 credits remaining",
+            headline: "1200 credits",
             showMeter: true,
         });
 

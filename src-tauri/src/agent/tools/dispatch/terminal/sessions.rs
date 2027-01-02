@@ -190,6 +190,11 @@ pub(in crate::agent::tools::dispatch) async fn tool_wait(args: &Value, ctx: &Too
             || crate::agent::subagents::is_thread_id(id)
     });
     let started = std::time::Instant::now();
+    if let Some(id) = ctx.conversation_id.as_deref().filter(|id| crate::agent::subagents::has_children(id)) {
+        ctx.emit_status(json!({
+            "phase": "tool", "tool": "wait", "label": "Waiting for subagents", "conversationId": id
+        }));
+    }
     let total = std::time::Duration::from_secs(seconds);
     let step = std::time::Duration::from_millis(250);
     let mut remaining = total;

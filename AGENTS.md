@@ -26,6 +26,8 @@ Menus: `@/components/ui/dropdown` / `context` only. Do not restyle `DropdownMenu
 
 Settings rows: `features/settings/ui/setting-controls.tsx`. Panel headers: `features/panels/ui/sidebar-panel-header.tsx`.
 
+When changing fixed user-facing text, update `lib/i18n/translations.ts` for every supported language alongside the change. Keep dynamic, locally translated content separate from fixed UI strings and never translate paths, commands, identifiers, or agent inputs.
+
 ## Tests
 
 ```bash

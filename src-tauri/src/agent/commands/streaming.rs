@@ -584,6 +584,7 @@ pub async fn stream_chat(
         "model": model,
         "messages": messages,
         "stream": true,
+        "stream_options": { "include_usage": true },
         "max_tokens": max_tokens,
     });
 
@@ -631,16 +632,18 @@ pub async fn stream_chat(
         // The turn loop executes every returned call before the next request.
     }
 
-    let body_bytes = serde_json::to_vec(&body).map(|b| b.len()).unwrap_or(0);
-    crate::core::ram_debug::snapshot(
-        "stream_request",
-        &format!(
-            "model={model} body_bytes={body_bytes} body_mb={:.2} tools={} {}",
-            body_bytes as f64 / (1024.0 * 1024.0),
-            tools.len(),
-            crate::core::ram_debug::digest_messages(messages)
-        ),
-    );
+    if crate::core::ram_debug::enabled() {
+        let body_bytes = serde_json::to_vec(&body).map(|b| b.len()).unwrap_or(0);
+        crate::core::ram_debug::snapshot(
+            "stream_request",
+            &format!(
+                "model={model} body_bytes={body_bytes} body_mb={:.2} tools={} {}",
+                body_bytes as f64 / (1024.0 * 1024.0),
+                tools.len(),
+                crate::core::ram_debug::digest_messages(messages)
+            ),
+        );
+    }
 
     let mut retry_strategy = backoff::ExponentialBackoff::default();
     retry_strategy.max_elapsed_time = Some(std::time::Duration::from_secs(30));
@@ -1069,9 +1072,8 @@ pub async fn stream_chat(
                 }
             }
 
-            if !token_buffer.is_empty() && last_emit.elapsed().as_millis() >= 40 {
-                emit_stream_token(app_handle, proxy_ctx, token_buffer.clone());
-                token_buffer.clear();
+            if !token_buffer.is_empty() && (token_count == 1 || last_emit.elapsed().as_millis() >= 40) {
+                emit_stream_token(app_handle, proxy_ctx, std::mem::take(&mut token_buffer));
                 last_emit = Instant::now();
             }
         }
@@ -1123,11 +1125,9 @@ pub async fn stream_chat(
     {
         finish_reason = Some("tool_calls".to_string());
     }
-    let (final_input, final_output) = if input_tokens > 0 || output_tokens > 0 {
-        (input_tokens, output_tokens)
-    } else {
-        (token_count / 3, token_count.saturating_sub(token_count / 3))
-    };
+    // SSE chunk counts have no relationship to prompt size. Missing usage
+    // stays unknown so the context display can fall back to the estimate.
+    let (final_input, final_output) = (input_tokens, output_tokens);
     logging::info(
         "stream",
         &format!(
@@ -1409,7 +1409,7 @@ pub async fn complete_chat_messages(
     });
     let disable_reasoning = matches!(
         proxy_ctx.feature.as_str(),
-        "commit" | "title" | "file-edit" | "caption" | "review" | "goldfish" | "prompt"
+        "commit" | "title" | "file-edit" | "caption" | "review" | "goldfish" | "prompt" | "summary"
     );
     if disable_reasoning {
         body["reasoning"] = json!({ "enabled": false, "exclude": true });
@@ -1528,7 +1528,7 @@ pub async fn complete_chat_with_max_tokens(
     });
     if matches!(
         proxy_ctx.feature.as_str(),
-        "commit" | "title" | "file-edit" | "caption" | "review" | "goldfish" | "prompt"
+        "commit" | "title" | "file-edit" | "caption" | "review" | "goldfish" | "prompt" | "summary"
     ) {
         body["reasoning"] = json!({ "enabled": false, "exclude": true });
         body["tool_choice"] = json!("none");
@@ -1602,7 +1602,7 @@ fn reasoning_config_for_model(model: &str, user_effort: Option<&str>) -> Option<
         // Includes deepseek-v4-flash. effort:low still spent the whole
         // completion on reasoning and returned finish=length with no tool call.
         // Cap think tokens so a tool call still fits.
-        Some(json!({ "max_tokens": 3072 }))
+        Some(json!({ "max_tokens": if raw.as_deref() == Some("low") { 1024 } else { 3072 } }))
     } else if m.contains("deepseek") || m.contains("r1") {
         Some(json!({ "effort": if effort == "low" { "low" } else { "high" } }))
     } else {
@@ -1651,6 +1651,8 @@ mod tests {
 
     #[test]
     fn flash_models_cap_think_tokens_so_a_tool_call_still_fits() {
+        let fast = reasoning_config_for_model("deepseek/deepseek-v4-flash", Some("low")).unwrap();
+        assert_eq!(fast["max_tokens"], 1024);
         assert_eq!(get_model_max_tokens("z-ai/glm-5.3-flash"), 8192);
         let cfg = reasoning_config_for_model("z-ai/glm-5.3-flash", Some("max")).unwrap();
         assert_eq!(cfg.get("max_tokens").and_then(|v| v.as_u64()), Some(3072));

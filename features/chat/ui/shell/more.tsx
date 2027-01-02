@@ -60,7 +60,7 @@ export function ChatMoreMenu() {
                 </DropdownMenuItem>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem
-                    onClick={() => void openSettingsWindow({ category: "general" })}
+                    onClick={() => void openSettingsWindow({ category: "general", section: "usage" })}
                 >
                     Usage
                 </DropdownMenuItem>

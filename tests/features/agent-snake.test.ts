@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { activityState } from "@/components/ui/agent-snake";
 
-const ALLOWED = ["searching", "solving", "listening"] as const;
+const ALLOWED = ["searching", "solving", "listening", "editing", "testing", "running"] as const;
 
 describe("agent snake", () => {
-    it("never leaves the three states the product is allowed to show", () => {
+    it("uses a supported animation for each activity and browsing state", () => {
         const labels = [
             "",
             "Searching files",
@@ -14,6 +14,8 @@ describe("agent snake", () => {
             "Planning",
             "Listening",
             "Editing parser",
+            "Running tests",
+            "Running command",
             "Connecting",
             "Working",
             "Weaving",

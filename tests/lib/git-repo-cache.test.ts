@@ -12,6 +12,14 @@ beforeEach(() => {
     resolveFile.mockReset();
 });
 
+it("shares a single discovery while the composer and source controls mount", async () => {
+    const repos = [{ path: "C:/work" }];
+    discover.mockResolvedValueOnce(repos);
+    const both = await Promise.all([discoverGitRepos("C:/work"), discoverGitRepos("C:\\work")]);
+    expect(both).toEqual([repos, repos]);
+    expect(discover).toHaveBeenCalledTimes(1);
+});
+
 it("does not repopulate an invalidated discovery cache from an older request", async () => {
     let finish!: (repos: { path: string }[]) => void;
     discover.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));

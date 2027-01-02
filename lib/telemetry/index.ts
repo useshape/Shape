@@ -18,6 +18,8 @@ async function telemetryFetch(path: string, init: RequestInit = {}) {
   const deviceId = await getShapeDeviceId();
   if (deviceId) headers.set("X-Shape-Device-Id", deviceId);
 
+  if (!getSettings().privacy.telemetryEnabled) return;
+
   await fetch(`${SHAPE_API_BASE}/api/telemetry${path}`, {
     ...init,
     headers,
